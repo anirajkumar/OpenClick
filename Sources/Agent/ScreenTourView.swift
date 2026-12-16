@@ -69,10 +69,9 @@ struct ScreenTourView: View {
                 ForEach(0...min(overlay.step, tour.marks.count - 1), id: \.self) { i in
                     MarkRing(mark: tour.marks[i], number: i + 1, active: i == overlay.step)
                 }
-                Image(systemName: "cursorarrow")
-                    .font(.system(size: 34, weight: .bold)).foregroundStyle(.white)
+                MascotView(working: true, size: 52, mood: "happy")   // our mascot does the pointing
                     .shadow(color: .orange, radius: 8)
-                    .position(x: current.rect.maxX + 6, y: current.rect.maxY + 12)
+                    .position(x: current.rect.maxX + 18, y: current.rect.maxY + 24)
                     .animation(.spring(response: 0.6, dampingFraction: 0.75), value: overlay.step)
             }
             .offset(x: -origin.x, y: -origin.y)

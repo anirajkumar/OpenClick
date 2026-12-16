@@ -129,6 +129,7 @@ final class ComputerActionExecutor {
         ) else { throw ExecutorError.eventFailed }
         event.post(tap: .cghidEventTap)
         lastAgentCursor = point
+        Task { @MainActor in MascotFollower.shared.ride() }
         Thread.sleep(forTimeInterval: 0.05)
     }
 
@@ -149,6 +150,7 @@ final class ComputerActionExecutor {
         case .right: downType = .rightMouseDown; upType = .rightMouseUp
         default: downType = .otherMouseDown; upType = .otherMouseUp
         }
+        Task { @MainActor in MascotFollower.shared.ride(clicked: true) }
         for index in 1...max(1, count) {
             guard let down = CGEvent(
                 mouseEventSource: source, mouseType: downType,
@@ -172,6 +174,7 @@ final class ComputerActionExecutor {
             mouseCursorPosition: start, mouseButton: .left
         ) else { throw ExecutorError.eventFailed }
         down.post(tap: .cghidEventTap)
+        Task { @MainActor in MascotFollower.shared.ride(clicked: true) }
 
         let steps = 12
         for step in 1...steps {
