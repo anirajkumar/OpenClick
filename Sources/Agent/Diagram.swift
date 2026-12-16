@@ -2,15 +2,15 @@ import Foundation
 
 /// A labelled 3D diagram described by the model. Model output is untrusted, so
 /// everything is bounded here before anything is drawn. Pure, so it is unit-tested.
-struct Diagram: Equatable {
-    struct Shape: Equatable {
+struct Diagram: Codable, Equatable {
+    struct Shape: Codable, Equatable {
         let kind: String
         let size, position, rotation: [Double]
         let color: String
         let opacity: Double
     }
 
-    struct Part: Equatable {
+    struct Part: Codable, Equatable {
         let name, explanation, details: String
         let shapes: [Shape]
     }

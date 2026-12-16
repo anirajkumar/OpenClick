@@ -36,6 +36,8 @@ Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made 
 
 Say "explain this", "walk me through this page" or "show me where …": OpenClick circles things on your screen, points at them and explains each one. Nothing is clicked or typed, and Esc ends it. A screenshot goes to your AI provider.
 
+The last 20 drawn models are kept on your Mac, so asking for the same thing again (or "show the T-Rex again") opens it at once with no AI request. Say "draw a new one …" to redraw. "Forget everything" deletes them.
+
 ## Memory
 
 Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.

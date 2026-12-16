@@ -14,6 +14,7 @@ enum ComputerUseProtocolTests {
         testWindowRestore()
         testRepeatGuard()
         testScreenTour()
+        testDiagramLibrary()
         testDiagram()
         testMemory()
         testProviders()
@@ -557,6 +558,25 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.size, [1, 20, 1])
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.position, [0, -20, 0])
         TestSupport.expect(Diagram.parse("no json") == nil && Diagram.parse(#"{"parts":[]}"#) == nil, "nothing to draw")
+    }
+
+    private static func testDiagramLibrary() {
+        let rex = Diagram.parse(#"{"title":"Tyrannosaurus Rex","parts":[{"name":"Skull","shapes":[{"shape":"box"}]}]}"#)!
+        var library = DiagramLibrary.load(from: URL(fileURLWithPath: "/nonexistent"))
+        library.add(rex, question: "draw a T-Rex in 3D")
+        library.add(rex, question: "draw a T-Rex in 3D")
+        TestSupport.expectEqual(library.items.count, 1)
+        for yes in ["Draw a T-Rex in 3D", "can you draw the T rex in three D", "show the T-Rex again", "show me the last model",
+                    "explain a tyrannosaurus rex"] {
+            TestSupport.expect(library.find(yes) == rex, "should reopen: \(yes)")
+        }
+        for no in ["draw a new T-Rex in 3D", "draw a T-Rex skull in 3D", "explain this", "show it again", "open Notes", "what is a T-Rex"] {
+            TestSupport.expect(library.find(no) == nil, "should not reopen: \(no)")
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("models-\(UUID().uuidString).json")
+        library.save(to: file)
+        TestSupport.expect(DiagramLibrary.load(from: file).items == library.items, "saved and read back")
+        try? FileManager.default.removeItem(at: file)
     }
 
     private static func testScreenTour() {

@@ -62,11 +62,28 @@ final class ComputerUseAgent: ObservableObject {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTask.isEmpty else { return }
         // "Remember …" and "forget …" are handled here: no model, nothing sent.
+        // A saved 3D model reopens with no key and no AI request.
+        if let diagram = DiagramLibrary.load().find(trimmedTask) {
+            DiagramWindow.shared.show(diagram)
+            // So that follow-up questions know what is on screen.
+            chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(trimmedTask),
+                ["role": "assistant", "content": [["type": "text", "text": "I showed the saved 3D model of \(diagram.title). \(diagram.summary)"]]]]).suffix(8))
+            log = ["Task: \(trimmedTask)"]
+            currentTask = ""
+            finalReply = diagram.summary
+            speakFinal = true
+            phase = .idle
+            phase = .finished
+            return
+        }
         if let command = MemoryCommand.parse(trimmedTask) {
             var memory = Memory.load()
             let reply = command.apply(to: &memory)
             memory.save()
-            if command == .forgetAll { chatHistory = [] }
+            if command == .forgetAll {
+                chatHistory = []
+                try? FileManager.default.removeItem(at: DiagramLibrary.defaultFile)
+            }
             log = ["Task: \(trimmedTask)"]
             currentTask = ""
             finalReply = reply
@@ -340,6 +357,9 @@ final class ComputerUseAgent: ObservableObject {
             }
             stepCount = 1
             DiagramWindow.shared.show(diagram)
+            var library = DiagramLibrary.load()
+            library.add(diagram, question: question)
+            library.save()
             finalReply = diagram.summary
             // So that follow-up questions know what is on screen.
             let drawn = "I drew a 3D model of \(diagram.title) with these parts: \(diagram.parts.map(\.name).joined(separator: ", ")). \(diagram.summary)"
