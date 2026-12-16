@@ -28,7 +28,7 @@ final class VoiceCommandController: ObservableObject {
     private(set) var sleptAt = Date.distantPast
     private var lastActivity = Date()
     private var idleTimer: Timer?
-    /// Stop listening after this long with no wake phrase, command or task.
+    /// A conversation ends after this long with no command or task.
     static let idleLimit: TimeInterval = 60
 
     /// Mic off, but the hands-free preference stays on so the switch doesn't flip.
@@ -65,8 +65,11 @@ final class VoiceCommandController: ObservableObject {
             Task { @MainActor in
                 guard let self, self.handsFreeActive else { return }
                 if self.isBusy() { self.noteActivity(); return }
-                if Date().timeIntervalSince(self.lastActivity) > Self.idleLimit {
-                    self.pause()
+                // A quiet minute ends the conversation; the mic stays on for the next "Hey Click".
+                if self.awake && Date().timeIntervalSince(self.lastActivity) > Self.idleLimit {
+                    self.noteActivity()
+                    self.resetCommand()
+                    self.beginTask()
                 }
             }
         }
