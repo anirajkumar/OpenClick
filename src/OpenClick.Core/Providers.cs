@@ -80,7 +80,7 @@ public static class ChatCompletions
             ? new JsonObject
             {
                 ["type"] = "image_url",
-                ["image_url"] = new JsonObject { ["url"] = $"data:{Str(block["source"]!["media_type"]) ?? "image/jpeg"};base64,{data}" },
+                ["image_url"] = new JsonObject { ["url"] = $"data:{Str(block?["source"]?["media_type"]) ?? "image/jpeg"};base64,{data}" },
             }
             : null;
 

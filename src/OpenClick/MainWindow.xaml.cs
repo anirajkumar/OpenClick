@@ -27,7 +27,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
-        SourceInitialized += (_, _) => Native.SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, 0x11);
 
         // Hooks call back inside Windows' input path, so only post work and return.
         hooks.EscapePressed += () => Later(() => Stop("Stopped with Esc."));

@@ -29,4 +29,5 @@
 14. [ ] With a second monitor: note what happens.
 15. [ ] Uninstall from Settings > Apps removes it.
 
+The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

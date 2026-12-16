@@ -38,7 +38,6 @@ internal sealed class Desktop : IDesktop
             return new(Convert.ToBase64String(stream.ToArray()), scaling);
         }
         catch (ExternalException) { throw new ApiException("Could not see the screen. Is the PC locked?"); }
-        catch (System.ComponentModel.Win32Exception) { throw new ApiException("Could not see the screen. Is the PC locked?"); }
     }
 
     public string Context()
