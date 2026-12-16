@@ -1319,3 +1319,11 @@ enum RemoteName {
         return (label.isEmpty ? "openclick" : String(label.prefix(40))) + ".local"
     }
 }
+
+/// Which frame to come back to when the window is tucked away.
+enum WindowRestore {
+    /// While the window is still growing out of the bar, its current frame is a tiny in-between one.
+    static func frame(current: CGRect, saved: CGRect?, presenting: Bool) -> CGRect {
+        presenting ? saved ?? current : current
+    }
+}

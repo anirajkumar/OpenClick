@@ -21,6 +21,7 @@ final class AgentWindowController {
     private let hideHelper = HideHelper()
     private var restoreFrame: NSRect?
     private var animating = false
+    private var presenting = false
 
     /// The window shrinks into (and grows out of) the status bar at top centre.
     private func iconRect(for w: NSWindow) -> NSRect { ListeningHUD.shared.barRect() }
@@ -32,7 +33,7 @@ final class AgentWindowController {
         ListeningHUD.shared.dismissed = true
         stopEverything()
         agent.dismissResult()
-        restoreFrame = w.frame
+        restoreFrame = WindowRestore.frame(current: w.frame, saved: restoreFrame, presenting: presenting)
         w.orderOut(nil)
         ListeningHUD.shared.refresh()
     }
@@ -44,7 +45,7 @@ final class AgentWindowController {
         ListeningHUD.shared.docked = true
         ListeningHUD.shared.fadeInPlace = true
         ListeningHUD.shared.refresh()   // bar fades in right away, while the window is still shrinking into it
-        let original = w.frame
+        let original = WindowRestore.frame(current: w.frame, saved: restoreFrame, presenting: presenting)
         restoreFrame = original
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.35
@@ -66,16 +67,20 @@ final class AgentWindowController {
         ListeningHUD.shared.docked = false
         ListeningHUD.shared.dismissed = false
         let target = restoreFrame ?? w.frame
+        restoreFrame = target
+        presenting = true
         w.setFrame(iconRect(for: w), display: false)
         w.alphaValue = 0
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        NSAnimationContext.runAnimationGroup { ctx in
+        NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.4
             ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.1, 0.4, 1)
             w.animator().setFrame(target, display: true)
             w.animator().alphaValue = 1
-        }
+        }, completionHandler: {
+            Task { @MainActor in self.presenting = false }
+        })
     }
 
     /// One-tap kill switch (bar tap / mascot click): stop the task, the voice and any speech.

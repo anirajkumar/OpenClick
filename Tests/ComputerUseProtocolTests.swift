@@ -11,6 +11,7 @@ enum ComputerUseProtocolTests {
         testSpokenText()
         testFastCommands()
         testQuestions()
+        testWindowRestore()
         testTTS()
         testGaze()
         let big = Data("POST /voice HTTP/1.1\r\nContent-Length: 20000\r\n\r\n".utf8) + Data(count: 20000)
@@ -413,6 +414,14 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(prompt.contains("developed by A. Niraj Kumar"), "identity")
         }
         TestSupport.expect((try? QuestionHeuristic.requestBody(model: "m", messages: [])) != nil, "chat body encodes")
+    }
+
+    private static func testWindowRestore() {
+        let full = CGRect(x: 100, y: 100, width: 440, height: 640)
+        let growing = CGRect(x: 500, y: 800, width: 280, height: 50)
+        TestSupport.expectEqual(WindowRestore.frame(current: growing, saved: full, presenting: true), full)
+        let moved = full.offsetBy(dx: 40, dy: 0)
+        TestSupport.expectEqual(WindowRestore.frame(current: moved, saved: full, presenting: false), moved)
     }
 
     private static func throwsError(_ block: () throws -> Void) -> Bool {
