@@ -250,6 +250,7 @@ struct AgentPanelView: View {
     @State private var apiKey: String = ComputerUseAgent.storedAPIKey()
     @State private var model: String = ComputerUseAgent.storedModel()
     @State private var showSettings: Bool = false
+    @AppStorage(SetupView.doneKey) private var setupDone = false
     @AppStorage(Speaker.enabledKey) private var speakReplies: Bool = true
     @AppStorage(CloudSpeech.languageKey) private var languages: String = ""
     @State private var connected: Bool = !ComputerUseAgent.storedAPIKey().isEmpty
@@ -257,7 +258,13 @@ struct AgentPanelView: View {
     var body: some View {
         ZStack {
             PanelBackground(active: busy)
-            if connected { agentBody } else { connectBody }
+            if !setupDone {
+                SetupView(apiKey: $apiKey, connected: $connected) {
+                    setupDone = true
+                    NSApp.keyWindow?.level = .floating
+                }
+                .frame(minWidth: 400, minHeight: 540)
+            } else if connected { agentBody } else { connectBody }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: connected)
     }
@@ -590,6 +597,11 @@ struct SettingsView: View {
                     voiceCard
                     mascotCard
                     remoteCard
+                    Button("Show the setup guide again") {
+                        save(); close()
+                        UserDefaults.standard.set(false, forKey: SetupView.doneKey)
+                    }
+                    .buttonStyle(.link).font(.caption)
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 16)

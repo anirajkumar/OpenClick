@@ -282,10 +282,13 @@ final class VoiceCommandController: ObservableObject {
 
     func start() {
         guard monitors.isEmpty else { return }
-        SFSpeechRecognizer.requestAuthorization { [weak self] _ in
-            Task { @MainActor in if self?.handsFree == true { self?.startListeningWithTone() } }
+        // On first run the setup guide asks, after saying why.
+        if UserDefaults.standard.bool(forKey: SetupView.doneKey) {
+            SFSpeechRecognizer.requestAuthorization { [weak self] _ in
+                Task { @MainActor in if self?.handsFree == true { self?.startListeningWithTone() } }
+            }
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
         }
-        AVCaptureDevice.requestAccess(for: .audio) { _ in }
         let handler: (NSEvent) -> Void = { [weak self] event in
             if event.keyCode == Self.rightCommandKeyCode {
                 let down = event.modifierFlags.contains(.command)
