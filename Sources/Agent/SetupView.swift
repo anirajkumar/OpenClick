@@ -16,8 +16,10 @@ struct SetupView: View {
     @AppStorage(Speaker.enabledKey) private var speakReplies = true
     @AppStorage(FloatingMascot.enabledKey) private var floating = false
 
-    private static let names = ["Claude", "Privacy", "Permissions", "Voice", "Ready"]
+    private static let names = ["Your AI", "Privacy", "Permissions", "Voice", "Ready"]
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @AppStorage(AIProvider.defaultsKey) private var chosen = AIProvider.claude.rawValue
+    private var provider: AIProvider { AIProvider(rawValue: chosen) ?? .claude }
     private var key: String { apiKey.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -72,15 +74,14 @@ struct SetupView: View {
         switch step {
         case 1:
             art("sparkles")
-            title("Connect Claude", "Claude plans each step on your screen.")
-            SecureField("Paste your Anthropic API key (sk-ant-…)", text: $apiKey).textFieldStyle(.roundedBorder)
-            Link("Get a key at console.anthropic.com", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
-                .font(.system(size: 12))
-            note("The key is kept on this Mac, in a file only your account can read, and sent only to Anthropic. Simple commands like “open Notes” work without it.")
+            title("Choose your AI", "It plans each step on your screen.")
+            ProviderFields(apiKey: $apiKey)
+            note("Simple commands like “open Notes” work without a key.")
         case 2:
             art("arrow.up.forward.app")
             title("What is sent, and to whom", "So there are no surprises.")
-            fact("display", "Your screen goes to Anthropic", "Screenshots and your request, only while it works on a task.")
+            fact("display", provider == .ollama ? "Your screen stays on your Mac" : "Your screen goes to \(provider == .custom ? "your service" : provider.title)",
+                 "Screenshots and your request, only while it works on a task.")
             fact("ear", "“Hey Click” stays on your Mac", "English speech is recognised on device.")
             fact("globe", "Other languages and cloud voices", "Only if you choose them: Cartesia or ElevenLabs get that audio or text.")
             fact("iphone", "Phone remote is your choice", "Off until you switch it on in Settings.")
@@ -109,15 +110,17 @@ struct SetupView: View {
         }
     }
 
+    private var missingKey: Bool { provider.needsKey && key.isEmpty }
+
     private var footer: some View {
         HStack {
             Button { step -= 1 } label: { Label("Back", systemImage: "chevron.left") }.buttonStyle(.plain)
             Spacer()
-            if step == 1 && key.isEmpty { Button("Skip") { step += 1 }.buttonStyle(.plain).foregroundStyle(.secondary) }
+            if step == 1 && missingKey { Button("Skip") { step += 1 }.buttonStyle(.plain).foregroundStyle(.secondary) }
             if step == 3 { note("\(allowed.filter { $0 }.count) of \(allowed.count) allowed") }
             primary(step == 2 ? "I understand" : step == Self.names.count ? "Done" : "Continue", action: next)
-                .disabled(step == 1 && key.isEmpty)
-                .opacity(step == 1 && key.isEmpty ? 0.4 : 1)
+                .disabled(step == 1 && missingKey)
+                .opacity(step == 1 && missingKey ? 0.4 : 1)
         }
         .padding(.horizontal, 26).padding(.vertical, 14)
     }

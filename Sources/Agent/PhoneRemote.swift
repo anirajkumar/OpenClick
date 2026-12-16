@@ -11,6 +11,7 @@ final class PhoneRemote: ObservableObject {
     static let shared = PhoneRemote()
     static let enabledKey = "OpenClickPhoneRemote"
     static let secureKey = "OpenClickPhoneRemoteHTTPS"
+    static let screenKey = "OpenClickPhoneRemoteScreen"
     static let nameKey = "OpenClickPhoneRemoteName"
     private static let tokenAccount = "phone_remote_token"
     private var name: LocalName?
@@ -34,7 +35,8 @@ final class PhoneRemote: ObservableObject {
 
     /// Set by the window controller.
     var onCommand: ((String) -> Void)?
-    var onStop: (() -> Void)?
+    var onStop: () -> String = { "" }
+    var onStart: () -> String = { "" }
     var status: () -> String = { "" }
 
     private var token: String {
@@ -181,6 +183,8 @@ final class PhoneRemote: ObservableObject {
         switch (request.method, request.path) {
         case ("GET", "/status"):
             send(connection, "200 OK", "text/plain", status())
+        case ("GET", "/screen"):
+            sendScreen(connection)
         case ("POST", "/command"):
             let text = request.body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { onCommand?(String(text.prefix(1000))) }
@@ -191,11 +195,35 @@ final class PhoneRemote: ObservableObject {
             if let command = PointerCommand.parse(request.body) { point(command) }
             send(connection, "200 OK", "text/plain", "")
         case ("POST", "/stop"):
-            onStop?()
-            send(connection, "200 OK", "text/plain", "Stopped.")
+            send(connection, "200 OK", "text/plain", onStop())
+        case ("POST", "/start"):
+            send(connection, "200 OK", "text/plain", onStart())
         default:
             send(connection, "404 Not Found", "text/plain", "")
         }
+    }
+
+    /// A picture of the main display for the phone. Nothing is saved; see `RemoteScreen` for when it is refused.
+    private func sendScreen(_ connection: NWConnection) {
+        if let refusal = RemoteScreen.refusal(enabled: UserDefaults.standard.bool(forKey: Self.screenKey), secure: secure) {
+            return send(connection, "503 Service Unavailable", "text/plain", refusal)
+        }
+        guard CGPreflightScreenCaptureAccess(), let image = CGDisplayCreateImage(CGMainDisplayID()),
+              let jpeg = Self.jpeg(image, maxWidth: 1600) else {
+            return send(connection, "503 Service Unavailable", "text/plain", "Allow Screen Recording for OpenClick on the Mac first.")
+        }
+        send(connection, "200 OK", "image/jpeg", jpeg)
+    }
+
+    private static func jpeg(_ image: CGImage, maxWidth: CGFloat) -> Data? {
+        let scale = min(1, maxWidth / CGFloat(image.width))
+        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        guard let scaled = context.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: scaled).representation(using: .jpeg, properties: [.compressionFactor: 0.5])
     }
 
     /// Speech recorded on the phone, turned into text by this Mac without leaving it. The clip is deleted at once.

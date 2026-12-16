@@ -13,6 +13,9 @@ enum ComputerUseProtocolTests {
         testQuestions()
         testWindowRestore()
         testRepeatGuard()
+        testProviders()
+        testRemoteScreen()
+        testRemoteButtons()
         testStreaming()
         testTTS()
         testGaze()
@@ -131,7 +134,7 @@ enum ComputerUseProtocolTests {
             let tools = object?["tools"] as? [[String: Any]]
             TestSupport.expectEqual(tools?.first?["type"] as? String, ComputerUseConfig.toolType)
             TestSupport.expect(tools?.first?["name"] == nil, "the toolset takes no name or display size")
-            TestSupport.expectEqual((object?["thinking"] as? [String: String])?["type"], "between_tools")
+            TestSupport.expectEqual((object?["thinking"] as? [String: String])?["type"], "disabled")
             TestSupport.expectEqual(object?["model"] as? String, "m")
         } catch {
             TestSupport.expect(false, "Request body must encode: \(error)")
@@ -456,6 +459,56 @@ enum ComputerUseProtocolTests {
         _ = try? switched.feed(#"data: {"type":"message_stop"}"#)
         let kept = (try? switched.message()).flatMap { try? ComputerUseProtocol.parseResponse($0) }
         TestSupport.expectEqual(kept?.assistantContent.count, 2)
+    }
+
+    private static func testRemoteButtons() {
+        TestSupport.expectEqual(RemoteReply.stopped(task: true, listening: true), "Stopped the task. Your Mac stopped listening.")
+        TestSupport.expectEqual(RemoteReply.stopped(task: false, listening: false), "No task was running.")
+        TestSupport.expect(RemoteReply.started(listening: false).contains("Hands-free is off"), "start without hands-free")
+        for (words, combo) in [("zoom in", "cmd+="), ("zoom out", "cmd+-"), ("actual size", "cmd+0")] {
+            TestSupport.expectEqual(FastCommandParser.parse(words), .keys(combo, times: 1))
+        }
+    }
+
+    private static func testRemoteScreen() {
+        TestSupport.expect(RemoteScreen.refusal(enabled: false, secure: true) != nil, "off by default stays off")
+        TestSupport.expect(RemoteScreen.refusal(enabled: true, secure: false) != nil, "never over plain HTTP")
+        TestSupport.expect(RemoteScreen.refusal(enabled: true, secure: true) == nil, "allowed")
+    }
+
+    private static func testProviders() {
+        TestSupport.expectEqual(Set(AIProvider.allCases.map(\.keyAccount)).count, AIProvider.allCases.count)
+        TestSupport.expect(AIProvider.allCases.allSatisfy { $0.endpoint.scheme == "https" || $0.endpoint.host == "127.0.0.1" }, "no plain HTTP off this Mac")
+
+        TestSupport.expectEqual(AIProvider.customEndpoint("https://api.example.com/v1/")?.absoluteString, "https://api.example.com/v1/chat/completions")
+        TestSupport.expect(AIProvider.customEndpoint("http://localhost:1234/v1") != nil, "a server on this Mac")
+        for bad in ["http://api.example.com/v1", "ftp://x", "not a url", "https://key@host.example/v1"] {
+            TestSupport.expect(AIProvider.customEndpoint(bad) == nil, "refused: \(bad)")
+        }
+
+        let shot = ComputerUseProtocol.userTextMessage("open it", imageBase64: "AAA")
+        let asked: [String: Any] = ["role": "assistant", "content": [["type": "tool_use", "id": "t1", "name": "left_click", "input": ["coordinate": [1, 2]]]]]
+        let result: [String: Any] = ["role": "user", "content": [["type": "tool_result", "tool_use_id": "t1",
+            "content": [["type": "text", "text": "clicked"], ["type": "image", "source": ["type": "base64", "data": "BBB"]]]]]]
+        guard let body = try? ComputerUseProtocol.requestBody(model: "m", messages: [shot, asked, result]),
+              let sent = try? ChatCompletions.request(from: body, provider: .openai, model: "x"),
+              let object = try? JSONSerialization.jsonObject(with: sent) as? [String: Any],
+              let messages = object["messages"] as? [[String: Any]], let tools = object["tools"] as? [[String: Any]] else {
+            return TestSupport.expect(false, "request should translate")
+        }
+        TestSupport.expectEqual(messages.compactMap { $0["role"] as? String }, ["system", "user", "assistant", "tool", "user"])
+        let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+        TestSupport.expect(names.contains("left_click") && names.contains("open_app"), "computer and system tools")
+        TestSupport.expect(object["stream"] == nil && object["thinking"] == nil, "no Claude-only fields")
+
+        let reply = #"{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"id":"c1","function":{"name":"type","arguments":"{\"text\":\"hi\"}"}}]}}]}"#
+        let turn = (try? ChatCompletions.response(from: Data(reply.utf8))).flatMap { try? ComputerUseProtocol.parseResponse($0) }
+        TestSupport.expectEqual(turn?.toolUses.first?.name, "type")
+        TestSupport.expectEqual(turn?.toolUses.first?.isComputer, true)
+        let cut = reply.replacingOccurrences(of: #"\"}"}"#, with: #""}"#)
+        TestSupport.expect(throwsError { _ = try ChatCompletions.response(from: Data(cut.utf8)) }, "cut-off arguments are refused")
+        let failed = try? ChatCompletions.response(from: Data(#"[{"error":{"message":"bad key"}}]"#.utf8))
+        TestSupport.expect(failed.map { data in throwsError { _ = try ComputerUseProtocol.parseResponse(data) } } == true, "errors surface")
     }
 
     private static func testRepeatGuard() {

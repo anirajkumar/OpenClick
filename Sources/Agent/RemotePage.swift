@@ -22,7 +22,7 @@ enum RemotePage {
 
     static let html = """
     <!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="OpenClick">
     <link rel="apple-touch-icon" href="/icon.png">
@@ -30,6 +30,7 @@ enum RemotePage {
     <meta name="theme-color" content="#141221"><title>OpenClick Remote</title>
     <style>
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{touch-action:pan-x pan-y}
     body{margin:0;min-height:100vh;background:#141221;color:#fff;font:15px ui-rounded,-apple-system,sans-serif;overflow-x:hidden}
     .aurora{position:fixed;inset:0;pointer-events:none;overflow:hidden;opacity:.55}
     .aurora i{position:absolute;border-radius:50%;filter:blur(70px);animation:drift 18s ease-in-out infinite alternate}
@@ -70,6 +71,12 @@ enum RemotePage {
     .voice.on i{animation:ring 1.4s ease-out infinite}.voice.on i+i{animation-delay:.7s}
     @keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(1.8);opacity:0}}
     .pad{height:220px;margin-top:10px;border-radius:18px;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;font-size:12px;color:rgba(255,255,255,.45);touch-action:none;user-select:none;-webkit-user-select:none}
+    .stop.start{border-color:rgba(52,199,89,.8);background:rgba(52,199,89,.22)}
+    .said{text-align:center;font-weight:600;margin:8px 0 0;min-height:19px}
+    .said.pop,.stop.pop{animation:pop .45s}
+    @keyframes pop{0%{transform:scale(.8);opacity:.2}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1)}}
+    .view{height:240px;margin-top:8px;border-radius:14px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+    .view img{display:block;width:100%;transform-origin:0 0;pointer-events:none;-webkit-touch-callout:none}
     .feed{margin-top:14px;padding:12px;border-radius:16px;min-height:110px}
     .row{display:flex;gap:8px;margin-bottom:8px;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
     .row em{flex:none;width:19px;height:19px;border-radius:50%;text-align:center;font-style:normal;font-size:11px;line-height:19px;background:rgba(255,255,255,.14)}
@@ -100,11 +107,15 @@ enum RemotePage {
     <div class="chips">
     <button class="glass" data-c="open new tab">New tab</button><button class="glass" data-c="close tab">Close tab</button><button class="glass" data-c="press enter">Enter</button>
     <button class="glass" data-c="previous tab">◀ Tab</button><button class="glass" data-c="next tab">Tab ▶</button><button class="glass" data-c="switch app">Switch app</button>
+    <button class="glass" data-c="zoom out">Zoom −</button><button class="glass" data-c="actual size">Actual size</button><button class="glass" data-c="zoom in">Zoom +</button>
     <button class="glass" data-c="scroll up">Scroll up</button><button class="glass" data-c="scroll down">Scroll down</button><button class="glass" data-c="what can you do">Help</button>
     </div>
+    <div class="chips" style="grid-template-columns:1fr"><button class="glass" id="see">Show Mac screen</button></div>
+    <div class="view glass" id="view" hidden><img id="shot" alt="Your Mac’s screen"></div>
     <div class="pad glass" id="pad">Trackpad: drag to move, tap to click, two fingers to scroll</div>
     <div class="chips"><button class="glass" data-m="c">Click</button><button class="glass" data-m="d">Double</button><button class="glass" data-m="r">Right click</button></div>
     <button class="stop" id="x">Stop</button>
+    <p class="said" id="said" aria-live="polite"></p>
     <div class="feed glass" id="feed"><p class="empty">What your Mac does appears here.</p></div>
     </main>
     <script>
@@ -115,10 +126,23 @@ enum RemotePage {
       catch(e){show('Mac not reachable','off');return null}
     }
     function show(text,look){$('state').textContent=text;document.body.className=look}
-    function say(c){api('/command','POST',c)}
+    function say(c){running();api('/command','POST',c)}
     $('f').onsubmit=e=>{e.preventDefault();const v=$('t').value.trim();if(v){say(v);$('t').value=''}};
     document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>say(b.dataset.c));
-    $('x').onclick=()=>api('/stop','POST');
+    // Pinching would zoom this page instead of doing anything on the Mac.
+    for(const type of ['gesturestart','gesturechange'])document.addEventListener(type,e=>e.preventDefault(),{passive:false});
+    let stopped=false,fading=0;
+    const pop=el=>{el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop')};
+    function running(){stopped=false;$('x').textContent='Stop';$('x').classList.remove('start')}
+    function told(text){clearTimeout(fading);$('said').textContent=text;pop($('said'));fading=setTimeout(()=>$('said').textContent='',6000)}
+    $('x').onclick=async()=>{
+      const starting=stopped;told(starting?'Starting…':'Stopping…');
+      const reply=await api(starting?'/start':'/stop','POST');
+      if(reply===null){told('Couldn’t reach your Mac.');return}
+      if(starting){running();show('Ready','')}
+      else{stopped=true;$('x').textContent='Start';$('x').classList.add('start');show('Stopped','off')}
+      pop($('x'));told(reply);
+    };
     // Movement is added up and sent one request at a time, so it never queues behind the network.
     let dx=0,dy=0,wheel=0,sending=false,taps=[];
     async function flush(){
@@ -140,6 +164,31 @@ enum RemotePage {
     $('pad').addEventListener('touchend',e=>{e.preventDefault();if(e.touches.length){from=mid(e);return}
       if(moved<8&&Date.now()-began<300){taps.push(fingers>1?'r':'c');flush()}},{passive:false});
     document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{taps.push(b.dataset.m);flush()});
+    // The Mac's screen: a fresh picture about once a second while shown. Pinch to zoom, drag to move, double tap to reset.
+    let seeing=false,round=0,z=1,px=0,py=0,pinch=null,lastTap=0;
+    function place(){const v=$('view'),i=$('shot'),low=(full,box)=>Math.min(0,box-full*z);
+      z=Math.max(1,Math.min(6,z));px=Math.max(low(i.offsetWidth,v.clientWidth),Math.min(0,px));py=Math.max(low(i.offsetHeight,v.clientHeight),Math.min(0,py));
+      i.style.transform='translate('+px+'px,'+py+'px) scale('+z+')'}
+    function close(why){seeing=false;round++;$('view').hidden=true;$('shot').removeAttribute('src');$('see').textContent='Show Mac screen';if(why)told(why)}
+    async function look(mine){
+      if(mine!==round)return;
+      if(!document.hidden){try{const r=await fetch('/screen',{headers:{'X-Token':key}});
+          if(mine!==round)return;if(!r.ok){close(await r.text());return}
+          const url=URL.createObjectURL(await r.blob()),old=$('shot').src;
+          $('shot').onload=()=>{if(old)URL.revokeObjectURL(old);place()};$('shot').src=url}
+        catch(e){close('Couldn’t reach your Mac.');return}}
+      setTimeout(()=>look(mine),900)
+    }
+    $('see').onclick=()=>{if(seeing){close();return}seeing=true;z=1;px=py=0;$('view').hidden=false;$('see').textContent='Hide Mac screen';look(++round)};
+    const touch=e=>{const b=$('view').getBoundingClientRect(),a=e.touches[0],c=e.touches[1]||a;
+      return{x:(a.clientX+c.clientX)/2-b.left,y:(a.clientY+c.clientY)/2-b.top,d:Math.hypot(a.clientX-c.clientX,a.clientY-c.clientY),n:e.touches.length}};
+    $('view').addEventListener('touchstart',e=>{e.preventDefault();pinch=touch(e);
+      if(e.touches.length===1){if(Date.now()-lastTap<300){z=1;px=py=0;place()}lastTap=Date.now()}},{passive:false});
+    $('view').addEventListener('touchmove',e=>{e.preventDefault();const now=touch(e);
+      if(pinch&&now.n===pinch.n){const was=z;if(now.d&&pinch.d)z=Math.max(1,Math.min(6,z*now.d/pinch.d));
+        px=now.x-(pinch.x-px)*z/was;py=now.y-(pinch.y-py)*z/was;place()}
+      pinch=now},{passive:false});
+    $('view').addEventListener('touchend',e=>{pinch=e.touches.length?touch(e):null});
     // Voice: recorded here, sent to your Mac, and turned into text there. Needs the HTTPS link.
     let audio=null;
     function level(v){$('mic').style.boxShadow=v?'0 0 '+Math.round(8+Math.min(1,v*8)*22)+'px '+Math.round(Math.min(1,v*8)*9)+'px rgba(255,89,128,.6)':''}
@@ -195,7 +244,7 @@ enum RemotePage {
     async function poll(){
       if(!document.hidden){const x=await api('/status','GET');
         if(x!==null){const lines=x.split(String.fromCharCode(10)).filter(Boolean),head=lines.shift()||'Ready';
-          show(head,head==='Ready'?'':'busy');draw(lines)}}
+          if(head!=='Ready')running();if(stopped)show('Stopped','off');else show(head,head==='Ready'?'':'busy');draw(lines)}}
       setTimeout(poll,1500)
     }
     poll();

@@ -5,14 +5,14 @@
 <h1 align="center">OpenClick</h1>
 
 <p align="center">
-  A hands-free voice assistant for your Mac. Say what you want; Claude sees your screen and does it.
+  A hands-free voice assistant for your Mac. Say what you want; the AI you choose sees your screen and does it.
 </p>
 
 ## What it does
 
 - **Voice control:** say "Hey Click" and keep giving commands until you say "stop listening". Or hold Right Option to talk.
 - **Instant commands:** "open Notes", "quit WhatsApp", "open a new tab", "open irctc.co.in" run immediately, with no model call.
-- **Screen agent:** for anything else ("click the bookmark and copy the hero text"), Claude looks at the screen and clicks, types and presses keys.
+- **Screen agent:** for anything else ("click the bookmark and copy the hero text"), the AI looks at the screen and clicks, types and presses keys.
 - **Answers questions:** "how are you?" or "what's the capital of Japan?" get a short spoken reply.
 - **Menu-bar mascot and status bar:** tuck the window away and watch progress in the top-centre bar. Tap it to stop.
 
@@ -23,7 +23,7 @@
    make ARCH="$(uname -m)" CODESIGN_IDENTITY=-
    open build/OpenClick.app
    ```
-2. Paste your Claude API key and click **Connect**.
+2. Choose your AI in the setup guide: Claude (default, `claude-haiku-5-5`), OpenAI, Gemini, OpenRouter, Ollama on your Mac, or any OpenAI-compatible address. Claude is the best tested; the others are new. Screenshots and your request go to the provider you choose.
 3. Grant **Accessibility** and **Screen Recording** (System Settings → Privacy & Security), plus **Microphone** and **Speech Recognition** when asked. Relaunch once.
 
 Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions, sign with a local certificate named `OpenClick Dev` (`CODESIGN_IDENTITY` defaults to that name).

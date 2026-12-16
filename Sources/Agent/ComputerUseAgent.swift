@@ -14,7 +14,7 @@ final class ComputerUseAgent: ObservableObject {
         case failed(String)
     }
 
-    static let apiKeyAccount = "anthropic_api_key"
+    static var apiKeyAccount: String { AIProvider.current.keyAccount }
     static let modelAccount = "anthropic_agent_model"
 
     @Published private(set) var phase: Phase = .idle
@@ -33,13 +33,14 @@ final class ComputerUseAgent: ObservableObject {
 
     var isRunning: Bool { phase == .running }
 
+    /// The chosen provider's key. Ollama runs on this Mac and needs none, so it always counts as connected.
     static func storedAPIKey() -> String {
-        AppSettingsStorage.load(account: apiKeyAccount) ?? ""
+        let saved = AppSettingsStorage.load(account: apiKeyAccount) ?? ""
+        return saved.isEmpty && !AIProvider.current.needsKey ? "local" : saved
     }
 
     static func storedModel() -> String {
-        // The model field was removed from the UI; ignore any stale saved value.
-        ComputerUseConfig.defaultModel
+        AIProvider.current.model
     }
 
     // MARK: - Control
@@ -50,7 +51,7 @@ final class ComputerUseAgent: ObservableObject {
     static func warmUp() {
         guard Date().timeIntervalSince(lastWarmUp) > 30, !storedAPIKey().isEmpty else { return }
         lastWarmUp = Date()
-        var request = URLRequest(url: ComputerUseConfig.endpoint)
+        var request = URLRequest(url: AIProvider.current.endpoint)
         request.httpMethod = "HEAD"
         URLSession.shared.dataTask(with: request).resume()
     }
@@ -61,7 +62,7 @@ final class ComputerUseAgent: ObservableObject {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTask.isEmpty else { return }
         guard !trimmedKey.isEmpty else {
-            phase = .failed("Add your Anthropic API key first.")
+            phase = .failed("Add your AI provider key in Settings first.")
             return
         }
         let axOpts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
@@ -546,14 +547,21 @@ final class ComputerUseAgent: ObservableObject {
         body: Data, apiKey: String, onRetry: @escaping @Sendable (String) -> Void,
         onEarlyTool: (@Sendable (ToolUseRequest) async throws -> Void)? = nil
     ) async throws -> Data {
-        var request = URLRequest(url: ComputerUseConfig.endpoint)
+        let provider = AIProvider.current
+        var request = URLRequest(url: provider.endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 120
-        request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        request.setValue(ComputerUseConfig.anthropicVersion, forHTTPHeaderField: "anthropic-version")
-        request.setValue(ComputerUseConfig.betaHeader, forHTTPHeaderField: "anthropic-beta")
+        if provider == .claude {
+            request.httpBody = body
+            request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+            request.setValue(ComputerUseConfig.anthropicVersion, forHTTPHeaderField: "anthropic-version")
+        } else {
+            request.httpBody = try ChatCompletions.request(from: body, provider: provider, model: provider.model)
+            if provider != .ollama && !apiKey.isEmpty && apiKey != "local" { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "authorization") }
+        }
+        // ponytail: only Claude streams; the others act once the whole reply is in.
+        let onEarlyTool = provider == .claude ? onEarlyTool : nil
 
         // Error bodies are parsed by ComputerUseProtocol.parseResponse, which
         // surfaces the API's own message.
@@ -600,15 +608,7 @@ final class ComputerUseAgent: ObservableObject {
                     attempt += 1
                     continue
                 }
-                if (response as? HTTPURLResponse)?.statusCode == 400,
-                   String(decoding: data, as: UTF8.self).contains("fallback"),
-                   var object = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any],
-                   object.removeValue(forKey: "fallbacks") != nil {
-                    request.httpBody = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-                    request.setValue(nil, forHTTPHeaderField: "anthropic-beta")
-                    continue
-                }
-                return data
+                return provider == .claude ? data : try ChatCompletions.response(from: data)
             } catch let error as URLError where !acted && RetryPolicy.isRetryable(error) && attempt < RetryPolicy.maxAttempts - 1 {
                 let wait = RetryPolicy.delay(attempt: attempt, retryAfter: nil)
                 onRetry("Connection problem, retrying in \(Int(wait.rounded(.up)))s…")

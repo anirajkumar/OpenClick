@@ -9,12 +9,10 @@ import NaturalLanguage
 enum ComputerUseConfig {
     static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
     static let anthropicVersion = "2023-06-01"
-    /// The computer toolset needs no beta header; this one is for automatic fallback if a request is declined.
     static let toolType = "computer_toolset_20260801"
-    static let betaHeader = "server-side-fallback-2026-07-01"
-    static let defaultModel = "claude-sonnet-5-5"
-    /// Small and fast: chat questions need no screen or tools.
-    static let chatModel = "claude-haiku-4-5"
+    static let defaultModel = "claude-haiku-5-5"
+    /// Chat questions need no screen or tools.
+    static let chatModel = "claude-haiku-5-5"
     static let maxSteps = 40
     static let maxTokens = 2048
 }
@@ -239,9 +237,8 @@ enum ComputerUseProtocol {
             "model": model,
             "max_tokens": ComputerUseConfig.maxTokens,
             // Speed: no extended thinking.
-            "thinking": ["type": "between_tools"],
+            "thinking": ["type": "disabled"],
             "output_config": ["effort": "low"],
-            "fallbacks": "default",
             "stream": true,
             "system": [["type": "text", "text": systemPrompt(), "cache_control": ["type": "ephemeral"]]],
             "tools": [toolDefinition()] + SystemActionParser.toolDefinitions(),
@@ -527,6 +524,26 @@ struct StreamAssembler {
     }
 }
 
+// MARK: - Phone remote replies
+
+enum RemoteScreen {
+    /// Why the phone may not see the screen, or nil when it may. Never over plain HTTP.
+    static func refusal(enabled: Bool, secure: Bool) -> String? {
+        if !enabled { return "Turn on “Show my screen” in OpenClick’s Settings on your Mac." }
+        return secure ? nil : "Turn on HTTPS in OpenClick’s Settings on your Mac."
+    }
+}
+
+enum RemoteReply {
+    static func stopped(task: Bool, listening: Bool) -> String {
+        (task ? "Stopped the task." : "No task was running.") + (listening ? " Your Mac stopped listening." : "")
+    }
+
+    static func started(listening: Bool) -> String {
+        listening ? "Listening again. Say “Hey Click”." : "Ready. Hands-free is off, so type or tap the mic."
+    }
+}
+
 // MARK: - Loop guard
 
 /// Catches the model doing the same thing again and again while the screen stays the same.
@@ -615,7 +632,7 @@ enum FastCommandParser {
         ("scroll down|page down", "pagedown"), ("scroll up|page up", "pageup"),
         ("(go )?back", "cmd+["), ("(go )?forward", "cmd+]"),
         ("(go to (the )?)?next tab", "ctrl+Tab"), ("(go to (the )?)?previous tab", "ctrl+shift+Tab"),
-        ("zoom in", "cmd+="), ("zoom out", "cmd+-"),
+        ("zoom in", "cmd+="), ("zoom out", "cmd+-"), ("actual size|reset zoom", "cmd+0"),
         ("minimi[sz]e( this| the)?( window)?", "cmd+m"),
         ("find( (on|in) (this |the )?page)?", "cmd+f"), ("bookmark( this)?( page| tab)?", "cmd+d"),
         ("(reopen|restore)( the| my)?( last)?( closed)? tab", "cmd+shift+t"),
@@ -760,6 +777,7 @@ enum QuestionHeuristic {
         let body: [String: Any] = [
             "model": model,
             "max_tokens": 400,
+            "thinking": ["type": "disabled"],
             "system": systemPrompt(),
             "messages": messages,
         ]

@@ -180,7 +180,18 @@ final class AgentWindowController {
         voice.onDictation = { [weak self] words in self?.dictate(words) }
         let remote = PhoneRemote.shared
         remote.onCommand = { [weak voice] text in voice?.onCommand?(text) }
-        remote.onStop = { [weak self] in self?.stopEverything() }
+        remote.onStop = { [weak self] in
+            guard let self else { return "" }
+            let reply = RemoteReply.stopped(task: self.agent.isRunning, listening: VoiceCommandController.shared.handsFreeActive)
+            self.stopEverything()
+            return reply
+        }
+        // Resumes only what Stop paused: the phone never turns hands-free on by itself.
+        remote.onStart = {
+            let voice = VoiceCommandController.shared
+            if voice.handsFree { voice.resume() }
+            return RemoteReply.started(listening: voice.handsFree)
+        }
         remote.status = { [weak self] in
             guard let agent = self?.agent else { return "" }
             let head = agent.isRunning ? ActivityText.from(log: agent.log) : "Ready"
@@ -273,17 +284,15 @@ struct AgentPanelView: View {
         VStack(spacing: 14) {
             MascotView(size: 120)
             Text("OpenClick").font(.largeTitle.bold())
-            Text("Connect your Claude API key to start.")
+            Text("Connect an AI provider to start.")
                 .foregroundStyle(.secondary)
-            SecureField("sk-ant-…", text: $apiKey)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 320)
+            ProviderFields(apiKey: $apiKey).frame(maxWidth: 340)
             Button("Connect") {
                 AppSettingsStorage.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), account: ComputerUseAgent.apiKeyAccount)
                 connected = true
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(AIProvider.current.needsKey && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(32)
         .frame(minWidth: 420, minHeight: 360)
@@ -529,6 +538,7 @@ struct SettingsView: View {
     @AppStorage(PhoneRemote.enabledKey) private var remoteOn = false
     @AppStorage(PhoneRemote.secureKey) private var remoteSecure = false
     @AppStorage(PhoneRemote.nameKey) private var remoteName = "openclick"
+    @AppStorage(PhoneRemote.screenKey) private var remoteScreen = false
     @AppStorage(MascotView.use3DKey) private var mascot3D = true
     @AppStorage(FloatingMascot.enabledKey) private var floating = false
     @State private var voices: [CloudVoice] = []
@@ -637,8 +647,8 @@ struct SettingsView: View {
     }
 
     private var claudeCard: some View {
-        card("Claude (required)", icon: "sparkles") {
-            SecureField("Anthropic API key (sk-ant-…)", text: $apiKey).textFieldStyle(.roundedBorder)
+        card("AI provider", icon: "sparkles") {
+            ProviderFields(apiKey: $apiKey)
         }
     }
 
@@ -735,6 +745,12 @@ struct SettingsView: View {
                         .toggleStyle(.switch).labelsHidden()
                 }
                 if remoteSecure {
+                    HStack {
+                        Text("Show my screen on the phone").font(.system(size: 12))
+                        Spacer()
+                        Toggle("Show my screen on the phone", isOn: $remoteScreen).toggleStyle(.switch).labelsHidden()
+                    }
+                    note("Anyone with your link can then see this Mac's screen, including anything private on it.")
                     Button("AirDrop certificate to iPhone") { remote.sendCertificate() }
                     note("Once, on the iPhone: Settings → General → VPN & Device Management → install the profile. Then General → About → Certificate Trust Settings → turn it on. Do this again if you change the name.")
                 }
@@ -764,7 +780,7 @@ struct SettingsView: View {
     private func save() {
         let claude = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         AppSettingsStorage.save(claude, account: ComputerUseAgent.apiKeyAccount)
-        connected = !claude.isEmpty
+        connected = !claude.isEmpty || !AIProvider.current.needsKey
         for p in TTSProvider.allCases {
             AppSettingsStorage.save((keys[p] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), account: p.keyAccount)
             UserDefaults.standard.set((voiceIDs[p] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), forKey: Speaker.voiceIDKey(p))
