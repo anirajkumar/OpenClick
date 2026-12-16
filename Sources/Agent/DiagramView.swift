@@ -16,9 +16,9 @@ final class DiagramWindow {
     }
 
     func show(_ diagram: Diagram, floating: Bool = false) {
-        window?.close()
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-        let size = floating ? NSSize(width: screen.width * 0.8, height: screen.height * 0.9) : NSSize(width: 760, height: 640)
+        let screen = (window?.isVisible == true ? window?.screen : NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        window?.close()   // after reading which screen it was on
+        let size = floating ? NSSize(width: screen.width * 0.65, height: screen.height * 0.85) : NSSize(width: 760, height: 680)
         let frame = NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height)
         // With no background, clicks on empty space go through to whatever is underneath.
         let panel = Panel(contentRect: frame,
@@ -48,61 +48,135 @@ struct DiagramPanel: View {
     let close: () -> Void
     @State private var chosen: Int?
 
+    static let ink = Color(red: 0.08, green: 0.07, blue: 0.13)
+
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text(diagram.title).font(.system(size: 18, weight: .bold, design: .rounded))
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.black.opacity(floating ? 0.7 : 0)))
-                Spacer()
-                Button(floating ? "Show panel" : "Float on screen", action: toggle)
-                if floating { Button("Close", action: close) }
-            }
-            .padding(.top, floating ? 0 : 14)
+        VStack(spacing: 10) {
+            header
             DiagramScene(diagram: diagram, picked: pick)
+            if !floating { chips }
+            if !floating || chosen != nil { card }
             if !floating {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(diagram.parts.indices, id: \.self) { i in Button(diagram.parts[i].name) { pick(i) } }
-                    }
-                }
-                info(chosen.map { diagram.parts[$0] })
-                Text("Drag to turn · scroll to zoom · click a part for more · Esc to close")
-                    .font(.system(size: 10)).foregroundStyle(.secondary)
-            } else if let index = chosen {
-                HStack(alignment: .top) {
-                    info(diagram.parts[index])
-                    Button { chosen = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
-                }
-                .padding(12).frame(maxWidth: 560)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.8)))
+                Text("Drag to turn · scroll to zoom · click a part for more · ⌥ drag to move · Esc to close")
+                    .font(.system(size: 10, design: .rounded)).foregroundStyle(.secondary)
             }
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
-        .padding(14)
+        .padding(16)
         .frame(minWidth: 520, minHeight: 440)
+    }
+
+    /// The title is the handle: drag it to carry the object anywhere, another screen included.
+    private var header: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").foregroundStyle(PanelStyle.gradient)
+                Text(diagram.title).font(.system(size: 16, weight: .bold, design: .rounded)).lineLimit(1)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(glass(Capsule()))
+            .overlay(WindowDragHandle())
+            .help("Drag to move, to another screen too")
+            Spacer()
+            pill(floating ? "Show panel" : "Float on screen", floating ? "macwindow" : "sparkles", filled: true, action: toggle)
+            if floating { pill("Close", "xmark", action: close) }
+        }
+        .padding(.top, floating ? 0 : 14)
+    }
+
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(diagram.parts.indices, id: \.self) { i in
+                    pill(diagram.parts[i].name, nil, filled: chosen == i) { pick(i) }
+                }
+            }
+        }
+    }
+
+    /// The explanation: the chosen part, or the summary before anything is chosen.
+    private var card: some View {
+        let part = chosen.map { diagram.parts[$0] }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text(chosen.map { "\($0 + 1)" } ?? "✦")
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .frame(width: 24, height: 24).background(Circle().fill(PanelStyle.gradient))
+                Text(part?.name ?? "About this").font(.system(size: 17, weight: .bold, design: .rounded))
+                Spacer()
+                if let index = chosen {
+                    icon("speaker.wave.2.fill", "Read aloud") { Speaker.shared.say(diagram.parts[index].explanation + " " + diagram.parts[index].details, force: true) }
+                    icon("chevron.left", "Previous part") { pick((index + diagram.parts.count - 1) % diagram.parts.count) }
+                    icon("chevron.right", "Next part") { pick((index + 1) % diagram.parts.count) }
+                    icon("xmark", "Close explanation") { chosen = nil; Speaker.shared.stop() }
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(part?.explanation ?? diagram.summary)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    if let details = part?.details, !details.isEmpty {
+                        Text(details).font(.system(size: 13, design: .rounded)).opacity(0.78)
+                    }
+                }
+                .lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }
+            .frame(height: part == nil ? 40 : 150)
+            .id(chosen)   // each part starts at the top
+        }
+        .padding(16)
+        .frame(maxWidth: 560)
+        .background(glass(RoundedRectangle(cornerRadius: 18)))
+    }
+
+    private func glass<S: InsettableShape>(_ shape: S) -> some View {
+        shape.fill(Self.ink.opacity(0.94))
+            .overlay(shape.strokeBorder(PanelStyle.gradient, lineWidth: 1).opacity(0.65))
+            .shadow(color: PanelStyle.pink.opacity(0.25), radius: 10)
+    }
+
+    private func pill(_ title: String, _ symbol: String?, filled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let symbol { Image(systemName: symbol) }
+                Text(title)
+            }
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(filled ? AnyShapeStyle(PanelStyle.gradient) : AnyShapeStyle(Self.ink.opacity(0.94)), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func icon(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .bold))
+                .frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.1)))
+        }
+        .buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
 
     private func pick(_ index: Int) {
         chosen = index
         Speaker.shared.say(diagram.parts[index].explanation)
     }
+}
 
-    @ViewBuilder private func info(_ part: Diagram.Part?) -> some View {
-        ScrollView {
-            VStack(spacing: 6) {
-                if let part {
-                    Text(part.name).font(.system(size: 15, weight: .bold, design: .rounded))
-                    Text(part.explanation).font(.system(size: 13, weight: .medium))
-                    if !part.details.isEmpty { Text(part.details).font(.system(size: 12)).opacity(0.85) }
-                } else {
-                    Text(diagram.summary).font(.system(size: 13))
-                }
-            }
-            .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-        }
-        .frame(maxHeight: part == nil ? 50 : 140)
+/// Dragging here moves the window, across screens as well.
+private struct WindowDragHandle: NSViewRepresentable {
+    private final class Handle: NSView {
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    }
+    func makeNSView(context: Context) -> NSView { Handle() }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+/// ⌥ drag on the object carries it; a plain drag turns it.
+private final class DiagramSCNView: SCNView {
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.option) { window?.performDrag(with: event) } else { super.mouseDown(with: event) }
     }
 }
 
@@ -125,7 +199,7 @@ struct DiagramScene: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> SCNView {
-        let view = SCNView()
+        let view = DiagramSCNView()
         view.scene = Self.scene(diagram)
         view.backgroundColor = .clear
         view.allowsCameraControl = true
