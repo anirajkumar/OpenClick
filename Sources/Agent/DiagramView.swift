@@ -187,3 +187,48 @@ struct DiagramScene: NSViewRepresentable {
         }
     }
 }
+
+/// Retro computer chirps and data blips while a diagram is being worked out. Made here, so there is no sound file to ship.
+@MainActor
+enum ThinkingSound {
+    private static var player: NSSound?
+
+    static func start() {
+        guard UserDefaults.standard.object(forKey: Speaker.enabledKey) as? Bool ?? true else { return }
+        player = NSSound(data: wav())
+        player?.loops = true
+        player?.play()
+    }
+
+    static func stop() {
+        player?.stop()
+        player = nil
+    }
+
+    static func wav(rate: Int = 22_050) -> Data {
+        // Twenty quick blips: a pitch, and how far it slides while it sounds. 0 is a rest.
+        let blips: [(Double, Double)] = [(1568, 1), (2093, 1), (0, 1), (1047, 2), (2637, 1), (1760, 1), (0, 1), (3136, 0.5),
+                                         (1319, 1), (1319, 1), (2349, 1), (0, 1), (880, 3), (2093, 1), (2794, 1), (1175, 1),
+                                         (0, 1), (1976, 1.5), (2637, 1), (0, 1)]
+        let step = rate * 7 / 100, sounding = rate * 5 / 100, length = step * blips.count
+        var samples = [Double](repeating: 0, count: length)
+        for (index, blip) in blips.enumerated() where blip.0 > 0 {
+            var phase = 0.0
+            for i in 0..<sounding {
+                let progress = Double(i) / Double(sounding)
+                phase += blip.0 * (1 + (blip.1 - 1) * progress) / Double(rate)
+                let square = phase.truncatingRemainder(dividingBy: 1) < 0.5 ? 1.0 : -1.0   // 8-bit flavour
+                samples[index * step + i] = square * min(1, progress * 20, (1 - progress) * 5) * 0.05
+            }
+        }
+        var data = Data()
+        func word(_ text: String) { data.append(contentsOf: text.utf8) }
+        func number<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        word("RIFF"); number(UInt32(36 + length * 2)); word("WAVEfmt ")
+        number(UInt32(16)); number(UInt16(1)); number(UInt16(1))
+        number(UInt32(rate)); number(UInt32(rate * 2)); number(UInt16(2)); number(UInt16(16))
+        word("data"); number(UInt32(length * 2))
+        for sample in samples { number(Int16(max(-1, min(1, sample)) * 32_767)) }
+        return data
+    }
+}

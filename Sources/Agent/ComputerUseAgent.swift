@@ -293,6 +293,8 @@ final class ComputerUseAgent: ObservableObject {
     private func runDiagram(_ question: String, apiKey: String) async -> Bool {
         do {
             append("Step 1: draw it in 3D")
+            ThinkingSound.start()
+            defer { ThinkingSound.stop() }   // done, failed or stopped
             let image = DiagramRequest.needsScreen(question) ? try executor.captureScreen().base64JPEG : nil
             let body = try Diagram.requestBody(question: question + remembered(), imageBase64: image)
             let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
