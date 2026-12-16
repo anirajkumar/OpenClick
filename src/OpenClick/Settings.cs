@@ -1,0 +1,48 @@
+// %APPDATA%\OpenClick\settings.json. API keys are encrypted with DPAPI for this Windows user only.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OpenClick.Core;
+
+namespace OpenClick;
+
+internal sealed class Settings
+{
+    public ProviderKind Provider { get; set; } = ProviderKind.Claude;
+    public Dictionary<ProviderKind, string> Models { get; set; } = [];
+    public Dictionary<ProviderKind, string> Keys { get; set; } = [];
+    public string CustomUrl { get; set; } = "";
+    public bool SetupDone { get; set; }
+
+    private static string Path_ => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenClick", "settings.json");
+
+    public static Settings Load()
+    {
+        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path_)) ?? new(); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path_)!);
+        File.WriteAllText(Path_, JsonSerializer.Serialize(this));
+    }
+
+    public void SetKey(ProviderKind provider, string key) =>
+        Keys[provider] = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+
+    public string Key(ProviderKind provider)
+    {
+        if (!Keys.TryGetValue(provider, out var stored)) return "";
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored), null, DataProtectionScope.CurrentUser)); }
+        catch (Exception e) when (e is CryptographicException or FormatException) { return ""; }
+    }
+
+    public string Model(ProviderKind provider) =>
+        Models.TryGetValue(provider, out var model) && model.Length > 0 ? model : provider.DefaultModel();
+
+    public ModelSettings Current => new(Provider, Model(Provider), Key(Provider), CustomUrl);
+}

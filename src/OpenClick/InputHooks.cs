@@ -1,0 +1,78 @@
+// Global keyboard and mouse watch: Esc and the user's own mouse stop a task; Right Ctrl is hold-to-talk.
+// Our own input is flagged "injected" by Windows and ignored here. Nothing is recorded.
+using System;
+using System.Runtime.InteropServices;
+
+namespace OpenClick;
+
+internal sealed class InputHooks : IDisposable
+{
+    private const int RightCtrl = 0xA3, Escape = 0x1B;
+    private readonly Native.HookProc keyboard, mouse;   // held so they aren't collected
+    private readonly IntPtr keyboardHook, mouseHook;
+    private bool talking;
+    private double travelled;
+    private uint lastMove;
+
+    public event Action? EscapePressed, MouseTaken, TalkStarted, TalkEnded, TalkCancelled;
+
+    public InputHooks()
+    {
+        keyboard = Keyboard;
+        mouse = Mouse;
+        var module = Native.GetModuleHandle(null);
+        keyboardHook = Native.SetWindowsHookEx(13, keyboard, module, 0);
+        mouseHook = Native.SetWindowsHookEx(14, mouse, module, 0);
+    }
+
+    public bool Ready => keyboardHook != IntPtr.Zero && mouseHook != IntPtr.Zero;
+
+    public void ResetMouse() => travelled = 0;
+
+    private IntPtr Keyboard(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0)
+        {
+            var key = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(lParam);
+            if ((key.flags & 0x10) == 0)
+            {
+                var down = wParam is 0x100 or 0x104;
+                if (down && key.vkCode == Escape) EscapePressed?.Invoke();
+                if (key.vkCode == RightCtrl)
+                {
+                    if (down && !talking) { talking = true; TalkStarted?.Invoke(); }
+                    else if (!down && talking) { talking = false; TalkEnded?.Invoke(); }
+                }
+                else if (down && talking) { talking = false; TalkCancelled?.Invoke(); }   // it was a shortcut
+            }
+        }
+        return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+
+    private IntPtr Mouse(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0)
+        {
+            var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+            if ((info.flags & 0x01) == 0)
+            {
+                if (wParam == 0x200)   // move: a nudge is ignored, a real movement stops
+                {
+                    Native.GetCursorPos(out var from);
+                    if (info.time - lastMove > 500) travelled = 0;
+                    lastMove = info.time;
+                    travelled += Math.Sqrt(Math.Pow(info.pt.X - from.X, 2) + Math.Pow(info.pt.Y - from.Y, 2));
+                    if (travelled > 60) { travelled = 0; MouseTaken?.Invoke(); }
+                }
+                else if (wParam is 0x201 or 0x204 or 0x207) MouseTaken?.Invoke();
+            }
+        }
+        return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+
+    public void Dispose()
+    {
+        Native.UnhookWindowsHookEx(keyboardHook);
+        Native.UnhookWindowsHookEx(mouseHook);
+    }
+}

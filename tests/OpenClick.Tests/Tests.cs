@@ -1,0 +1,178 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using OpenClick.Core;
+using Xunit;
+
+public class Tests
+{
+    private static JsonObject Json(string s) => (JsonObject)JsonNode.Parse(s)!;
+
+    [Fact]
+    public void ScalingDownsizesAndClamps()
+    {
+        var s = Scaling.For(2560, 1440);
+        Assert.Equal((1024, 576), (s.ImageWidth, s.ImageHeight));
+        Assert.Equal((1280, 720), s.ToScreen(512, 288));
+        Assert.Equal((2559, 0), s.ToScreen(5000, -5));
+        Assert.Equal(800, Scaling.For(800, 600).ImageWidth);
+    }
+
+    [Fact]
+    public void ActionsParseAndRejectMissingValues()
+    {
+        Assert.Equal(new Point(1, 2), ComputerAction.Parse("left_click", Json("""{"coordinate":[1,2]}""")).At);
+        Assert.Equal(10, ComputerAction.Parse("wait", Json("""{"duration":99}""")).Seconds);
+        Assert.Throws<ToolException>(() => ComputerAction.Parse("mouse_move", Json("{}")));
+        Assert.Throws<ToolException>(() => ComputerAction.Parse("scroll", Json("""{"scroll_direction":"sideways"}""")));
+        Assert.Throws<ToolException>(() => ComputerAction.Parse("hold_key", Json("{}")));
+    }
+
+    [Fact]
+    public void KeyCombos()
+    {
+        Assert.Equal(new ushort[] { 0x11, 0x10, 0x54 }, KeyCombo.Parse("ctrl+shift+t"));
+        Assert.Equal(new ushort[] { 0x11, 0x43 }, KeyCombo.Parse("cmd+c"));
+        Assert.Equal(new ushort[] { 0x12, 0x73 }, KeyCombo.Parse("alt+F4"));
+        Assert.Equal(new ushort[] { 0x0D }, KeyCombo.Parse("Return"));
+        Assert.Throws<ToolException>(() => KeyCombo.Parse("hyper+q"));
+    }
+
+    [Theory]
+    [InlineData("file:///C:/Windows/System32/cmd.exe")]
+    [InlineData("ms-settings://privacy")]
+    [InlineData("javascript://x")]
+    public void OnlyWebAddressesOpen(string url) =>
+        Assert.Throws<ToolException>(() => SystemAction.Parse("open_url", new() { ["url"] = url }));
+
+    [Fact]
+    public void BareHostGetsHttps() =>
+        Assert.Equal("https://irctc.co.in/", SystemAction.Parse("open_url", new() { ["url"] = "irctc.co.in" }).Target);
+
+    [Fact]
+    public void CustomEndpointNeedsHttpsUnlessLocal()
+    {
+        Assert.Equal("https://example.com/v1/chat/completions", Providers.CustomEndpoint("https://example.com/v1/")!.ToString());
+        Assert.NotNull(Providers.CustomEndpoint("http://localhost:1234/v1"));
+        Assert.Null(Providers.CustomEndpoint("http://example.com/v1"));
+        Assert.Null(Providers.CustomEndpoint("https://user@example.com/v1"));
+        Assert.Throws<ApiException>(() => ProviderKind.Custom.Endpoint("nonsense"));
+    }
+
+    [Fact]
+    public void DefaultsMatchTheMacApp()
+    {
+        Assert.Equal("claude-haiku-5-5", ProviderKind.Claude.DefaultModel());
+        Assert.False(ProviderKind.Ollama.NeedsKey());
+        Assert.True(ProviderKind.OpenRouter.NeedsKey());
+    }
+
+    [Fact]
+    public void ChatRequestCarriesToolsAndScreenshots()
+    {
+        var use = new ToolUse("t1", "left_click", new(), true);
+        var messages = new JsonArray(
+            Protocol.UserMessage("do it", "AAAA"),
+            new JsonObject { ["role"] = "assistant", ["content"] = JsonNode.Parse("""[{"type":"tool_use","id":"t1","name":"left_click","input":{"coordinate":[1,2]}}]""") },
+            new JsonObject { ["role"] = "user", ["content"] = new JsonArray(Protocol.ToolResult(use, "", "BBBB")) });
+        var request = Json(ChatCompletions.Request(Protocol.RequestBody("m", messages), ProviderKind.OpenAI, "gpt"));
+        var sent = (JsonArray)request["messages"]!;
+        Assert.Equal(new[] { "system", "user", "assistant", "tool", "user" }, sent.Select(m => (string)m!["role"]!));
+        Assert.Contains("data:image/jpeg;base64,BBBB", sent[4]!.ToJsonString().Replace("\\u002B", "+"));
+        Assert.Equal("none", (string)request["reasoning_effort"]!);
+        var names = ((JsonArray)request["tools"]!).Select(t => (string)t!["function"]!["name"]!).ToList();
+        Assert.Contains("left_click", names);
+        Assert.Contains("open_app", names);
+    }
+
+    [Fact]
+    public void ChatResponseBecomesToolUse()
+    {
+        var turn = Protocol.ParseResponse(ChatCompletions.Response(
+            """{"choices":[{"message":{"tool_calls":[{"id":"a","function":{"name":"type","arguments":"{\"text\":\"hi\"}"}}]}}]}"""));
+        Assert.True(turn.ToolUses[0].IsComputer);
+        Assert.Throws<ApiException>(() => ChatCompletions.Response(
+            """{"choices":[{"message":{"tool_calls":[{"function":{"name":"type","arguments":"{\"te"}}]}}]}"""));
+        Assert.Equal("bad key", Assert.Throws<ApiException>(() =>
+            Protocol.ParseResponse(ChatCompletions.Response("""[{"error":{"message":"bad key"}}]"""))).Message);
+    }
+
+    private class Fake : HttpMessageHandler
+    {
+        public readonly Queue<(int, string)> Replies = new();
+        public HttpRequestMessage? Last;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            Last = request;
+            var (status, body) = Replies.Dequeue();
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) });
+        }
+    }
+
+    [Fact]
+    public async Task ClientRetriesAndSendsTheClaudeKeyHeader()
+    {
+        var fake = new Fake();
+        fake.Replies.Enqueue((529, ""));
+        fake.Replies.Enqueue((200, """{"content":[]}"""));
+        var client = new ModelClient(new(ProviderKind.Claude, "m", "test-key"), fake, (_, _) => Task.CompletedTask);
+        Assert.Equal("""{"content":[]}""", await client.Send("{}", _ => { }, default));
+        Assert.Equal("test-key", fake.Last!.Headers.GetValues("x-api-key").Single());
+        Assert.Null(fake.Last.Headers.Authorization);
+    }
+
+    [Fact]
+    public async Task ClientShowsTheServiceErrorAndNeverFollowsARedirectAsSuccess()
+    {
+        var fake = new Fake();
+        fake.Replies.Enqueue((401, """{"error":{"message":"invalid key"}}"""));
+        fake.Replies.Enqueue((302, ""));
+        var client = new ModelClient(new(ProviderKind.OpenAI, "m", "k"), fake);
+        var body = Protocol.RequestBody("m", new JsonArray());
+        Assert.Equal("invalid key", (await Assert.ThrowsAsync<ApiException>(() => client.Send(body, _ => { }, default))).Message);
+        Assert.Contains("302", (await Assert.ThrowsAsync<ApiException>(() => client.Send(body, _ => { }, default))).Message);
+    }
+
+    private class Desk : IDesktop
+    {
+        public int Actions, Shots;
+        public Shot Capture() => new($"{Shots++}", Scaling.For(1000, 1000));
+        public string Context() => "Front window: Test";
+        public Task<string> Perform(ComputerAction action, Scaling scaling, CancellationToken cancel) { Actions++; return Task.FromResult(""); }
+        public Task<string> Perform(SystemAction action, CancellationToken cancel) { Actions++; return Task.FromResult("ok"); }
+    }
+
+    private static string Click(int n) =>
+        $$$"""{"content":[{"type":"tool_use","id":"t{{{n}}}","name":"left_click","toolset_name":"computer","input":{"coordinate":[{{{n}}},1]}}],"stop_reason":"tool_use"}""";
+
+    [Fact]
+    public async Task AgentStopsAtTheStepLimit()
+    {
+        var desk = new Desk();
+        var n = 0;
+        var agent = new Agent(desk, (_, _) => Task.FromResult(Click(n++)), "m", _ => { }, 0);
+        Assert.Contains("step limit", await agent.Run("loop", "", default));
+        Assert.Equal(Config.MaxSteps, desk.Actions);
+    }
+
+    [Fact]
+    public async Task AgentDoesNotActOnAReplyThatArrivesAfterStop()
+    {
+        var desk = new Desk();
+        var stop = new CancellationTokenSource();
+        var agent = new Agent(desk, (_, _) => { stop.Cancel(); return Task.FromResult(Click(1)); }, "m", _ => { }, 0);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => agent.Run("x", "", stop.Token));
+        Assert.Equal(0, desk.Actions);
+    }
+
+    [Fact]
+    public async Task AgentFinishesWithTheModelsSentence()
+    {
+        var replies = new Queue<string>([Click(1), """{"content":[{"type":"text","text":"All done."}],"stop_reason":"end_turn"}"""]);
+        var bodies = new List<string>();
+        var agent = new Agent(new Desk(), (b, _) => { bodies.Add(b); return Task.FromResult(replies.Dequeue()); }, "m", _ => { }, 0);
+        Assert.Equal("All done.", await agent.Run("click it", "", default));
+        var result = Json(bodies[1])["messages"]![2]!["content"]![0]!;
+        Assert.Equal("computer", (string)result["toolset_name"]!);
+        Assert.Equal("t1", (string)result["tool_use_id"]!);
+    }
+}

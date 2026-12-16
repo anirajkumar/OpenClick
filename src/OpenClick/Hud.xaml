@@ -1,0 +1,14 @@
+<!-- Small status bar at the top of the screen. Clicks pass through it and it is left out of screenshots. -->
+<Window x:Class="OpenClick.Hud"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:OpenClick"
+        Title="OpenClick status" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" SizeToContent="WidthAndHeight" FontFamily="Segoe UI">
+  <Border CornerRadius="22" Padding="12,8,18,8" Background="{StaticResource Night}" BorderBrush="{StaticResource Brand}" BorderThickness="1.5">
+    <StackPanel Orientation="Horizontal">
+      <local:Mascot Width="34" Height="34" Margin="0,0,10,0"/>
+      <TextBlock x:Name="Message" Foreground="White" MaxWidth="460" VerticalAlignment="Center"/>
+    </StackPanel>
+  </Border>
+</Window>
