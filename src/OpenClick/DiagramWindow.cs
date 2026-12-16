@@ -35,7 +35,8 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         var next = new Window
         {
             Title = diagram.Title, FontFamily = new FontFamily("Segoe UI"), Foreground = Brushes.White, Topmost = true,
-            Width = floating ? area.Width * 0.65 : 800, Height = floating ? area.Height * 0.85 : Math.Min(700, area.Height),
+            Width = floating ? area.Width * 0.65 : Math.Min(800, area.Width), MinWidth = Math.Min(360, area.Width),
+            MinHeight = Math.Min(420, area.Height), Height = floating ? area.Height * 0.85 : Math.Min(700, area.Height),
             Background = floating ? Brushes.Transparent : (Brush)Application.Current.Resources["Night"],
         };
         if (floating) { next.WindowStyle = WindowStyle.None; next.AllowsTransparency = true; }
@@ -63,28 +64,30 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
 
         var header = new DockPanel();
         var title = Pill("✥  " + diagram.Title, false, () => { });
+        title.Content = new TextBlock { Text = "✥  " + diagram.Title, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        title.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         title.PreviewMouseLeftButtonDown += (_, e) => { host.DragMove(); e.Handled = true; };   // the handle
         var toggle = Pill(floating ? "Show panel" : "Float on screen", true, () => Show(diagram, !floating));
         var close = Pill("Close", false, host.Close);
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(toggle, Dock.Right);
-        DockPanel.SetDock(title, Dock.Left);
         header.Children.Add(close);
         header.Children.Add(toggle);
-        header.Children.Add(title);
-        header.Children.Add(new Grid());
+        header.Children.Add(title);   // last, so a long title is what gives way
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
         // The explanation: the summary, then whichever part is chosen.
         var name = new TextBlock { FontSize = 17, FontWeight = FontWeights.Bold };
         var text = new TextBlock { Margin = new(0, 6, 0, 0) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 8, 0, 0) };
+        var buttons = new WrapPanel { Margin = new(0, 8, 0, 0) };
         var body = new StackPanel();
         body.Children.Add(name);
         body.Children.Add(text);
         var inside = new StackPanel();
-        inside.Children.Add(new ScrollViewer { Content = body, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var scroll = new ScrollViewer { Content = body, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        host.SizeChanged += (_, e) => scroll.MaxHeight = Math.Clamp(e.NewSize.Height * 0.22, 40, 150);   // leave room for the model
+        inside.Children.Add(scroll);
         inside.Children.Add(buttons);
         var card = new Border
         {

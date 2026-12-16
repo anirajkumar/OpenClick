@@ -32,6 +32,17 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Small screens at high scaling can be shorter than the usual window.
+        var area = SystemParameters.WorkArea;
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Height = Math.Min(Height, area.Height);
+        // A short window shrinks the mascot, then hides it; the activity list keeps the rest.
+        SizeChanged += (_, e) =>
+        {
+            var size = Math.Min(120, e.NewSize.Height - 430);
+            Face.Visibility = size < 50 ? Visibility.Collapsed : Visibility.Visible;
+            if (size >= 50) Face.Height = size;
+        };
         tour = new(voice);
         models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
         foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);

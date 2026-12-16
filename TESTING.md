@@ -39,7 +39,9 @@
 23. [ ] Ask again and press Esc during the countdown: no photo, camera light off.
 24. [ ] "Explain what I'm holding in 3D" draws it.
 25. [ ] Turn off camera access in Windows Settings > Privacy & security > Camera, then ask: a clear message appears.
-26. [ ] Uninstall from Settings > Apps removes it.
+26. [ ] Make the main window as small as it goes, then drag it taller: nothing is cut off, the mascot shrinks and hides, Settings scrolls.
+27. [ ] Repeat at 150% and 200% display scale, with the 3D window too.
+28. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
