@@ -18,6 +18,9 @@ namespace OpenClick;
 
 internal sealed class Desktop : IDesktop
 {
+    /// The agent moved (false) or clicked with (true) the pointer.
+    public event Action<bool>? Pointer;
+
     public Shot Capture()
     {
         var bounds = Screen.PrimaryScreen!.Bounds;
@@ -67,12 +70,14 @@ internal sealed class Desktop : IDesktop
                 if (at is { } target) { Move(target, scaling); await Task.Delay(50, cancel); }
                 var (down, up) = action.Name switch { "right_click" => (0x08u, 0x10u), "middle_click" => (0x20u, 0x40u), _ => (0x02u, 0x04u) };
                 var count = action.Name switch { "double_click" => 2, "triple_click" => 3, _ => 1 };
+                Pointer?.Invoke(true);
                 for (var i = 0; i < count; i++) { Mouse(down); Mouse(up); await Task.Delay(30, cancel); }
                 break;
             case "left_click_drag":
                 var from = scaling.ToScreen(action.From!.Value.X, action.From!.Value.Y);
                 Move(from, scaling);
                 Mouse(0x02);
+                Pointer?.Invoke(true);
                 try
                 {
                     for (var step = 1; step <= 12; step++)
@@ -97,10 +102,13 @@ internal sealed class Desktop : IDesktop
         return "";
     }
 
-    private static void Move((int X, int Y) to, Scaling s) =>
+    private void Move((int X, int Y) to, Scaling s)
+    {
         Mouse(0x0001 | 0x8000,   // move, absolute
               (int)Math.Ceiling(to.X * 65535.0 / (s.ScreenWidth - 1)),
               (int)Math.Ceiling(to.Y * 65535.0 / (s.ScreenHeight - 1)));
+        Pointer?.Invoke(false);
+    }
 
     private static void Mouse(uint flags, int x = 0, int y = 0, int data = 0) =>
         Send(new Native.INPUT { type = 0, u = new() { mi = new() { dx = x, dy = y, mouseData = data, dwFlags = flags } } });

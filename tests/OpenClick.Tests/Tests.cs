@@ -176,3 +176,101 @@ public class Tests
         Assert.Equal("t1", (string)result["tool_use_id"]!);
     }
 }
+
+public class FeatureTests
+{
+    private const string Engine = """Sure! {"title":"Jet engine","summary":"s","parts":[{"name":"Fan","shapes":[{"shape":"cylinder","size":[99,2,2]},{"shape":"nope"}]},{"name":"Empty","shapes":[]}]}""";
+
+    [Fact]
+    public void DiagramIsBounded()
+    {
+        var d = Diagram.Parse(Engine)!;
+        Assert.Single(d.Parts);
+        Assert.Single(d.Parts[0].Shapes);
+        Assert.Equal(20, d.Parts[0].Shapes[0].Size[0]);
+        Assert.Null(Diagram.Parse("no json"));
+        Assert.Null(Diagram.Parse("{broken}"));
+        Assert.Null(Diagram.Parse("""{"parts":"x"}"""));
+    }
+
+    [Fact]
+    public void RequestsAreRoutedLikeTheMac()
+    {
+        Assert.True(Diagram.Matches("show me a heart in three D"));
+        Assert.True(Diagram.Matches("Explain a jet engine"));
+        Assert.False(Diagram.Matches("open the 3D viewer app"));
+        Assert.True(ScreenTour.Matches("walk me through this"));
+        Assert.True(ScreenTour.Matches("show me where the save button is"));
+        Assert.False(ScreenTour.Matches("highlight this in yellow"));
+        Assert.False(ScreenTour.Matches("explain a jet engine"));
+    }
+
+    [Theory]
+    [InlineData("box")] [InlineData("sphere")] [InlineData("cylinder")] [InlineData("cone")]
+    [InlineData("capsule")] [InlineData("torus")] [InlineData("pyramid")] [InlineData("tube")]
+    public void EveryShapeHasAMesh(string kind)
+    {
+        var (points, triangles) = Mesh.Build(new(kind, [2, 2, 1], [0, 0, 0], [0, 0, 0], "", 1));
+        Assert.True(points.Count > 0 && triangles.All(i => i >= 0 && i < points.Count));
+        if (kind == "box")
+        {
+            Assert.Equal(2, points.Max(p => p.X) - points.Min(p => p.X), 6);
+            Assert.Equal(1, points.Max(p => p.Z) - points.Min(p => p.Z), 6);
+        }
+    }
+
+    [Fact]
+    public void SavedModelsReopenWithoutAnotherRequest()
+    {
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            new DiagramLibrary(file).Add(Diagram.Parse(Engine)!, "explain a jet engine");
+            var library = new DiagramLibrary(file);
+            Assert.NotNull(library.Find("explain a jet engine"));
+            Assert.NotNull(library.Find("show the engine again"));
+            Assert.Null(library.Find("draw a new jet engine in 3d"));
+            Assert.Null(library.Find("explain a heart"));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void TourMarksAreScaledToTheScreen()
+    {
+        var tour = ScreenTour.Parse("""{"summary":"s","marks":[{"box":[10,10,20,20],"label":"a"},{"box":[1,2]}]}""", Scaling.For(2048, 1152))!;
+        var mark = Assert.Single(tour.Marks);
+        Assert.Equal((20, 20, 24, 24), (mark.X, mark.Y, mark.Width, mark.Height));
+    }
+
+    [Fact]
+    public void VoiceModesAndAcknowledgments()
+    {
+        Assert.Equal(TalkMode.Silent, Talk.SwitchRequest("Please switch to silent mode"));
+        Assert.Equal(TalkMode.Talkative, Talk.SwitchRequest("talk active"));
+        Assert.Null(Talk.SwitchRequest("talking"));
+        Assert.Null(Talk.SwitchRequest("open normal settings"));
+        Assert.True(Talk.IsAcknowledgment("OK."));
+        Assert.False(Talk.IsAcknowledgment("ok open notepad"));
+        Assert.Equal("See a link. Two.", Talk.Spoken("**See** https://x.y/z . Two. Three.", TalkMode.Normal).Replace(" .", "."));
+    }
+
+    [Fact]
+    public void MemoryCommandsStayLocal()
+    {
+        var memory = new Memory();
+        Assert.Equal("I'll remember that.", memory.Command("Remember that I like tea."));
+        Assert.Contains("I like tea", memory.Context(false));
+        Assert.Null(memory.Command("open notepad"));
+        Assert.Equal("Forgotten.", memory.Command("forget about tea"));
+        Assert.Equal("", memory.Context(true));
+    }
+
+    [Fact]
+    public void OtherProvidersGetTheDiagramInstructions()
+    {
+        var sent = ChatCompletions.Request(Diagram.RequestBody("a heart", null), ProviderKind.Gemini, "g");
+        Assert.Contains("teaching diagrams", sent);
+        Assert.DoesNotContain("\"tools\"", sent);
+    }
+}

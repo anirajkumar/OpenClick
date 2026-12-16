@@ -15,7 +15,7 @@ public interface IDesktop
     Task<string> Perform(SystemAction action, CancellationToken cancel);
 }
 
-public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string>> send, string model, Action<string> log, int settleMs = 150)
+public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string>> send, string model, Action<string> log, int settleMs = 150, bool talkative = false)
 {
     /// Returns the closing sentence. Throws OperationCanceledException when stopped.
     public async Task<string> Run(string task, string earlier, CancellationToken cancel)
@@ -29,7 +29,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
         while (true)
         {
             cancel.ThrowIfCancellationRequested();
-            var turn = Protocol.ParseResponse(await send(Protocol.RequestBody(model, messages), cancel));
+            var turn = Protocol.ParseResponse(await send(Protocol.RequestBody(model, messages, talkative), cancel));
             cancel.ThrowIfCancellationRequested();   // a reply that arrives after Esc must not act
             messages.Add((JsonNode)new JsonObject { ["role"] = "assistant", ["content"] = turn.Content });
             if (turn.StopReason == "refusal") return "The model declined this request.";

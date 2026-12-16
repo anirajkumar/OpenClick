@@ -9,7 +9,7 @@ public record ModelSettings(ProviderKind Provider, string Model, string ApiKey, 
 public class ModelClient(ModelSettings settings, HttpMessageHandler? handler = null, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     // No redirects: a redirect must never carry the key to another host.
-    private readonly HttpClient http = new(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
+    private readonly HttpClient http = new(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(180) };
 
     public async Task<string> Send(string body, Action<string> onRetry, CancellationToken cancel)
     {

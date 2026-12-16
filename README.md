@@ -3,8 +3,9 @@
 Type a task, or hold Right Ctrl and say it. The AI you choose sees your primary screen and clicks and types.
 Esc or moving the mouse stops it. It stops after 40 steps.
 
-Stage 1 of a port of [OpenClick for Mac](https://github.com/anirajkumar/OpenClick). Not yet here: wake word,
-instant commands, spoken replies, phone remote, memory, screen walkthroughs, 3D.
+A port of [OpenClick for Mac](https://github.com/anirajkumar/OpenClick). Also here: spoken replies with silent,
+normal and talkative modes; local memory; screen walkthroughs; 3D explanations (the last 20 are saved);
+a small mascot beside the pointer while it uses the mouse. Not yet here: wake word, instant commands, phone remote.
 
 ## Build
 
@@ -22,3 +23,5 @@ The installer is `dist/OpenClick-Setup.exe`. It is not code-signed.
 Screenshots, the front window's title and your request go to the provider you choose, only while a task runs.
 API keys are encrypted with Windows DPAPI for your user in `%APPDATA%\OpenClick\settings.json`.
 Hold-to-talk uses Windows speech recognition, which sends audio to Microsoft. There is no logging or telemetry.
+Saved facts, recent tasks (off by default) and 3D models are plain files in `%APPDATA%\OpenClick`, and go along
+with requests to your provider. With Claude, walkthroughs and 3D use `claude-sonnet-5-5`, which costs more.

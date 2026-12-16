@@ -1,11 +1,12 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using OpenClick.Core;
 
 namespace OpenClick;
@@ -22,15 +23,23 @@ public partial class MainWindow : Window
     private DateTime earlierAt;
     private Task listening = Task.CompletedTask;
     private DateTime talkStart;
+    private readonly Voice voice = new();
+    private readonly Follower follower = new();
+    private readonly TourOverlay tour;
+    private readonly DiagramWindow models;
+    private bool mouseStops, asked;
 
     public MainWindow()
     {
         InitializeComponent();
+        tour = new(voice);
+        models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
+        foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => Stop("Stopped with Esc."));
-        hooks.MouseTaken += () => Later(() => Stop("You took the mouse, so I stopped."));
+        hooks.EscapePressed += () => Later(() => { voice.Stop(); tour.Close(); Stop("Stopped with Esc."); });
+        hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.TalkStarted += () => Later(TalkStart);
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
         hooks.TalkCancelled += () => Later(() => _ = TalkEnd(false));
@@ -64,6 +73,8 @@ public partial class MainWindow : Window
         settings = Settings.Load();
         Provider.SelectedItem = settings.Provider;
         CustomUrl.Text = settings.CustomUrl;
+        VoiceMode.SelectedItem = settings.Talk;
+        Recent.IsChecked = settings.RememberRecent;
         Fill();
         Home.Visibility = Visibility.Collapsed;
         Setup.Visibility = Visibility.Visible;
@@ -108,6 +119,8 @@ public partial class MainWindow : Window
         if (p == ProviderKind.Custom) settings.CustomUrl = CustomUrl.Text.Trim();
         if (key.Length > 0) settings.SetKey(p, key);
         settings.SetupDone = true;
+        settings.Talk = VoiceMode.SelectedItem is TalkMode mode ? mode : TalkMode.Normal;
+        settings.RememberRecent = Recent.IsChecked == true;
         settings.Save();
         Key.Password = "";
         ShowHome();
@@ -136,35 +149,117 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        // After a question, "ok" is an answer; otherwise there is nothing to do.
+        if (Talk.IsAcknowledgment(task) && !asked) return;
+        voice.Stop();
+        tour.Close();
+        Note("Task: " + task);
+
+        // Handled on this PC: no model, nothing sent.
+        if (Talk.SwitchRequest(task) is { } mode)
+        {
+            settings.Talk = mode;
+            settings.Save();
+            Answer($"{mode} mode.");
+            return;
+        }
+        if (new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)
+        {
+            models.Show(saved);
+            Keep(task, $"I showed the saved 3D model of {saved.Title}. {saved.Summary}");
+            Answer(saved.Summary);
+            return;
+        }
+        var memory = Store.Read<Memory>(Settings.MemoryFile) ?? new();
+        if (memory.Command(task) is { } said)
+        {
+            Store.Write(Settings.MemoryFile, memory);
+            if (said == "I've forgotten everything.") { File.Delete(Settings.ModelsFile); earlier = ""; }
+            Answer(said);
+            return;
+        }
+
         var current = settings.Current;
         if (current.Provider.NeedsKey() && current.ApiKey.Length == 0) { ShowSettings(); Problem.Text = "Add your AI provider key first."; return; }
         if (!hooks.Ready) { Note("Cannot run: Esc and mouse stopping are not available."); return; }
 
         var cancel = running = new CancellationTokenSource();
         Go.IsEnabled = false;
-        Note("Task: " + task);
         string reply;
+        var speak = true;
         try
         {
             Hide();   // give focus back to the app you were in
             hud.Say("Working… press Esc to stop");
             await Task.Delay(350, cancel.Token);
-            hooks.ResetMouse();
             var client = new ModelClient(current);
-            void Log_(string line) => Later(() => { Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
-            var agent = new Agent(new Desktop(), (body, token) => client.Send(body, Log_, token), current.Model, Log_);
+            void Progress(string line) => Later(() => { Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
+            Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
             var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(5) ? earlier : "";
-            reply = await Task.Run(() => agent.Run(task, context, cancel.Token), cancel.Token);
-            (earlier, earlierAt) = ($"I asked \"{task}\" and you replied \"{reply}\"", DateTime.Now);
+            var facts = memory.Context(settings.RememberRecent);
+            if (facts.Length > 0) facts = "\n\n" + facts;
+
+            if (ScreenTour.Matches(task))
+            {
+                var shot = new Desktop().Capture();
+                var text = Protocol.ParseResponse(await Send(ScreenTour.RequestBody(task + facts, shot.Base64Jpeg))).Text;
+                cancel.Token.ThrowIfCancellationRequested();
+                var marks = ScreenTour.Parse(text, shot.Scaling) ?? throw new ApiException("I couldn't work out what to mark. Please try again.");
+                tour.Show(marks, settings.Talk);
+                reply = marks.Summary;
+                speak = false;   // each mark is spoken as it appears
+            }
+            else if (Diagram.Matches(task))
+            {
+                // A failure is reported, never handed to the screen agent, which would search the web instead.
+                Chirp.Start(settings.Talk);
+                var image = Diagram.NeedsScreen(task) ? new Desktop().Capture().Base64Jpeg : null;
+                var about = context.Length > 0 ? "\n\nJust talked about: " + context : "";
+                var text = Protocol.ParseResponse(await Send(Diagram.RequestBody(task + about + facts, image))).Text;
+                cancel.Token.ThrowIfCancellationRequested();
+                var diagram = Diagram.Parse(text) ?? throw new ApiException("I couldn't turn that into a 3D model. Please try again.");
+                models.Show(diagram);
+                new DiagramLibrary(Settings.ModelsFile).Add(diagram, task);
+                Keep(task, $"I drew a 3D model of {diagram.Title} with these parts: {string.Join(", ", diagram.Parts.Select(p => p.Name))}.");
+                reply = diagram.Summary;
+            }
+            else
+            {
+                models.Close();   // it floats on top and would be in the way of clicks
+                hooks.ResetMouse();
+                mouseStops = true;
+                var desktop = new Desktop();
+                desktop.Pointer += clicked => Later(() => { if (running == cancel && !cancel.IsCancellationRequested) follower.Ride(clicked); });
+                var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative);
+                reply = await Task.Run(() => agent.Run(task + facts, context, cancel.Token), cancel.Token);
+                Keep(task, reply);
+            }
+            if (settings.RememberRecent)
+            {
+                memory.Record(task, reply);
+                Store.Write(Settings.MemoryFile, memory);
+            }
         }
-        catch (OperationCanceledException) { reply = stopReason; }
+        catch (OperationCanceledException) { reply = stopReason; speak = false; }
         catch (Exception e) { reply = e.Message; }
+        Chirp.Stop();
+        follower.Hide();
+        mouseStops = false;
         running = null;
         cancel.Dispose();
         Go.IsEnabled = true;
+        Answer(reply, speak);
+    }
+
+    private void Keep(string task, string reply) => (earlier, earlierAt) = ($"I asked \"{task}\" and you replied \"{reply}\"", DateTime.Now);
+
+    private void Answer(string reply, bool speak = true)
+    {
         Note(reply);
         hud.Say(reply, 8);
-        if (reply.TrimEnd().EndsWith('?')) ShowHome();   // it is asking you something
+        if (speak) _ = voice.Say(reply, settings.Talk);
+        asked = reply.TrimEnd().EndsWith('?');
+        if (asked) ShowHome();   // it is asking you something
     }
 
     private void Stop(string reason)
@@ -178,6 +273,8 @@ public partial class MainWindow : Window
     private void TalkStart()
     {
         if (running != null || Setup.Visibility == Visibility.Visible) return;
+        voice.Stop();   // or the microphone would hear it
+        tour.Close();
         talkStart = DateTime.Now;
         hud.Say("Listening…");
         listening = speech.Start();

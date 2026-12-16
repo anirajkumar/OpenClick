@@ -14,7 +14,7 @@
           <Button x:Name="Go" DockPanel.Dock="Right" Content="Go" Margin="8,0,0,0" IsDefault="True" Click="GoClicked"/>
           <TextBox x:Name="Command" AutomationProperties.Name="Command" VerticalContentAlignment="Center"/>
         </DockPanel>
-        <TextBlock Style="{StaticResource Note}" Text="Hold Right Ctrl to talk. Press Esc or move the mouse to stop."/>
+        <TextBlock Style="{StaticResource Note}" Text="Hold Right Ctrl to talk. Press Esc or move the mouse to stop. Try “explain this page” or “explain a jet engine in 3D”."/>
       </StackPanel>
       <Button DockPanel.Dock="Bottom" Content="Settings" Background="#22FFFFFF" HorizontalAlignment="Left" Click="SettingsClicked"/>
       <TextBox x:Name="Log" Margin="0,12" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Activity"/>
@@ -38,6 +38,11 @@
           <TextBlock Text="Model" Margin="0,12,0,4"/>
           <TextBox x:Name="Model" AutomationProperties.Name="Model"/>
           <TextBlock x:Name="ModelNote" Style="{StaticResource Note}"/>
+          <TextBlock Text="Voice" Margin="0,12,0,4"/>
+          <ComboBox x:Name="VoiceMode" Padding="8,6" AutomationProperties.Name="Voice"/>
+          <TextBlock Style="{StaticResource Note}" Text="You can also say or type: silent mode, normal mode, talkative mode."/>
+          <CheckBox x:Name="Recent" Content="Remember recent tasks" Foreground="White" Margin="0,12,0,0"/>
+          <TextBlock Style="{StaticResource Note}" Text="Say “remember …” to save a fact, “forget everything” to clear it. Saved facts (and recent tasks, if ticked) go with requests to your AI provider."/>
           <TextBlock x:Name="Problem" Foreground="#FF7B7B" Margin="0,8,0,0"/>
           <TextBlock Text="What is sent, and to whom" FontWeight="SemiBold" Margin="0,16,0,0"/>
           <TextBlock x:Name="Privacy" Style="{StaticResource Note}"/>

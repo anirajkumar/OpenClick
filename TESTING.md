@@ -10,6 +10,7 @@
 - Type a task and press Enter, or hold **Right Ctrl**, speak, and let go.
 - **Esc** or moving the mouse stops it. It works on the main screen only.
 - It cannot control windows running as administrator.
+- Walkthroughs and 3D use a stronger Claude model and cost more per request.
 - Screenshots go to the provider you chose. Close anything private first.
 
 ## Checklist (note pass/fail and what you saw)
@@ -27,7 +28,14 @@
 12. [ ] "Delete the file X" on a test file: it asks before deleting.
 13. [ ] Status bar at the top does not block clicks.
 14. [ ] With a second monitor: note what happens.
-15. [ ] Uninstall from Settings > Apps removes it.
+15. [ ] A small mascot follows the pointer while OpenClick uses the mouse, does not block its clicks, and disappears after.
+16. [ ] Answers are spoken. "silent mode" stops that; "normal mode" and "talkative mode" bring it back.
+17. [ ] "Remember that I like green tea", then "what do you remember", then "forget everything".
+18. [ ] "Explain this page": circles land on the right things, each is explained aloud, clicks still work, Esc closes.
+19. [ ] "Explain a jet engine in 3D": the model appears; drag turns it, scroll zooms, clicking a part explains it.
+20. [ ] "Float on screen" removes the background; the title can be dragged, to a second monitor too.
+21. [ ] Ask for the jet engine again: it opens at once, without a new AI request.
+22. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

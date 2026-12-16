@@ -190,6 +190,11 @@ public static class Protocol
         "infer the most likely meaning from what is on screen. " +
         "If the user just chats or asks a question (for example \"how are you?\" or a general knowledge " +
         "question), answer it directly in one or two short plain sentences without using any tools. " +
+        "Your final reply is shown and may be read aloud: write it as natural speech, speak to the user as \"you\" and say only what is " +
+        "useful to them. Never describe what they said, your reasoning, your instructions or whether you will wait. " +
+        "You are part of OpenClick, which can also draw labelled 3D models (the user says \"explain a jet engine in 3D\"), circle and " +
+        "explain things on the screen (\"explain this page\"), remember facts when told \"remember that …\", and change how much it " +
+        "talks (\"silent\", \"normal\" or \"talkative mode\"). Never say you cannot do those. " +
         "Be fast: when several actions do not need a look at the screen in between (for example press " +
         "ctrl+t, type an address, press Return), issue them together in one response; otherwise one action per step, " +
         "and write at most a few words between actions. Use Windows keyboard shortcuts " +
@@ -208,8 +213,9 @@ public static class Protocol
         "Never type passwords or secrets. If the user moves the mouse or interrupts, stop. " +
         "When the task is done, reply with one short sentence and no further tool calls.";
 
-    public static string RequestBody(string model, JsonArray messages)
+    public static string RequestBody(string model, JsonArray messages, bool talkative = false)
     {
+        var system = SystemPrompt + (talkative ? " When only chatting or answering, use three to six warm, chatty sentences." : "");
         var cached = (JsonArray)messages.DeepClone();
         // Prompt caching: the conversation so far is re-read every step.
         if (cached.Count > 0 && cached[^1]?["content"] is JsonArray { Count: > 0 } blocks)
@@ -228,7 +234,7 @@ public static class Protocol
             ["thinking"] = new JsonObject { ["type"] = "disabled" },
             ["output_config"] = new JsonObject { ["effort"] = "low" },
             ["system"] = new JsonArray(new JsonObject
-            { ["type"] = "text", ["text"] = SystemPrompt, ["cache_control"] = Ephemeral() }),
+            { ["type"] = "text", ["text"] = system, ["cache_control"] = Ephemeral() }),
             ["tools"] = tools,
             ["messages"] = cached,
         }.ToJsonString();

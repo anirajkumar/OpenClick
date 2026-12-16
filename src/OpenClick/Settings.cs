@@ -16,8 +16,15 @@ internal sealed class Settings
     public Dictionary<ProviderKind, string> Keys { get; set; } = [];
     public string CustomUrl { get; set; } = "";
     public bool SetupDone { get; set; }
+    public TalkMode Talk { get; set; } = TalkMode.Normal;
+    public bool RememberRecent { get; set; }
 
-    private static string Path_ => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenClick", "settings.json");
+    private static string InFolder(string name) =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenClick", name);
+
+    private static string Path_ => InFolder("settings.json");
+    public static string MemoryFile => InFolder("memory.json");
+    public static string ModelsFile => InFolder("models.json");
 
     public static Settings Load()
     {
