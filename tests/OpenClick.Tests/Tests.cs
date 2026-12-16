@@ -295,3 +295,42 @@ public class CameraTests
         Assert.DoesNotContain("\"tools\"", sent);
     }
 }
+
+public class SystemCommandTests
+{
+    [Theory]
+    [InlineData("Shut down.", SystemCommand.ShutDown)]
+    [InlineData("please turn off my PC", SystemCommand.ShutDown)]
+    [InlineData("restart the computer", SystemCommand.Restart)]
+    [InlineData("sign out", SystemCommand.SignOut)]
+    [InlineData("put the laptop to sleep", SystemCommand.Sleep)]
+    [InlineData("switch off Wi-Fi", SystemCommand.WifiOff)]
+    [InlineData("turn on wifi", SystemCommand.WifiOn)]
+    [InlineData("enable AirDrop", SystemCommand.NearbySharing)]
+    [InlineData("open bluetooth settings", SystemCommand.Bluetooth)]
+    [InlineData("confirm", SystemCommand.Confirm)]
+    public void ExactPhrases(string task, SystemCommand expected) => Assert.Equal(expected, PcCommands.Parse(task));
+
+    [Theory]
+    [InlineData("restart the download")]
+    [InlineData("shut down the server in this terminal")]
+    [InlineData("turn off the lights in the app")]
+    [InlineData("confirm the order")]
+    [InlineData("what does shut down mean")]
+    public void AnythingElseGoesToTheAssistant(string task) => Assert.Null(PcCommands.Parse(task));
+
+    [Fact]
+    public void PowerNeedsConfirmInTime()
+    {
+        var gate = new PowerGate();
+        var now = DateTime.UtcNow;
+        Assert.Null(gate.Confirm(now));
+        gate.Ask(SystemCommand.Restart, now);
+        Assert.Equal(SystemCommand.Restart, gate.Confirm(now.AddSeconds(19)));
+        Assert.Null(gate.Confirm(now.AddSeconds(19)));   // once only
+        gate.Ask(SystemCommand.ShutDown, now);
+        Assert.Null(gate.Confirm(now.AddSeconds(21)));
+        Assert.True(SystemCommand.SignOut.NeedsConfirmation());
+        Assert.False(SystemCommand.Sleep.NeedsConfirmation());
+    }
+}

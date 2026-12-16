@@ -6,7 +6,8 @@ Esc or moving the mouse stops it. It stops after 40 steps.
 A port of [OpenClick for Mac](https://github.com/anirajkumar/OpenClick). Also here: spoken replies with silent,
 normal and talkative modes; local memory; screen walkthroughs; 3D explanations (the last 20 are saved);
 a small mascot beside the pointer while it uses the mouse;
-camera questions ("what am I holding?"). Not yet here: wake word, instant commands, phone remote.
+camera questions ("what am I holding?"); PC commands that work offline (shut down, restart, sleep,
+sign out, Wi-Fi, Bluetooth and Nearby Sharing settings), and a sad mascot when the internet drops. Not yet here: wake word, instant commands, phone remote.
 
 ## Build
 

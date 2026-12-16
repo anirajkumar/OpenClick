@@ -42,7 +42,7 @@
         <Ellipse Canvas.Left="40" Canvas.Top="68" Width="10" Height="10" Fill="#291F1A"/>
         <Ellipse Canvas.Left="80" Canvas.Top="68" Width="10" Height="10" Fill="#291F1A"/>
       </Canvas>
-      <Path Data="M55,93 Q65,106 75,93" Stroke="#291F1A" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      <Path x:Name="Mouth" Data="M55,93 Q65,106 75,93" Stroke="#291F1A" StrokeThickness="3.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
     </Canvas>
   </Viewbox>
 </UserControl>

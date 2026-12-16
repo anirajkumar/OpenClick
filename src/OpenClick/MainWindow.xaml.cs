@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     private readonly TourOverlay tour;
     private readonly DiagramWindow models;
     private bool mouseStops, asked;
+    private readonly PowerGate power = new();
+    private readonly OfflineOverlay offline;
 
     public MainWindow()
     {
@@ -45,6 +47,7 @@ public partial class MainWindow : Window
             if (size >= 50) Face.Height = size;
         };
         tour = new(voice);
+        offline = new(line => _ = voice.Say(line, settings.Talk));
         models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
         foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
@@ -179,6 +182,12 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
+        if (PcCommands.Parse(task) is { } system)
+        {
+            _ = RunSystem(system);
+            return;
+        }
+        power.Cancel();   // anything else withdraws a waiting shut down
         if (Talk.SwitchRequest(task) is { } mode)
         {
             settings.Talk = mode;
@@ -288,6 +297,26 @@ public partial class MainWindow : Window
         cancel.Dispose();
         Go.IsEnabled = true;
         Answer(reply, speak);
+    }
+
+    private async Task RunSystem(SystemCommand command)
+    {
+        if (command.NeedsConfirmation())
+        {
+            power.Ask(command, DateTime.UtcNow);
+            var what = command == SystemCommand.ShutDown ? "shut down" : command == SystemCommand.Restart ? "restart" : "sign out";
+            Answer($"Say or type “confirm” within 20 seconds to {what}.");
+            ShowHome();
+            return;
+        }
+        if (command == SystemCommand.Confirm)
+        {
+            if (power.Confirm(DateTime.UtcNow) is not { } waiting) { Answer("There is nothing to confirm."); return; }
+            command = waiting;
+        }
+        else power.Cancel();
+        try { Answer(await SystemControl.Run(command)); }
+        catch (Exception e) { Answer("Windows would not do that: " + e.Message); }
     }
 
     private void Keep(string task, string reply) => (earlier, earlierAt) = ($"I asked \"{task}\" and you replied \"{reply}\"", DateTime.Now);
