@@ -51,10 +51,14 @@ private struct Mascot2DView: View {
     }
 
     private var mascot: some View {
-        TimelineView(.animation) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
+        // Menu bar and top bar: every frame there is re-rendered off screen by AppKit, so stay
+        // still when idle and animate slowly otherwise.
+        let tiny = size < 30
+        let still = tiny && !working && mood == "idle"
+        return TimelineView(.animation(minimumInterval: tiny ? 0.1 : nil, paused: still)) { context in
+            let t = still ? 1 : context.date.timeIntervalSinceReferenceDate
             let speed = working ? 6.0 : 2.0
-            let bob = sin(t * speed) * (working ? 5 : 3)
+            let bob = still ? 0 : sin(t * speed) * (working ? 5 : 3)
             let squish = 1 + sin(t * speed * 2) * (working ? 0.04 : 0.015)
             // Blink for ~0.15s every ~3.5s.
             let blink = (t.truncatingRemainder(dividingBy: 3.5)) < 0.15
@@ -131,7 +135,7 @@ private struct Mascot2DView: View {
             .frame(width: size * 1.3, height: size * 1.3)
             .rotationEffect(.radians(no ? sin(t * 13) * 0.08 : 0))
             .offset(y: bob - jump)
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 6)
+            .shadow(color: .black.opacity(tiny ? 0 : 0.18), radius: tiny ? 0 : 8, y: tiny ? 0 : 6)
         }
         .accessibilityLabel("OpenClick mascot")
     }

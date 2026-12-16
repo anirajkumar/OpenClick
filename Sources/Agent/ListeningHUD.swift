@@ -221,7 +221,7 @@ private struct MascotBadge: View {
     var working: Bool
 
     var body: some View {
-        TimelineView(.animation) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: pulse == 0)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let p = pulse > 0 ? (t * pulse).truncatingRemainder(dividingBy: 1) : 1
             ZStack {

@@ -5,7 +5,8 @@ struct AuroraBackground: View {
     var active: Bool
 
     var body: some View {
-        TimelineView(.animation) { ctx in
+        // A slow drift behind a heavy blur: a few frames a second look the same and cost far less.
+        TimelineView(.animation(minimumInterval: active ? 1.0 / 30 : 1.0 / 10)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate * (active ? 0.9 : 0.3)
             ZStack {
                 Color(red: 0.08, green: 0.07, blue: 0.13)
@@ -31,7 +32,7 @@ struct PulseRings: View {
     var color: Color
 
     var body: some View {
-        TimelineView(.animation) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
