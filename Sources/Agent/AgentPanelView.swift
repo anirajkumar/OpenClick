@@ -254,6 +254,7 @@ final class AgentWindowController {
         newWindow.level = .floating
         newWindow.isReleasedWhenClosed = false
         newWindow.center()
+        newWindow.contentMinSize = NSSize(width: 320, height: 420)
         window = newWindow
         if let mini = newWindow.standardWindowButton(.miniaturizeButton) {
             mini.target = hideHelper
@@ -321,19 +322,27 @@ struct AgentPanelView: View {
     @ViewBuilder private var agentBody: some View {
         if showSettings {
             SettingsView(apiKey: $apiKey, connected: $connected) { showSettings = false }
-                .frame(minWidth: 400, minHeight: 540)
+                .frame(minWidth: 300, minHeight: 400)
         } else {
             agentMain
         }
     }
 
+    /// Fits whatever size the window is: a short one gives up the mascot first, then the suggestions.
     private var agentMain: some View {
-        VStack(spacing: 12) {
+        GeometryReader { space in
+            agentStack(height: space.size.height)
+                .frame(width: space.size.width, height: space.size.height, alignment: .top)
+        }
+    }
+
+    private func agentStack(height: CGFloat) -> some View {
+        VStack(spacing: height < 560 ? 8 : 12) {
             header
-            hero
+            hero(mascot: height >= 600 ? 78 : height >= 500 ? 52 : 0)
             languageSwitcher
             composer
-            if !agent.isRunning && agent.log.isEmpty { chips }
+            if height >= 460 && !agent.isRunning && agent.log.isEmpty { chips }
             if case .failed = agent.phase {
                 Button("Open Privacy & Security settings") { PermissionLinks.openPrivacyAndSecurity() }
                     .buttonStyle(.link)
@@ -349,7 +358,6 @@ struct AgentPanelView: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 16)
         .padding(.top, 2)
-        .frame(minWidth: 400, minHeight: 540)
     }
 
     /// Which of your languages is being listened for (hidden when there's only one).
@@ -392,16 +400,18 @@ struct AgentPanelView: View {
         }
     }
 
-    private var hero: some View {
+    private func hero(mascot: CGFloat) -> some View {
         VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(RadialGradient(colors: [PanelStyle.orange.opacity(0.35), .clear], center: .center,
-                                         startRadius: 10, endRadius: 75))
-                PulseRings(active: busy, color: voice.micOpen ? PanelStyle.pink : PanelStyle.orange)
-                MascotView(working: busy, size: 78, mood: mascotMood)
+            if mascot > 0 {
+                ZStack {
+                    Circle()
+                        .fill(RadialGradient(colors: [PanelStyle.orange.opacity(0.35), .clear], center: .center,
+                                             startRadius: 10, endRadius: mascot))
+                    PulseRings(active: busy, color: voice.micOpen ? PanelStyle.pink : PanelStyle.orange)
+                    MascotView(working: busy, size: mascot, mood: mascotMood)
+                }
+                .frame(width: mascot * 1.8, height: mascot * 1.55)
             }
-            .frame(width: 140, height: 122)
             WaveformBars(level: voice.level)
                 .opacity(voice.micOpen ? 1 : 0.25)
             Text(voiceHint)
@@ -440,6 +450,13 @@ struct AgentPanelView: View {
     }
 
     private var chips: some View {
+        ViewThatFits(in: .horizontal) {
+            chipRow
+            ScrollView(.horizontal, showsIndicators: false) { chipRow }
+        }
+    }
+
+    private var chipRow: some View {
         HStack(spacing: 6) {
             ForEach(Self.suggestions, id: \.self) { suggestion in
                 Button { task = suggestion; run() } label: {
@@ -808,6 +825,7 @@ struct TalkModePicker: View {
             ForEach(TalkMode.allCases) { Label($0.title, systemImage: $0.symbol).tag($0.rawValue) }
         } label: { Text("Voice") }
         .pickerStyle(.segmented)
+        .labelsHidden()
         .onChange(of: mode) { if $0 == TalkMode.silent.rawValue { Speaker.shared.stop() } }
     }
 }

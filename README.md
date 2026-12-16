@@ -42,6 +42,10 @@ The last 20 drawn models are kept on your Mac, so asking for the same thing agai
 
 Pick Silent, Normal or Talkative in the window, or say "silent mode", "normal mode" or "talkative mode". Silent says and plays nothing. Normal gives short replies. Talkative says when it starts, confirms quick actions and answers at more length.
 
+## Camera
+
+Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.
+
 ## Memory
 
 Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.

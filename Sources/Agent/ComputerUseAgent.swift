@@ -68,7 +68,7 @@ final class ComputerUseAgent: ObservableObject {
             return
         }
         // A saved 3D model reopens with no key and no AI request.
-        if let diagram = DiagramLibrary.load().find(trimmedTask) {
+        if !CameraRequest.matches(trimmedTask), let diagram = DiagramLibrary.load().find(trimmedTask) {
             DiagramWindow.shared.show(diagram)
             // So that follow-up questions know what is on screen.
             chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(trimmedTask),
@@ -167,6 +167,7 @@ final class ComputerUseAgent: ObservableObject {
 
     private func runLoop(task: String, apiKey: String, model: String) async {
         do {
+            if CameraRequest.matches(task) { await runCamera(task, apiKey: apiKey); return }
             if let plan = WindowPlan.parse(task) { await runWindows(plan); return }
         let onX = TrendingCommand.isOnX("\(FrontmostContext.summary())")
         if let page = TrendingCommand.destination(task, onX: onX), await openOnX(page, sameTab: onX) { return }
@@ -312,6 +313,38 @@ final class ComputerUseAgent: ObservableObject {
         }
     }
 
+    /// One photo from the camera, then an answer about it (or a 3D model of what is in it).
+    private func runCamera(_ question: String, apiKey: String) async {
+        do {
+            append("Step 1: take a photo")
+            let photo = try await CameraShot.take()
+            try Task.checkCancellation()
+            if DiagramRequest.matches(question) { await runDiagram(question, apiKey: apiKey, photo: photo); return }
+            var request = try JSONSerialization.jsonObject(with: QuestionHeuristic.requestBody(
+                model: ComputerUseConfig.chatModel,
+                messages: chatHistory + [ComputerUseProtocol.userTextMessage(question + remembered(), imageBase64: photo)])) as? [String: Any] ?? [:]
+            request["system"] = CameraRequest.prompt
+            let data = try await Self.send(body: JSONSerialization.data(withJSONObject: request), apiKey: apiKey) { [weak self] message in
+                Task { @MainActor in self?.append(message) }
+            }
+            try Task.checkCancellation()
+            let answer = try ComputerUseProtocol.parseResponse(data).text
+            guard !answer.isEmpty else {
+                finish(.failed("I couldn't make out the photo. Please try again."))
+                return
+            }
+            // The words are kept for follow-ups; the photo is not.
+            chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(question),
+                                                ["role": "assistant", "content": [["type": "text", "text": answer]]]]).suffix(8))
+            stepCount = 1
+            finalReply = answer
+            finish(.finished)
+        } catch is CancellationError {
+        } catch {
+            finish(.failed(error.localizedDescription))
+        }
+    }
+
     /// Circles, points at and explains things on the screen. Nothing is clicked or typed.
     private func runTour(_ question: String, apiKey: String) async {
         do {
@@ -342,12 +375,12 @@ final class ComputerUseAgent: ObservableObject {
 
     /// Explains something with a labelled 3D drawing. A failure is reported, never
     /// handed to the screen agent, which would go and search the web instead.
-    private func runDiagram(_ question: String, apiKey: String) async {
+    private func runDiagram(_ question: String, apiKey: String, photo: String? = nil) async {
         do {
             append("Step 1: draw it in 3D")
             ThinkingSound.start()
             defer { ThinkingSound.stop() }   // done, failed or stopped
-            let image = DiagramRequest.needsScreen(question) ? try executor.captureScreen().base64JPEG : nil
+            let image = try photo ?? (DiagramRequest.needsScreen(question) ? executor.captureScreen().base64JPEG : nil)
             // What was being talked about, so that "draw it in 3D" works.
             let earlier = chatHistory.suffix(2).compactMap { ($0["content"] as? [[String: Any]])?.first?["text"] as? String }
             let context = earlier.isEmpty ? "" : "\n\nJust talked about: " + earlier.joined(separator: " / ")

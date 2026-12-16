@@ -18,7 +18,8 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Memory.swift \
 	Sources/Agent/Diagram.swift \
 	Sources/Agent/ScreenTour.swift \
-	Sources/Agent/DiagramLibrary.swift
+	Sources/Agent/DiagramLibrary.swift \
+	Sources/Agent/CameraRequest.swift
 TEST_SOURCES = $(shell find Tests -name '*.swift' -type f | LC_ALL=C sort)
 SHELL_SCRIPTS = $(shell find .github -name '*.sh' -type f | LC_ALL=C sort)
 YAML_FILES = $(shell find .github -type f \( -name '*.yml' -o -name '*.yaml' \) | LC_ALL=C sort)

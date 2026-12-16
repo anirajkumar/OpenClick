@@ -16,6 +16,7 @@ enum ComputerUseProtocolTests {
         testScreenTour()
         testDiagramLibrary()
         testTalkModes()
+        testCameraRequest()
         testDiagram()
         testMemory()
         testProviders()
@@ -559,6 +560,15 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.size, [1, 20, 1])
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.position, [0, -20, 0])
         TestSupport.expect(Diagram.parse("no json") == nil && Diagram.parse(#"{"parts":[]}"#) == nil, "nothing to draw")
+    }
+
+    private static func testCameraRequest() {
+        for yes in ["What am I holding?", "what's in my hand", "How do I look", "use the camera and read this", "explain what I'm holding in 3D"] {
+            TestSupport.expect(CameraRequest.matches(yes), "should use the camera: \(yes)")
+        }
+        for no in ["open the camera app", "explain this", "what is on my screen", "look at this page", "I am holding a meeting on screen", "open Notes"] {
+            TestSupport.expect(!CameraRequest.matches(no), "must not use the camera: \(no)")
+        }
     }
 
     private static func testTalkModes() {
