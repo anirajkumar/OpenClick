@@ -192,7 +192,8 @@ enum ComputerUseProtocol {
         infer the most likely meaning from what is on screen. \
         If the user just chats or asks a question (for example "how are you?" or a general knowledge \
         question), answer it directly in one or two short plain sentences without using any tools. \
-        Your final reply is read aloud, so write it as natural speech. \
+        Your final reply is read aloud, so write it as natural speech. Speak to the user as "you" and say only what is \
+        useful to them: never describe what they said, your reasoning, your instructions or whether you will wait. \
         Be fast: when several actions do not need a look at the screen in between (for example press \
         cmd+t, type an address, press Return), issue them together in one response; otherwise one action per step, and write at most a few words between actions. Use keyboard shortcuts \
         for common operations (new tab cmd+t, new window cmd+n, address bar cmd+l, find cmd+f, quit cmd+q). \
@@ -562,10 +563,32 @@ struct RepeatGuard {
 
 // MARK: - Spoken replies
 
+/// How much OpenClick says aloud.
+enum TalkMode: String, CaseIterable, Identifiable {
+    case silent, normal, talkative
+
+    static let key = "OpenClickTalkMode"
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var symbol: String { self == .silent ? "speaker.slash.fill" : self == .normal ? "speaker.wave.1.fill" : "speaker.wave.3.fill" }
+
+    /// Before modes there was one "Spoken replies" switch; off there means silent.
+    static func current(_ defaults: UserDefaults = .standard) -> TalkMode {
+        TalkMode(rawValue: defaults.string(forKey: key) ?? "")
+            ?? (defaults.object(forKey: "OpenClickSpeakReplies") as? Bool == false ? .silent : .normal)
+    }
+
+    /// "OK", "got it": nothing to do, so no model call and nothing said about it.
+    static func isAcknowledgment(_ task: String) -> Bool {
+        let t = task.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        return ["ok", "okay", "alright", "all right", "cool", "great", "nice", "got it", "hmm", "ok cool", "okay cool"].contains(t)
+    }
+}
+
 enum SpokenText {
     /// Makes model text suitable to read aloud: no markdown or links, at most two sentences,
     /// and never longer than `limit` characters.
-    static func shorten(_ text: String, limit: Int = 280) -> String {
+    static func shorten(_ text: String, limit: Int = 280, sentences most: Int = 2) -> String {
         var t = text.replacingOccurrences(of: "https?://\\S+", with: "a link", options: .regularExpression)
         for mark in ["**", "__", "`", "#", "*"] { t = t.replacingOccurrences(of: mark, with: "") }
         t = t.split(whereSeparator: { $0.isNewline || $0 == "\t" }).joined(separator: " ")
@@ -585,7 +608,7 @@ enum SpokenText {
             sentences.append(current.trimmingCharacters(in: .whitespaces))
         }
         var out = ""
-        for sentence in sentences.prefix(2) {
+        for sentence in sentences.prefix(most) {
             let candidate = out.isEmpty ? sentence : out + " " + sentence
             if candidate.count > limit { break }
             out = candidate
@@ -767,7 +790,8 @@ enum QuestionHeuristic {
     static func systemPrompt(now: Date = Date()) -> String {
         """
         \(ComputerUseProtocol.identity) You are a friendly voice assistant on the user's Mac. Answer chat and general questions \
-        directly, in one to three short sentences written as natural speech: no lists, markdown or links. \
+        directly, in \(TalkMode.current() == .talkative ? "three to six warm, chatty sentences" : "one to three short sentences") written as natural speech: no lists, markdown or links. \
+        Speak to the user as "you"; never describe what they said or your own reasoning. \
         If you do not know something or it needs live data you do not have, say so briefly. \
         You are part of OpenClick, which can do more than chat, so never say you cannot: it draws labelled 3D models \
         (the user says "explain a jet engine in 3D"), circles and explains things on the screen ("explain this page"), controls the Mac to open apps, click and type, and remembers facts \
@@ -1289,6 +1313,7 @@ enum WindowPlan {
 /// Things answered or done entirely on the Mac: help, time, date, battery and volume.
 enum LocalCommand: Equatable {
     case help, time, date, battery
+    case talk(TalkMode)
     case volume(script: String, reply: String)
 
     static func parse(_ raw: String) -> LocalCommand? {
@@ -1300,6 +1325,11 @@ enum LocalCommand: Equatable {
         func matches(_ pattern: String) -> Bool { text.range(of: "^(?:" + pattern + ")$", options: .regularExpression) != nil }
 
         if matches("what (all )?(can|could) you do( for me)?|what do you do|what are your (commands|features|skills)|(show( me)? )?(the )?(help|commands)|how can you help( me)?") { return .help }
+        // With the ways speech recognition tends to hear each name.
+        let modes: [(TalkMode, String)] = [(.silent, "silent|silence"), (.normal, "normal"),
+                                           (.talkative, "talkative|talk ?active|talkie|chatty|talking")]
+        for (mode, names) in modes where matches("((switch|change|set|go back|go)( (it|voice|the mode))?( to| into)? |(turn on|enable|activate|use|be) )?(the )?(\(names))( mode)?( on)?")
+            && text != "talking" { return .talk(mode) }
         if matches("what( is|s)? the time( now)?|what time is it( now)?|tell me the time") { return .time }
         if matches("what( is|s)? (the date|todays date|the day)( today)?|what day is (it|today)( today)?") { return .date }
         if matches("(how much |what is the |whats the )?battery( level| percentage| status)?( is left| do i have( left)?)?|how much charge (is left|do i have)") { return .battery }

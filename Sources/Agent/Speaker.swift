@@ -23,11 +23,12 @@ final class Speaker {
         return (p, voice, key)
     }
 
-    var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
+    var enabled: Bool { TalkMode.current() != .silent }
 
     func say(_ text: String, force: Bool = false) {
         guard enabled || force else { return }
-        let line = SpokenText.shorten(text)
+        let chatty = TalkMode.current() == .talkative
+        let line = SpokenText.shorten(text, limit: chatty ? 900 : 280, sentences: chatty ? 8 : 2)
         guard !line.isEmpty else { return }
         lastSpoken = line
         stop()
@@ -103,6 +104,7 @@ final class Speaker {
     /// "No no!" in the Mac's own voice: made once, then replayed. No network, even with a cloud voice chosen.
     func sayNoNo() {
         stop()
+        guard enabled else { return }
         guard let clip = Self.noNoClip(), let p = try? AVAudioPlayer(contentsOf: clip) else { return }
         player = p
         p.play()

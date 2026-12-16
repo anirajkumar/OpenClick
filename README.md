@@ -38,6 +38,10 @@ Say "explain this", "walk me through this page" or "show me where …": OpenClic
 
 The last 20 drawn models are kept on your Mac, so asking for the same thing again (or "show the T-Rex again") opens it at once with no AI request. Say "draw a new one …" to redraw. "Forget everything" deletes them.
 
+## Voice modes
+
+Pick Silent, Normal or Talkative in the window, or say "silent mode", "normal mode" or "talkative mode". Silent says and plays nothing. Normal gives short replies. Talkative says when it starts, confirms quick actions and answers at more length.
+
 ## Memory
 
 Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.

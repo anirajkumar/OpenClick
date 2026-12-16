@@ -321,7 +321,7 @@ enum ThinkingSound {
     private static var player: NSSound?
 
     static func start() {
-        guard UserDefaults.standard.object(forKey: Speaker.enabledKey) as? Bool ?? true else { return }
+        guard TalkMode.current() != .silent else { return }
         player = NSSound(data: wav())
         player?.loops = true
         player?.play()

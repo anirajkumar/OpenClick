@@ -15,6 +15,7 @@ enum ComputerUseProtocolTests {
         testRepeatGuard()
         testScreenTour()
         testDiagramLibrary()
+        testTalkModes()
         testDiagram()
         testMemory()
         testProviders()
@@ -541,7 +542,7 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testDiagram() {
-        for yes in ["Explain a jet engine", "Can you try to draw a T-Rex in 3-D?", "draw a 3D T rex", "show me a car in three D", "show me the human heart in 3D.", "explain this"] {
+        for yes in ["Explain a jet engine", "open the jet 3D model", "I want to see the jet 3D model", "Can you try to draw a T-Rex in 3-D?", "draw a 3D T rex", "show me a car in three D", "show me the human heart in 3D.", "explain this"] {
             TestSupport.expect(DiagramRequest.matches(yes), "should draw: \(yes)")
         }
         for no in ["open Notes", "open the 3D model viewer", "what is the capital of France", "draw a circle in Paint"] {
@@ -560,6 +561,19 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(Diagram.parse("no json") == nil && Diagram.parse(#"{"parts":[]}"#) == nil, "nothing to draw")
     }
 
+    private static func testTalkModes() {
+        TestSupport.expect(TalkMode.isAcknowledgment("OK.") && !TalkMode.isAcknowledgment("ok open Notes"), "bare OK only")
+        TestSupport.expect(LocalCommand.parse("silent mode") == .talk(.silent), "silent")
+        TestSupport.expect(LocalCommand.parse("switch to talkative mode") == .talk(.talkative), "talkative")
+        TestSupport.expect(LocalCommand.parse("Hey Click, normal mode") == .talk(.normal), "normal")
+        for (said, mode) in [("Switch to Talkative Mode.", TalkMode.talkative), ("Normal Mode", .normal), ("Silent Mode...", .silent),
+                             ("change to silence mode", .silent), ("enable talk active mode", .talkative), ("go back to normal mode", .normal)] {
+            TestSupport.expect(LocalCommand.parse(said) == .talk(mode), "should switch: \(said)")
+        }
+        TestSupport.expect(LocalCommand.parse("open silent hill") == nil, "not a mode switch")
+        TestSupport.expectEqual(SpokenText.shorten("A. B. C.", limit: 900, sentences: 8), "A. B. C.")
+    }
+
     private static func testDiagramLibrary() {
         let rex = Diagram.parse(#"{"title":"Tyrannosaurus Rex","parts":[{"name":"Skull","shapes":[{"shape":"box"}]}]}"#)!
         var library = DiagramLibrary.load(from: URL(fileURLWithPath: "/nonexistent"))
@@ -570,6 +584,8 @@ enum ComputerUseProtocolTests {
                     "explain a tyrannosaurus rex"] {
             TestSupport.expect(library.find(yes) == rex, "should reopen: \(yes)")
         }
+        TestSupport.expect(library.find("open the rex 3D model") == rex, "part of the name, asked as a model")
+        TestSupport.expect(FastCommandParser.parseSequence("open the jet 3D model") == nil, "not an app to open")
         for no in ["draw a new T-Rex in 3D", "draw a T-Rex skull in 3D", "explain this", "show it again", "open Notes", "what is a T-Rex"] {
             TestSupport.expect(library.find(no) == nil, "should not reopen: \(no)")
         }

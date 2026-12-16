@@ -13,7 +13,6 @@ struct SetupView: View {
     @State var step = 0
     @State private var allowed: [Bool] = [false, false, false, false]
     @ObservedObject private var voice = VoiceCommandController.shared
-    @AppStorage(Speaker.enabledKey) private var speakReplies = true
     @AppStorage(FloatingMascot.enabledKey) private var floating = false
 
     private static let names = ["Your AI", "Privacy", "Permissions", "Voice", "Ready"]
@@ -98,7 +97,7 @@ struct SetupView: View {
             fact("option", "Hold Right ⌥ to command", "Say it, let go, done.")
             fact("command", "Hold Right ⌘ to dictate", "Your words are typed where the cursor is.")
             ToggleTile(icon: "ear", title: "Hands-free", subtitle: "Say “Hey Click”", isOn: $voice.handsFree)
-            ToggleTile(icon: "speaker.wave.2.fill", title: "Spoken replies", subtitle: "Read answers aloud", isOn: $speakReplies)
+            TalkModePicker()
             Button("Play a test reply") { Speaker.shared.say("Hi, I'm Clicky. Ready when you are.", force: true) }
         default:
             MascotView(size: 90, mood: "happy").frame(maxWidth: .infinity)

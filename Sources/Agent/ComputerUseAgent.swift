@@ -62,6 +62,11 @@ final class ComputerUseAgent: ObservableObject {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTask.isEmpty else { return }
         // "Remember …" and "forget …" are handled here: no model, nothing sent.
+        if TalkMode.isAcknowledgment(trimmedTask) {
+            speakFinal = false
+            finalReply = ""
+            return
+        }
         // A saved 3D model reopens with no key and no AI request.
         if let diagram = DiagramLibrary.load().find(trimmedTask) {
             DiagramWindow.shared.show(diagram)

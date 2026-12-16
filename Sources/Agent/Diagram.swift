@@ -83,7 +83,8 @@ enum DiagramRequest {
             t = t.replacingOccurrences(of: spoken, with: " 3d ")
         }
         t = t.replacingOccurrences(of: ",", with: "")
-        if t.hasPrefix(" open ") { return false }
+        // "Open the jet 3D model" wants the drawing; a viewer, app or file is something to open.
+        if t.hasPrefix(" open ") && ["viewer", " app", " file", " folder", " website"].contains(where: { t.contains($0) }) { return false }
         if t.contains(" 3d ") && ["draw", "show", "explain", "make", "render", "diagram", "model"].contains(where: { t.contains($0) }) {
             return true
         }

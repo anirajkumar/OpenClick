@@ -55,7 +55,7 @@ struct DiagramLibrary {
         // "A new one" asks for a fresh drawing; "this" is about whatever is on screen now.
         if words.contains(where: ["new", "redraw", "fresh", "different", "another", "this", "screen"].contains) { return nil }
         let asksBack = words.contains(where: ["show", "open", "reopen", "bring"].contains)
-            && words.contains(where: ["again", "back", "last", "saved", "reopen"].contains)
+            && words.contains(where: ["again", "back", "last", "saved", "reopen", "3d", "model"].contains)
         guard asksBack || DiagramRequest.matches(task) else { return nil }
         let wanted = Self.subject(task)
         if wanted.isEmpty {

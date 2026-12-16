@@ -111,6 +111,13 @@ final class AgentWindowController {
     private func run(_ command: LocalCommand) {
         let reply: String
         switch command {
+        case .talk(let mode):
+            UserDefaults.standard.set(mode.rawValue, forKey: TalkMode.key)
+            if mode == .silent { Speaker.shared.stop() }
+            reply = "\(mode.title) mode."
+            agent.showReply(reply)
+            Speaker.shared.say(reply)
+            return
         case .help:
             reply = LocalCommand.helpText(tip: LocalCommand.tips.randomElement() ?? LocalCommand.tips[0])
             show()
@@ -175,7 +182,13 @@ final class AgentWindowController {
             let key = ComputerUseAgent.storedAPIKey()
             guard !key.isEmpty else { return }
             // A soft tick instead of saying "On it" before every task; results are still spoken.
-            if !FastCommandParser.isFast(text) && !self.agent.isRunning { NSSound(named: "Tink")?.play() }
+            if !FastCommandParser.isFast(text) && !self.agent.isRunning {
+                switch TalkMode.current() {
+                case .talkative: Speaker.shared.say(["On it!", "Sure, let me do that.", "You got it, working on it."].randomElement()!)
+                case .normal: NSSound(named: "Tink")?.play()
+                case .silent: break
+                }
+            }
             self.agent.start(task: text, apiKey: key, model: ComputerUseAgent.storedModel())
         }
         voice.onDictation = { [weak self] words in self?.dictate(words) }
@@ -208,7 +221,7 @@ final class AgentWindowController {
             guard let self else { return }
             switch phase {
             case .running: self.hideToBar()
-            case .finished: if self.agent.speakFinal { Speaker.shared.say(self.agent.finalReply.isEmpty ? "Done." : self.agent.finalReply) }
+            case .finished: if self.agent.speakFinal || TalkMode.current() == .talkative { Speaker.shared.say(self.agent.finalReply.isEmpty ? "Done." : self.agent.finalReply) }
             case .stopped(let reason): Speaker.shared.say(reason)
             case .failed(let message): Speaker.shared.say("Sorry, that didn't work. " + message)
             case .idle: break
@@ -263,7 +276,6 @@ struct AgentPanelView: View {
     @State private var model: String = ComputerUseAgent.storedModel()
     @State private var showSettings: Bool = false
     @AppStorage(SetupView.doneKey) private var setupDone = false
-    @AppStorage(Speaker.enabledKey) private var speakReplies: Bool = true
     @AppStorage(CloudSpeech.languageKey) private var languages: String = ""
     @State private var connected: Bool = !ComputerUseAgent.storedAPIKey().isEmpty
 
@@ -331,10 +343,8 @@ struct AgentPanelView: View {
             HStack(spacing: 10) {
                 ToggleTile(icon: voice.handsFree ? "ear.fill" : "ear", title: "Hands-free",
                            subtitle: "Say “Hey Click”", isOn: $voice.handsFree)
-                ToggleTile(icon: speakReplies ? "speaker.wave.2.fill" : "speaker.slash.fill", title: "Spoken replies",
-                           subtitle: speakReplies ? "On" : "Muted", isOn: $speakReplies)
             }
-            .onChange(of: speakReplies) { on in if !on { Speaker.shared.stop() } }
+            TalkModePicker()
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 16)
@@ -787,5 +797,17 @@ struct SettingsView: View {
             AppSettingsStorage.save((keys[p] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), account: p.keyAccount)
             UserDefaults.standard.set((voiceIDs[p] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), forKey: Speaker.voiceIDKey(p))
         }
+    }
+}
+
+struct TalkModePicker: View {
+    @AppStorage(TalkMode.key) private var mode = TalkMode.current().rawValue
+
+    var body: some View {
+        Picker(selection: $mode) {
+            ForEach(TalkMode.allCases) { Label($0.title, systemImage: $0.symbol).tag($0.rawValue) }
+        } label: { Text("Voice") }
+        .pickerStyle(.segmented)
+        .onChange(of: mode) { if $0 == TalkMode.silent.rawValue { Speaker.shared.stop() } }
     }
 }
