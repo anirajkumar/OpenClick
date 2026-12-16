@@ -603,6 +603,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     claudeCard
+                    card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
                     voiceCard
                     mascotCard

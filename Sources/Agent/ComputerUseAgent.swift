@@ -61,6 +61,20 @@ final class ComputerUseAgent: ObservableObject {
         let trimmedTask = task.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTask.isEmpty else { return }
+        // "Remember …" and "forget …" are handled here: no model, nothing sent.
+        if let command = MemoryCommand.parse(trimmedTask) {
+            var memory = Memory.load()
+            let reply = command.apply(to: &memory)
+            memory.save()
+            if command == .forgetAll { chatHistory = [] }
+            log = ["Task: \(trimmedTask)"]
+            currentTask = ""
+            finalReply = reply
+            speakFinal = true
+            phase = .idle   // so that two replies in a row are both announced
+            phase = .finished
+            return
+        }
         guard !trimmedKey.isEmpty else {
             phase = .failed("Add your AI provider key in Settings first.")
             return
@@ -76,6 +90,7 @@ final class ComputerUseAgent: ObservableObject {
         }
 
         log = []
+        currentTask = trimmedTask
         stepCount = 0
         finalReply = ""
         speakFinal = true
@@ -111,7 +126,15 @@ final class ComputerUseAgent: ObservableObject {
         CursorOverlay.shared.stop()
         phase = newPhase
         switch newPhase {
-        case .finished: append("Done.")
+        case .finished:
+            append("Done.")
+            // Dictated words are never kept.
+            if UserDefaults.standard.bool(forKey: Memory.recentKey), !currentTask.isEmpty,
+               DictationCommand.text(from: currentTask) == nil {
+                var memory = Memory.load()
+                memory.record(task: currentTask, result: finalReply)
+                memory.save()
+            }
         case .stopped(let reason): append(reason)
         case .failed(let message): append("Error: \(message)")
         default: break
@@ -137,9 +160,10 @@ final class ComputerUseAgent: ObservableObject {
             return
         }
         if let fast = FastCommandParser.parseSequence(task), await runFast(fast) { return }
+            if DiagramRequest.matches(task), await runDiagram(task, apiKey: apiKey) { return }
             if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
             var capture = try executor.captureScreen()
-            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling), imageBase64: capture.base64JPEG)]
+            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + remembered(), imageBase64: capture.base64JPEG)]
 
             var repeatGuard = RepeatGuard()
 
@@ -211,6 +235,12 @@ final class ComputerUseAgent: ObservableObject {
     }
 
     private struct TookOver: Error {}
+    private var currentTask = ""
+
+    private func remembered() -> String {
+        let text = Memory.load().context(includeRecent: UserDefaults.standard.bool(forKey: Memory.recentKey))
+        return text.isEmpty ? "" : "\n\n" + text
+    }
     /// Results of actions run while the reply was still arriving, by tool call.
     private var early: [String: (block: [String: Any], failed: Bool)] = [:]
 
@@ -238,7 +268,9 @@ final class ComputerUseAgent: ObservableObject {
         do {
             var messages = chatHistory
             messages.append(ComputerUseProtocol.userTextMessage(question))
-            let body = try QuestionHeuristic.requestBody(model: model, messages: messages)
+            // Memory goes with this request only, not into the chat history.
+            let asked = chatHistory + [ComputerUseProtocol.userTextMessage(question + remembered())]
+            let body = try QuestionHeuristic.requestBody(model: model, messages: asked)
             let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
                 Task { @MainActor in self?.append(message) }
             }
@@ -253,6 +285,30 @@ final class ComputerUseAgent: ObservableObject {
         } catch is CancellationError {
             return true
         } catch {
+            return false
+        }
+    }
+
+    /// Explains something with a labelled 3D drawing. False falls back to an ordinary answer.
+    private func runDiagram(_ question: String, apiKey: String) async -> Bool {
+        do {
+            append("Step 1: draw it in 3D")
+            let image = DiagramRequest.needsScreen(question) ? try executor.captureScreen().base64JPEG : nil
+            let body = try Diagram.requestBody(question: question + remembered(), imageBase64: image)
+            let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
+                Task { @MainActor in self?.append(message) }
+            }
+            try Task.checkCancellation()
+            guard let diagram = Diagram.parse(try ComputerUseProtocol.parseResponse(data).text) else { return false }
+            stepCount = 1
+            DiagramWindow.shared.show(diagram)
+            finalReply = diagram.summary
+            finish(.finished)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            append(error.localizedDescription)
             return false
         }
     }

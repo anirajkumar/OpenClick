@@ -28,6 +28,14 @@
 
 Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions, sign with a local certificate named `OpenClick Dev` (`CODESIGN_IDENTITY` defaults to that name).
 
+## 3D explanations
+
+Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made of simple shapes appears: drag to turn it, click a part to hear about it. "Explain this" sends a screenshot along. With Claude this uses `claude-sonnet-5-5`, so it costs more than an everyday task.
+
+## Memory
+
+Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.
+
 ## Safety
 
 - Esc twice, moving the mouse, tapping the status bar or the Stop button all stop the agent.

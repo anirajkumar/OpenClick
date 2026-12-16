@@ -13,6 +13,8 @@ enum ComputerUseProtocolTests {
         testQuestions()
         testWindowRestore()
         testRepeatGuard()
+        testDiagram()
+        testMemory()
         testProviders()
         testRemoteScreen()
         testRemoteButtons()
@@ -509,6 +511,50 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(throwsError { _ = try ChatCompletions.response(from: Data(cut.utf8)) }, "cut-off arguments are refused")
         let failed = try? ChatCompletions.response(from: Data(#"[{"error":{"message":"bad key"}}]"#.utf8))
         TestSupport.expect(failed.map { data in throwsError { _ = try ComputerUseProtocol.parseResponse(data) } } == true, "errors surface")
+    }
+
+    private static func testMemory() {
+        TestSupport.expectEqual(MemoryCommand.parse("Remember that my editor is Zed."), .remember("my editor is Zed"))
+        TestSupport.expectEqual(MemoryCommand.parse("forget that"), .forgetLast)
+        TestSupport.expectEqual(MemoryCommand.parse("forget about Zed"), .forget("Zed"))
+        TestSupport.expect(MemoryCommand.parse("open Notes") == nil && MemoryCommand.parse("remember") == nil, "not memory")
+
+        var memory = Memory()
+        _ = MemoryCommand.remember("my editor is Zed").apply(to: &memory)
+        _ = MemoryCommand.remember("My editor is Zed").apply(to: &memory)
+        TestSupport.expectEqual(memory.facts.count, 1)
+        for i in 0..<30 { memory.record(task: "task \(i)", result: "ok") }
+        TestSupport.expectEqual(memory.recent.count, Memory.maxRecent)
+        TestSupport.expect(!memory.context(includeRecent: false).contains("task 29"), "recent stays out unless on")
+        TestSupport.expect(memory.context(includeRecent: true).contains("task 29"), "recent when on")
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/memory.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        memory.save(to: file)
+        TestSupport.expectEqual(Memory.load(from: file), memory)
+        let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
+        TestSupport.expectEqual(mode, 0o600)
+        _ = MemoryCommand.forgetAll.apply(to: &memory)
+        TestSupport.expectEqual(memory.context(includeRecent: true), "")
+    }
+
+    private static func testDiagram() {
+        for yes in ["Explain a jet engine", "show me the human heart in 3D.", "explain this"] {
+            TestSupport.expect(DiagramRequest.matches(yes), "should draw: \(yes)")
+        }
+        for no in ["open Notes", "what is the capital of France", "draw a circle in Paint"] {
+            TestSupport.expect(!DiagramRequest.matches(no), "should not draw: \(no)")
+        }
+        TestSupport.expect(DiagramRequest.needsScreen("explain this") && !DiagramRequest.needsScreen("explain a heart"), "screen only when pointed at")
+
+        let shape = ##"{"shape":"box","size":[1,999],"position":[0,-999,0],"color":"#ff0000"}"##
+        let parts = Array(repeating: "{\"name\":\"Wing\",\"shapes\":[\(shape),{\"shape\":\"script\"}]}", count: 30).joined(separator: ",")
+        let diagram = Diagram.parse("Here you go: {\"title\":\"Jet\",\"parts\":[\(parts)]} enjoy")
+        TestSupport.expectEqual(diagram?.parts.count, Diagram.maxParts)
+        TestSupport.expectEqual(diagram?.parts.first?.shapes.count, 1)
+        TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.size, [1, 20, 1])
+        TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.position, [0, -20, 0])
+        TestSupport.expect(Diagram.parse("no json") == nil && Diagram.parse(#"{"parts":[]}"#) == nil, "nothing to draw")
     }
 
     private static func testRepeatGuard() {
