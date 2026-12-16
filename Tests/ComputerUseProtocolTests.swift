@@ -548,9 +548,10 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(DiagramRequest.needsScreen("explain this") && !DiagramRequest.needsScreen("explain a heart"), "screen only when pointed at")
 
         let shape = ##"{"shape":"box","size":[1,999],"position":[0,-999,0],"color":"#ff0000"}"##
-        let parts = Array(repeating: "{\"name\":\"Wing\",\"shapes\":[\(shape),{\"shape\":\"script\"}]}", count: 30).joined(separator: ",")
+        let parts = Array(repeating: "{\"name\":\"Wing\",\"details\":\"Lifts.\",\"shapes\":[\(shape),{\"shape\":\"script\"}]}", count: 30).joined(separator: ",")
         let diagram = Diagram.parse("Here you go: {\"title\":\"Jet\",\"parts\":[\(parts)]} enjoy")
         TestSupport.expectEqual(diagram?.parts.count, Diagram.maxParts)
+        TestSupport.expectEqual(diagram?.parts.first?.details, "Lifts.")
         TestSupport.expectEqual(diagram?.parts.first?.shapes.count, 1)
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.size, [1, 20, 1])
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.position, [0, -20, 0])

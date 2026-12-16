@@ -2,55 +2,107 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// Draws a `Diagram` in a see-through window over your work. Drag to turn it, click a part to hear about it.
+/// Draws a `Diagram` in a see-through window over your work, or floating on the screen with no
+/// background at all. Drag to turn it any way, click a part to read about it.
 @MainActor
 final class DiagramWindow {
     static let shared = DiagramWindow()
     private var window: NSPanel?
 
-    func show(_ diagram: Diagram) {
-        let panel = window ?? NSPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
-                                      styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .hudWindow],
-                                      backing: .buffered, defer: false)
+    /// A borderless panel can't take keys (or Esc) unless it says so.
+    private final class Panel: NSPanel {
+        override var canBecomeKey: Bool { true }
+        override func cancelOperation(_ sender: Any?) { close() }
+    }
+
+    func show(_ diagram: Diagram, floating: Bool = false) {
+        window?.close()
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let size = floating ? NSSize(width: screen.width * 0.8, height: screen.height * 0.9) : NSSize(width: 760, height: 640)
+        let frame = NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height)
+        // With no background, clicks on empty space go through to whatever is underneath.
+        let panel = Panel(contentRect: frame,
+                          styleMask: floating ? [.borderless] : [.titled, .closable, .resizable, .fullSizeContentView, .hudWindow],
+                          backing: .buffered, defer: false)
         panel.titlebarAppearsTransparent = true
         panel.isOpaque = false
-        panel.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.07, blue: 0.13, alpha: 0.82)
+        panel.hasShadow = !floating
+        panel.backgroundColor = floating ? .clear : NSColor(calibratedRed: 0.08, green: 0.07, blue: 0.13, alpha: 0.82)
         panel.level = .floating
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.title = diagram.title
-        panel.contentView = NSHostingView(rootView: DiagramPanel(diagram: diagram))
-        if window == nil { panel.center() }
+        panel.contentView = NSHostingView(rootView: DiagramPanel(
+            diagram: diagram, floating: floating,
+            toggle: { [weak self] in self?.show(diagram, floating: !floating) },
+            close: { [weak panel] in panel?.close() }))
         window = panel
-        panel.makeKeyAndOrderFront(nil)   // Esc closes a panel
+        panel.makeKeyAndOrderFront(nil)
     }
 }
 
 struct DiagramPanel: View {
     let diagram: Diagram
+    let floating: Bool
+    let toggle: () -> Void
+    let close: () -> Void
     @State private var chosen: Int?
 
     var body: some View {
         VStack(spacing: 8) {
-            Text(diagram.title).font(.system(size: 18, weight: .bold, design: .rounded))
-            DiagramScene(diagram: diagram) { index in
-                chosen = index
-                Speaker.shared.say(diagram.parts[index].explanation)
+            HStack {
+                Text(diagram.title).font(.system(size: 18, weight: .bold, design: .rounded))
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Capsule().fill(Color.black.opacity(floating ? 0.7 : 0)))
+                Spacer()
+                Button(floating ? "Show panel" : "Float on screen", action: toggle)
+                if floating { Button("Close", action: close) }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(diagram.parts.indices, id: \.self) { i in
-                        Button(diagram.parts[i].name) { chosen = i; Speaker.shared.say(diagram.parts[i].explanation) }
+            .padding(.top, floating ? 0 : 14)
+            DiagramScene(diagram: diagram, picked: pick)
+            if !floating {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(diagram.parts.indices, id: \.self) { i in Button(diagram.parts[i].name) { pick(i) } }
                     }
                 }
+                info(chosen.map { diagram.parts[$0] })
+                Text("Drag to turn · scroll to zoom · click a part for more · Esc to close")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+            } else if let index = chosen {
+                HStack(alignment: .top) {
+                    info(diagram.parts[index])
+                    Button { chosen = nil } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
+                }
+                .padding(12).frame(maxWidth: 560)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.8)))
             }
-            Text(chosen.map { diagram.parts[$0].explanation } ?? diagram.summary)
-                .font(.system(size: 13)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Text("Drag to turn · scroll to zoom · click a part · Esc to close").font(.system(size: 10)).foregroundStyle(.secondary)
         }
         .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
         .padding(14)
         .frame(minWidth: 520, minHeight: 440)
+    }
+
+    private func pick(_ index: Int) {
+        chosen = index
+        Speaker.shared.say(diagram.parts[index].explanation)
+    }
+
+    @ViewBuilder private func info(_ part: Diagram.Part?) -> some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                if let part {
+                    Text(part.name).font(.system(size: 15, weight: .bold, design: .rounded))
+                    Text(part.explanation).font(.system(size: 13, weight: .medium))
+                    if !part.details.isEmpty { Text(part.details).font(.system(size: 12)).opacity(0.85) }
+                } else {
+                    Text(diagram.summary).font(.system(size: 13))
+                }
+            }
+            .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }
+        .frame(maxHeight: part == nil ? 50 : 140)
     }
 }
 
@@ -77,6 +129,7 @@ struct DiagramScene: NSViewRepresentable {
         view.scene = Self.scene(diagram)
         view.backgroundColor = .clear
         view.allowsCameraControl = true
+        view.defaultCameraController.interactionMode = .orbitArcball   // turn it any way round, top and bottom too
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
         context.coordinator.picked = picked

@@ -30,7 +30,7 @@ Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions
 
 ## 3D explanations
 
-Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made of simple shapes appears: drag to turn it, click a part to hear about it. "Explain this" sends a screenshot along. With Claude this uses `claude-sonnet-5-5`, so it costs more than an everyday task.
+Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made of simple shapes appears: drag to turn it any way, click a part to read and hear about it, or press "Float on screen" to drop the window background. "Explain this" sends a screenshot along. With Claude this uses `claude-sonnet-5-5`, so it costs more than an everyday task.
 
 ## Memory
 

@@ -11,7 +11,7 @@ struct Diagram: Equatable {
     }
 
     struct Part: Equatable {
-        let name, explanation: String
+        let name, explanation, details: String
         let shapes: [Shape]
     }
 
@@ -41,7 +41,8 @@ struct Diagram: Equatable {
             }
             room -= shapes.count
             let name = text(part["name"], 30)
-            return shapes.isEmpty || name.isEmpty ? nil : Part(name: name, explanation: text(part["explanation"], 400), shapes: shapes)
+            return shapes.isEmpty || name.isEmpty ? nil : Part(name: name, explanation: text(part["explanation"], 400),
+                                                            details: text(part["details"], 1200), shapes: shapes)
         }
         guard !parts.isEmpty else { return nil }
         return Diagram(title: text(root["title"], 60), summary: text(root["summary"], 400), parts: parts)
@@ -50,6 +51,7 @@ struct Diagram: Equatable {
     static let prompt = """
     You draw teaching diagrams out of simple 3D shapes. Reply with JSON only, no other text:
     {"title":"","summary":"two short spoken sentences","parts":[{"name":"short label","explanation":"two or three plain sentences",
+    "details":"five or six sentences more: how it works, what it is made of, a striking fact",
     "shapes":[{"shape":"box","size":[1,1,1],"position":[0,0,0],"rotation":[0,0,0],"color":"#8899aa","opacity":1}]}]}
     Shapes: box, sphere, cylinder, cone, capsule, torus, pyramid, tube. size is the width, height and depth of the shape
     before rotating; cylinders, cones, capsules and tubes stand along y. rotation is in degrees. y is up. The whole
@@ -62,7 +64,7 @@ struct Diagram: Equatable {
     static func requestBody(question: String, imageBase64: String?) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "model": "claude-sonnet-5-5",
-            "max_tokens": 6000,
+            "max_tokens": 9000,
             "thinking": ["type": "between_tools"],
             "output_config": ["effort": "low"],
             "system": prompt,
