@@ -163,7 +163,7 @@ public partial class MainWindow : Window
             Answer($"{mode} mode.");
             return;
         }
-        if (new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)
+        if (!Camera.Matches(task) && new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)
         {
             models.Show(saved);
             Keep(task, $"I showed the saved 3D model of {saved.Title}. {saved.Summary}");
@@ -199,7 +199,23 @@ public partial class MainWindow : Window
             var facts = memory.Context(settings.RememberRecent);
             if (facts.Length > 0) facts = "\n\n" + facts;
 
-            if (ScreenTour.Matches(task))
+            string? photo = null;
+            if (Camera.Matches(task))
+            {
+                hud.Say("Taking a photo… press Esc to cancel");
+                photo = await CameraShot.Take(cancel.Token);
+                hud.Say("Looking… press Esc to stop");
+            }
+
+            if (photo != null && !Diagram.Matches(task))
+            {
+                var about = context.Length > 0 ? "\n\nJust talked about: " + context : "";
+                reply = Protocol.ParseResponse(await Send(Camera.RequestBody(task + about + facts, photo))).Text;
+                cancel.Token.ThrowIfCancellationRequested();
+                if (reply.Length == 0) throw new ApiException("I couldn't make out the photo. Please try again.");
+                Keep(task, reply);   // the words are kept for follow-ups; the photo is not
+            }
+            else if (photo == null && ScreenTour.Matches(task))
             {
                 var shot = new Desktop().Capture();
                 var text = Protocol.ParseResponse(await Send(ScreenTour.RequestBody(task + facts, shot.Base64Jpeg))).Text;
@@ -213,7 +229,7 @@ public partial class MainWindow : Window
             {
                 // A failure is reported, never handed to the screen agent, which would search the web instead.
                 Chirp.Start(settings.Talk);
-                var image = Diagram.NeedsScreen(task) ? new Desktop().Capture().Base64Jpeg : null;
+                var image = photo ?? (Diagram.NeedsScreen(task) ? new Desktop().Capture().Base64Jpeg : null);
                 var about = context.Length > 0 ? "\n\nJust talked about: " + context : "";
                 var text = Protocol.ParseResponse(await Send(Diagram.RequestBody(task + about + facts, image))).Text;
                 cancel.Token.ThrowIfCancellationRequested();

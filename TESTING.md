@@ -35,7 +35,11 @@
 19. [ ] "Explain a jet engine in 3D": the model appears; drag turns it, scroll zooms, clicking a part explains it.
 20. [ ] "Float on screen" removes the background; the title can be dragged, to a second monitor too.
 21. [ ] Ask for the jet engine again: it opens at once, without a new AI request.
-22. [ ] Uninstall from Settings > Apps removes it.
+22. [ ] "What am I holding?": a preview and countdown appear, one photo is taken, the camera light goes off, the answer is right. The photo goes to your AI provider.
+23. [ ] Ask again and press Esc during the countdown: no photo, camera light off.
+24. [ ] "Explain what I'm holding in 3D" draws it.
+25. [ ] Turn off camera access in Windows Settings > Privacy & security > Camera, then ask: a clear message appears.
+26. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

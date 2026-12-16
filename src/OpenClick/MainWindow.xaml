@@ -46,6 +46,7 @@
           <TextBlock x:Name="Problem" Foreground="#FF7B7B" Margin="0,8,0,0"/>
           <TextBlock Text="What is sent, and to whom" FontWeight="SemiBold" Margin="0,16,0,0"/>
           <TextBlock x:Name="Privacy" Style="{StaticResource Note}"/>
+          <TextBlock Style="{StaticResource Note}" Text="Ask “what am I holding?” and OpenClick takes one photo after a 3-second countdown (Esc cancels). The photo goes to your AI provider and is not saved."/>
           <TextBlock Style="{StaticResource Note}" Text="Holding Right Ctrl uses Windows speech recognition, which sends your voice to Microsoft. If it does not work, turn it on in Windows Settings."/>
           <Button Content="Open Windows speech settings" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SpeechSettingsClicked"/>
         </StackPanel>

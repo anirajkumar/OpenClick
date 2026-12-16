@@ -274,3 +274,24 @@ public class FeatureTests
         Assert.DoesNotContain("\"tools\"", sent);
     }
 }
+
+public class CameraTests
+{
+    [Theory]
+    [InlineData("What am I holding?", true)]
+    [InlineData("explain what I’m holding in 3D", true)]
+    [InlineData("How do I look", true)]
+    [InlineData("open the camera app", false)]
+    [InlineData("what is in my hand on this page", false)]
+    [InlineData("turn off the camera", false)]
+    [InlineData("explain a jet engine", false)]
+    public void OnlyClearRequestsTurnTheCameraOn(string task, bool expected) => Assert.Equal(expected, Camera.Matches(task));
+
+    [Fact]
+    public void PhotoGoesWithoutTools()
+    {
+        var sent = ChatCompletions.Request(Camera.RequestBody("what is this", "AAAA"), ProviderKind.OpenAI, "g");
+        Assert.Contains("data:image/jpeg;base64,AAAA", sent);
+        Assert.DoesNotContain("\"tools\"", sent);
+    }
+}
