@@ -242,6 +242,7 @@ enum ComputerUseProtocol {
             "thinking": ["type": "between_tools"],
             "output_config": ["effort": "low"],
             "fallbacks": "default",
+            "stream": true,
             "system": [["type": "text", "text": systemPrompt(), "cache_control": ["type": "ephemeral"]]],
             "tools": [toolDefinition()] + SystemActionParser.toolDefinitions(),
             "messages": cachedMessages,
@@ -441,6 +442,88 @@ enum SystemActionParser {
                 "input_schema": schema([:], required: []),
             ],
         ]
+    }
+}
+
+// MARK: - Streaming
+
+/// Rebuilds the reply from server-sent events, so it reads exactly like a non-streamed one.
+struct StreamAssembler {
+    enum Event: Equatable {
+        case toolStarted
+        case toolReady(ToolUseRequest)
+        /// The API switched to another model partway.
+        case fallback
+    }
+
+    private var root: [String: Any] = [:]
+    private var blocks: [[String: Any]] = []
+    private var partialInput: [Int: String] = [:]
+    private(set) var isComplete = false
+
+    mutating func feed(_ line: String) throws -> Event? {
+        guard line.hasPrefix("data:"),
+              let event = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? [String: Any]
+        else { return nil }
+        let index = event["index"] as? Int ?? -1
+        switch event["type"] as? String {
+        case "message_start":
+            root = event["message"] as? [String: Any] ?? [:]
+        case "content_block_start":
+            guard index == blocks.count, let block = event["content_block"] as? [String: Any] else {
+                throw ComputerUseProtocolError.invalidResponse
+            }
+            blocks.append(block)
+            if block["type"] as? String == "tool_use" { return .toolStarted }
+            if block["type"] as? String == "fallback" { return .fallback }
+        case "content_block_delta":
+            guard blocks.indices.contains(index), let delta = event["delta"] as? [String: Any] else { return nil }
+            switch delta["type"] as? String {
+            case "text_delta": append(delta["text"], to: "text", at: index)
+            case "thinking_delta": append(delta["thinking"], to: "thinking", at: index)
+            case "signature_delta": append(delta["signature"], to: "signature", at: index)
+            case "input_json_delta": partialInput[index, default: ""] += delta["partial_json"] as? String ?? ""
+            default: break
+            }
+        case "content_block_stop":
+            guard blocks.indices.contains(index), blocks[index]["type"] as? String == "tool_use" else { return nil }
+            if let json = partialInput[index], !json.isEmpty {
+                // A cut-off input must never become an action with missing values.
+                guard let input = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+                    throw ComputerUseProtocolError.invalidResponse
+                }
+                blocks[index]["input"] = input
+            }
+            guard let id = blocks[index]["id"] as? String, let name = blocks[index]["name"] as? String else { return nil }
+            let input = try JSONSerialization.data(withJSONObject: blocks[index]["input"] ?? [String: Any](), options: [.sortedKeys])
+            return .toolReady(ToolUseRequest(id: id, name: name, inputJSON: input,
+                                             isComputer: blocks[index]["toolset_name"] as? String == "computer"))
+        case "message_delta":
+            for (key, value) in event["delta"] as? [String: Any] ?? [:] { root[key] = value }
+        case "message_stop":
+            isComplete = true
+        case "error":
+            let error = event["error"] as? [String: Any]
+            throw ComputerUseProtocolError.api(message: error?["message"] as? String ?? "The reply was interrupted.")
+        default:
+            break
+        }
+        return nil
+    }
+
+    private mutating func append(_ value: Any?, to key: String, at index: Int) {
+        blocks[index][key] = (blocks[index][key] as? String ?? "") + (value as? String ?? "")
+    }
+
+    /// The finished message. Thinking and tool calls from before a model switch must not be sent back.
+    func message() throws -> Data {
+        guard isComplete else { throw ComputerUseProtocolError.invalidResponse }
+        let boundary = blocks.lastIndex { $0["type"] as? String == "fallback" } ?? 0
+        var message = root
+        message["content"] = blocks.enumerated().filter { index, block in
+            index >= boundary || !["thinking", "redacted_thinking", "tool_use"].contains(block["type"] as? String ?? "")
+        }.map(\.element)
+        return try JSONSerialization.data(withJSONObject: message)
     }
 }
 

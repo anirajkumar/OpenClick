@@ -13,6 +13,7 @@ enum ComputerUseProtocolTests {
         testQuestions()
         testWindowRestore()
         testRepeatGuard()
+        testStreaming()
         testTTS()
         testGaze()
         let big = Data("POST /voice HTTP/1.1\r\nContent-Length: 20000\r\n\r\n".utf8) + Data(count: 20000)
@@ -415,6 +416,46 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(prompt.contains("developed by A. Niraj Kumar"), "identity")
         }
         TestSupport.expect((try? QuestionHeuristic.requestBody(model: "m", messages: [])) != nil, "chat body encodes")
+    }
+
+    private static func testStreaming() {
+        var reply = StreamAssembler()
+        let lines = [
+            #"data: {"type":"message_start","message":{"role":"assistant","content":[],"stop_reason":null}}"#,
+            #"data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+            #"data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}"#,
+            "event: content_block_start",
+            #"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"left_click","input":{},"toolset_name":"computer"}}"#,
+            #"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"coordinate\":"}}"#,
+            #"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"[3,4]}"}}"#,
+        ]
+        var events: [StreamAssembler.Event] = []
+        for line in lines { if let e = try? reply.feed(line) { events.append(e) } }
+        TestSupport.expectEqual(events, [.toolStarted])
+        TestSupport.expect(throwsError { _ = try reply.message() }, "an unfinished reply is not used")
+        let ready = try? reply.feed(#"data: {"type":"content_block_stop","index":1}"#)
+        _ = try? reply.feed(#"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#)
+        _ = try? reply.feed(#"data: {"type":"message_stop"}"#)
+        guard case .toolReady(let tool)? = ready ?? nil, let data = try? reply.message(),
+              let turn = try? ComputerUseProtocol.parseResponse(data) else {
+            return TestSupport.expect(false, "stream should assemble")
+        }
+        TestSupport.expectEqual(turn.toolUses, [tool])
+        TestSupport.expectEqual(turn.stopReason, "tool_use")
+        TestSupport.expectEqual(turn.assistantContent.first?["signature"] as? String, "sig")
+
+        var cut = StreamAssembler()
+        _ = try? cut.feed(#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"type","input":{}}}"#)
+        _ = try? cut.feed(#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"text\":\"ab"}}"#)
+        TestSupport.expect(throwsError { _ = try cut.feed(#"data: {"type":"content_block_stop","index":0}"#) }, "cut-off input is refused")
+
+        var switched = StreamAssembler()
+        for (i, block) in [#"{"type":"thinking","thinking":""}"#, #"{"type":"fallback"}"#, #"{"type":"text","text":"ok"}"#].enumerated() {
+            _ = try? switched.feed("data: {\"type\":\"content_block_start\",\"index\":\(i),\"content_block\":\(block)}")
+        }
+        _ = try? switched.feed(#"data: {"type":"message_stop"}"#)
+        let kept = (try? switched.message()).flatMap { try? ComputerUseProtocol.parseResponse($0) }
+        TestSupport.expectEqual(kept?.assistantContent.count, 2)
     }
 
     private static func testRepeatGuard() {

@@ -146,9 +146,13 @@ final class ComputerUseAgent: ObservableObject {
                 try Task.checkCancellation()
 
                 let body = try ComputerUseProtocol.requestBody(model: model, messages: messages)
-                let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
+                early = [:]
+                let shot = capture.scaling
+                let data = try await Self.send(body: body, apiKey: apiKey, onRetry: { [weak self] message in
                     Task { @MainActor in self?.append(message) }
-                }
+                }, onEarlyTool: { [weak self] toolUse in
+                    try await self?.runEarly(toolUse, scaling: shot)
+                })
                 let turn = try ComputerUseProtocol.parseResponse(data)
                 messages.append(["role": "assistant", "content": turn.assistantContent])
 
@@ -169,10 +173,11 @@ final class ComputerUseAgent: ObservableObject {
                 }
 
                 var resultBlocks: [[String: Any]] = []
-                var computerFailed = false
+                var computerFailed = early.values.contains { $0.failed }
                 for (index, toolUse) in turn.toolUses.enumerated() {
                     let isLast = index == turn.toolUses.count - 1
                     try Task.checkCancellation()
+                    if let done = early[toolUse.id] { resultBlocks.append(done.block); continue }
                     if userTookOver() {
                         finish(.stopped("You moved the mouse, so the agent stopped."))
                         return
@@ -195,11 +200,34 @@ final class ComputerUseAgent: ObservableObject {
                 messages.append(["role": "user", "content": resultBlocks])
             }
             finish(.stopped("Reached the \(ComputerUseConfig.maxSteps)-step limit."))
+        } catch is TookOver {
+            finish(.stopped("You moved the mouse, so the agent stopped."))
         } catch is CancellationError {
             if isRunning { finish(.stopped("Stopped")) }
         } catch {
             if isRunning { finish(.failed(error.localizedDescription)) }
         }
+    }
+
+    private struct TookOver: Error {}
+    /// Results of actions run while the reply was still arriving, by tool call.
+    private var early: [String: (block: [String: Any], failed: Bool)] = [:]
+
+    /// Same checks as an ordinary step; only the screenshot is left to the last action.
+    private func runEarly(_ toolUse: ToolUseRequest, scaling: ScreenScaling) async throws {
+        try Task.checkCancellation()
+        if userTookOver() { throw TookOver() }
+        stepCount += 1
+        var block: [String: Any]
+        if toolUse.isComputer && early.values.contains(where: { $0.failed }) {
+            block = ["type": "tool_result", "tool_use_id": toolUse.id, "is_error": true,
+                     "content": "Not executed: an earlier computer action in this turn failed."]
+        } else {
+            block = await runTool(toolUse, scaling: scaling, withScreenshot: false).block
+        }
+        let failed = toolUse.isComputer && block["is_error"] as? Bool == true
+        if toolUse.isComputer { block["toolset_name"] = "computer" }
+        early[toolUse.id] = (block, failed)
     }
 
     private var chatHistory: [[String: Any]] = []
@@ -515,7 +543,8 @@ final class ComputerUseAgent: ObservableObject {
     }
 
     nonisolated private static func send(
-        body: Data, apiKey: String, onRetry: @escaping @Sendable (String) -> Void
+        body: Data, apiKey: String, onRetry: @escaping @Sendable (String) -> Void,
+        onEarlyTool: (@Sendable (ToolUseRequest) async throws -> Void)? = nil
     ) async throws -> Data {
         var request = URLRequest(url: ComputerUseConfig.endpoint)
         request.httpMethod = "POST"
@@ -529,9 +558,37 @@ final class ComputerUseAgent: ObservableObject {
         // Error bodies are parsed by ComputerUseProtocol.parseResponse, which
         // surfaces the API's own message.
         var attempt = 0
+        var acted = false   // once something has been clicked or typed, never send the request again
         while true {
             do {
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let data: Data
+                let response: URLResponse
+                if let onEarlyTool {
+                    let (bytes, streamed) = try await URLSession.shared.bytes(for: request)
+                    response = streamed
+                    if (streamed as? HTTPURLResponse)?.statusCode == 200 {
+                        var reply = StreamAssembler()
+                        var pending: ToolUseRequest?
+                        for try await line in bytes.lines {
+                            switch try reply.feed(line) {
+                            case .toolStarted:
+                                // Another action follows, so the previous one can run now, without a screenshot.
+                                if let tool = pending { pending = nil; acted = true; try await onEarlyTool(tool) }
+                            case .toolReady(let tool): pending = tool
+                            case .fallback:
+                                if acted { throw ComputerUseProtocolError.api(message: "The model changed partway, so I stopped.") }
+                                pending = nil
+                            case nil: break
+                            }
+                        }
+                        return try reply.message()
+                    }
+                    var body = Data()
+                    for try await byte in bytes { body.append(byte) }
+                    data = body
+                } else {
+                    (data, response) = try await URLSession.shared.data(for: request)
+                }
                 if let http = response as? HTTPURLResponse,
                    RetryPolicy.isRetryable(status: http.statusCode),
                    attempt < RetryPolicy.maxAttempts - 1 {
@@ -552,7 +609,7 @@ final class ComputerUseAgent: ObservableObject {
                     continue
                 }
                 return data
-            } catch let error as URLError where RetryPolicy.isRetryable(error) && attempt < RetryPolicy.maxAttempts - 1 {
+            } catch let error as URLError where !acted && RetryPolicy.isRetryable(error) && attempt < RetryPolicy.maxAttempts - 1 {
                 let wait = RetryPolicy.delay(attempt: attempt, retryAfter: nil)
                 onRetry("Connection problem, retrying in \(Int(wait.rounded(.up)))s…")
                 try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
