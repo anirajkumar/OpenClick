@@ -17,6 +17,7 @@ enum ComputerUseProtocolTests {
         testDiagramLibrary()
         testTalkModes()
         testCameraRequest()
+        testSystemCommands()
         testDiagram()
         testMemory()
         testProviders()
@@ -560,6 +561,19 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.size, [1, 20, 1])
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.position, [0, -20, 0])
         TestSupport.expect(Diagram.parse("no json") == nil && Diagram.parse(#"{"parts":[]}"#) == nil, "nothing to draw")
+    }
+
+    private static func testSystemCommands() {
+        for (said, command) in [("Shut down", SystemCommand.power(.shutDown)), ("restart my Mac please", .power(.restart)),
+                                ("Hey Click, log out", .power(.logOut)), ("put the computer to sleep", .power(.sleep)),
+                                ("switch off Wi-Fi", .wifi(false)), ("turn wifi on", .wifi(true)), ("enable AirDrop", .airDrop),
+                                ("turn on bluetooth", .bluetooth), ("confirm", .confirm), ("confirm shut down", .confirm)] {
+            TestSupport.expect(LocalCommand.parse(said) == .system(command), "system command: \(said)")
+        }
+        for said in ["yes", "shut down the server", "restart the video", "how do I turn off wifi on my phone", "confirm my booking"] {
+            TestSupport.expect(LocalCommand.parse(said) == nil, "not a system command: \(said)")
+        }
+        TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
     }
 
     private static func testCameraRequest() {

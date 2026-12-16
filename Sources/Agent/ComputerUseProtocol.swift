@@ -1314,6 +1314,7 @@ enum WindowPlan {
 enum LocalCommand: Equatable {
     case help, time, date, battery
     case talk(TalkMode)
+    case system(SystemCommand)
     case volume(script: String, reply: String)
 
     static func parse(_ raw: String) -> LocalCommand? {
@@ -1328,6 +1329,7 @@ enum LocalCommand: Equatable {
         // With the ways speech recognition tends to hear each name.
         let modes: [(TalkMode, String)] = [(.silent, "silent|silence"), (.normal, "normal"),
                                            (.talkative, "talkative|talk ?active|talkie|chatty|talking")]
+        if let command = SystemCommand.parse(text) { return .system(command) }
         for (mode, names) in modes where matches("((switch|change|set|go back|go)( (it|voice|the mode))?( to| into)? |(turn on|enable|activate|use|be) )?(the )?(\(names))( mode)?( on)?")
             && text != "talking" { return .talk(mode) }
         if matches("what( is|s)? the time( now)?|what time is it( now)?|tell me the time") { return .time }
@@ -1367,7 +1369,7 @@ enum LocalCommand: Equatable {
         • Tabs: new, close, next, previous, reopen closed, private window, bookmark, history
         • Editing: copy, cut, paste, undo, redo, select all, save, find, print, press Enter
         • Moving around: scroll up or down, top or bottom of page, back, forward, zoom, full screen
-        • Mac: volume, mute, time, date, battery, screenshot, Spotlight, Mission Control, lock screen
+        • Mac: shut down, restart, log out (say “confirm”), sleep, Wi-Fi on or off, AirDrop, Bluetooth, volume, mute, time, date, battery, screenshot, Spotlight, Mission Control, lock screen
         • Voice: “type …”, “repeat that”, Calculator sums, “stop listening”
 
         With Claude: questions, and tasks that need to look at the screen, like filling a form or finding an email. I ask before anything destructive.

@@ -110,7 +110,15 @@ final class AgentWindowController {
 
     private func run(_ command: LocalCommand) {
         let reply: String
+        if case .system = command {} else { SystemControl.forget() }
         switch command {
+        case .system(let system):
+            reply = SystemControl.run(system)
+            agent.showReply(reply)
+            Speaker.shared.say(reply)
+            // A question you must answer has to be seen, even when silent.
+            if case .power(let action) = system, action.needsConfirmation { show() }
+            return
         case .talk(let mode):
             UserDefaults.standard.set(mode.rawValue, forKey: TalkMode.key)
             if mode == .silent { Speaker.shared.stop() }
@@ -177,6 +185,7 @@ final class AgentWindowController {
                 return
             }
             if let local = LocalCommand.parse(text) { self.run(local); return }
+            SystemControl.forget()
             // "Type …" is plain dictation: no model, no mouse, no API key.
             if let words = DictationCommand.text(from: text) { self.dictate(words); return }
             let key = ComputerUseAgent.storedAPIKey()
@@ -213,6 +222,7 @@ final class AgentWindowController {
         }
         remote.startIfEnabled()
         voice.start()
+        OfflineOverlay.shared.start()
         StatusItemController.shared.start()
         ListeningHUD.shared.start()
         FloatingMascot.shared.startIfEnabled()

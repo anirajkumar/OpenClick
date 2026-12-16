@@ -42,6 +42,10 @@ The last 20 drawn models are kept on your Mac, so asking for the same thing agai
 
 Pick Silent, Normal or Talkative in the window, or say "silent mode", "normal mode" or "talkative mode". Silent says and plays nothing. Normal gives short replies. Talkative says when it starts, confirms quick actions and answers at more length.
 
+## System commands
+
+"Shut down", "restart" and "log out" ask first and act only when you say "confirm" within 20 seconds. "Put the computer to sleep", "turn Wi-Fi off" or "on", "open AirDrop" and "Bluetooth" act at once. They use no AI and no key. macOS asks once before OpenClick may control System Events. When the network drops, a card shows you are offline until it returns.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.

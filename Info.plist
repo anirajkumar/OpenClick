@@ -24,6 +24,8 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>OpenClick needs the microphone to hear your voice commands. If you choose Telugu or Hindi, commands are sent to Cartesia to be transcribed.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>OpenClick asks System Events to shut down, restart or log out, only when you ask and confirm.</string>
     <key>NSCameraUsageDescription</key>
     <string>OpenClick takes one photo when you ask it to look at something, and sends it to your AI provider.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
