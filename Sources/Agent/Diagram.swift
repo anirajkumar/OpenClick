@@ -76,8 +76,17 @@ struct Diagram: Equatable {
 /// "Explain a jet engine", "show me a heart in 3D": draw it instead of only talking.
 enum DiagramRequest {
     static func matches(_ task: String) -> Bool {
-        let t = " " + task.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .?!")) + " "
-        if t.contains(" in 3d ") || t.contains(" 3d diagram ") || t.contains(" 3d model of ") { return true }
+        // Speech recognition writes "3D" many ways.
+        var t = " " + task.lowercased().replacingOccurrences(of: "-", with: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .?!")) + " "
+        for spoken in [" three d ", " 3 d ", " three dimensions ", " 3 dimensions "] {
+            t = t.replacingOccurrences(of: spoken, with: " 3d ")
+        }
+        t = t.replacingOccurrences(of: ",", with: "")
+        if t.hasPrefix(" open ") { return false }
+        if t.contains(" 3d ") && ["draw", "show", "explain", "make", "render", "diagram", "model"].contains(where: { t.contains($0) }) {
+            return true
+        }
         return ["explain ", "please explain ", "can you explain "].contains { t.hasPrefix(" " + $0) }
     }
 

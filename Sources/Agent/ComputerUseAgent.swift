@@ -160,7 +160,8 @@ final class ComputerUseAgent: ObservableObject {
             return
         }
         if let fast = FastCommandParser.parseSequence(task), await runFast(fast) { return }
-            if DiagramRequest.matches(task), await runDiagram(task, apiKey: apiKey) { return }
+            if ScreenTour.matches(task) { await runTour(task, apiKey: apiKey); return }
+            if DiagramRequest.matches(task) { await runDiagram(task, apiKey: apiKey); return }
             if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
             var capture = try executor.captureScreen()
             var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + remembered(), imageBase64: capture.base64JPEG)]
@@ -289,29 +290,65 @@ final class ComputerUseAgent: ObservableObject {
         }
     }
 
-    /// Explains something with a labelled 3D drawing. False falls back to an ordinary answer.
-    private func runDiagram(_ question: String, apiKey: String) async -> Bool {
+    /// Circles, points at and explains things on the screen. Nothing is clicked or typed.
+    private func runTour(_ question: String, apiKey: String) async {
+        do {
+            append("Step 1: look at the screen and mark it up")
+            ScreenTourOverlay.shared.close()   // not part of the picture
+            let capture = try executor.captureScreen()
+            ThinkingSound.start()
+            defer { ThinkingSound.stop() }
+            let body = try ScreenTour.requestBody(question: question + remembered(), imageBase64: capture.base64JPEG)
+            let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
+                Task { @MainActor in self?.append(message) }
+            }
+            try Task.checkCancellation()
+            guard let tour = ScreenTour.parse(try ComputerUseProtocol.parseResponse(data).text, scaling: capture.scaling) else {
+                finish(.failed("I couldn't work out what to mark. Please try again."))
+                return
+            }
+            stepCount = 1
+            speakFinal = false   // each mark is spoken as it appears
+            finalReply = tour.summary
+            ScreenTourOverlay.shared.show(tour)
+            finish(.finished)
+        } catch is CancellationError {
+        } catch {
+            finish(.failed(error.localizedDescription))
+        }
+    }
+
+    /// Explains something with a labelled 3D drawing. A failure is reported, never
+    /// handed to the screen agent, which would go and search the web instead.
+    private func runDiagram(_ question: String, apiKey: String) async {
         do {
             append("Step 1: draw it in 3D")
             ThinkingSound.start()
             defer { ThinkingSound.stop() }   // done, failed or stopped
             let image = DiagramRequest.needsScreen(question) ? try executor.captureScreen().base64JPEG : nil
-            let body = try Diagram.requestBody(question: question + remembered(), imageBase64: image)
+            // What was being talked about, so that "draw it in 3D" works.
+            let earlier = chatHistory.suffix(2).compactMap { ($0["content"] as? [[String: Any]])?.first?["text"] as? String }
+            let context = earlier.isEmpty ? "" : "\n\nJust talked about: " + earlier.joined(separator: " / ")
+            let body = try Diagram.requestBody(question: question + context + remembered(), imageBase64: image)
             let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
                 Task { @MainActor in self?.append(message) }
             }
             try Task.checkCancellation()
-            guard let diagram = Diagram.parse(try ComputerUseProtocol.parseResponse(data).text) else { return false }
+            guard let diagram = Diagram.parse(try ComputerUseProtocol.parseResponse(data).text) else {
+                finish(.failed("I couldn't turn that into a 3D model. Please try again."))
+                return
+            }
             stepCount = 1
             DiagramWindow.shared.show(diagram)
             finalReply = diagram.summary
+            // So that follow-up questions know what is on screen.
+            let drawn = "I drew a 3D model of \(diagram.title) with these parts: \(diagram.parts.map(\.name).joined(separator: ", ")). \(diagram.summary)"
+            chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(question),
+                                                ["role": "assistant", "content": [["type": "text", "text": drawn]]]]).suffix(8))
             finish(.finished)
-            return true
         } catch is CancellationError {
-            return true
         } catch {
-            append(error.localizedDescription)
-            return false
+            finish(.failed(error.localizedDescription))
         }
     }
 

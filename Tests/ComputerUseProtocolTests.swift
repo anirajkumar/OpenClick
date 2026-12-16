@@ -13,6 +13,7 @@ enum ComputerUseProtocolTests {
         testQuestions()
         testWindowRestore()
         testRepeatGuard()
+        testScreenTour()
         testDiagram()
         testMemory()
         testProviders()
@@ -416,7 +417,7 @@ enum ComputerUseProtocolTests {
         for c in ["open Notes", "click the bookmark and copy the hero text", "what is on my screen", "scroll down", "type hello", ""] {
             TestSupport.expect(!QuestionHeuristic.isQuestion(c), "should NOT be a question: \(c)")
         }
-        TestSupport.expect(QuestionHeuristic.systemPrompt().contains("voice assistant"), "chat prompt")
+        TestSupport.expect(QuestionHeuristic.systemPrompt().contains("voice assistant") && QuestionHeuristic.systemPrompt().contains("3D"), "chat prompt")
         for prompt in [QuestionHeuristic.systemPrompt(), ComputerUseProtocol.systemPrompt()] {
             TestSupport.expect(prompt.contains("developed by A. Niraj Kumar"), "identity")
         }
@@ -539,10 +540,10 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testDiagram() {
-        for yes in ["Explain a jet engine", "show me the human heart in 3D.", "explain this"] {
+        for yes in ["Explain a jet engine", "Can you try to draw a T-Rex in 3-D?", "draw a 3D T rex", "show me a car in three D", "show me the human heart in 3D.", "explain this"] {
             TestSupport.expect(DiagramRequest.matches(yes), "should draw: \(yes)")
         }
-        for no in ["open Notes", "what is the capital of France", "draw a circle in Paint"] {
+        for no in ["open Notes", "open the 3D model viewer", "what is the capital of France", "draw a circle in Paint"] {
             TestSupport.expect(!DiagramRequest.matches(no), "should not draw: \(no)")
         }
         TestSupport.expect(DiagramRequest.needsScreen("explain this") && !DiagramRequest.needsScreen("explain a heart"), "screen only when pointed at")
@@ -556,6 +557,21 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.size, [1, 20, 1])
         TestSupport.expectEqual(diagram?.parts.first?.shapes.first?.position, [0, -20, 0])
         TestSupport.expect(Diagram.parse("no json") == nil && Diagram.parse(#"{"parts":[]}"#) == nil, "nothing to draw")
+    }
+
+    private static func testScreenTour() {
+        for yes in ["Explain this", "explain everything on my screen", "walk me through this page", "show me where the save button is"] {
+            TestSupport.expect(ScreenTour.matches(yes), "should mark: \(yes)")
+        }
+        for no in ["explain a jet engine", "draw a T-Rex in 3D", "highlight this in yellow", "mark this email as read", "open Notes"] {
+            TestSupport.expect(!ScreenTour.matches(no), "should not mark: \(no)")
+        }
+        let scaling = ScreenScaling(pointSize: CGSize(width: 2000, height: 1000), imageSize: CGSize(width: 1000, height: 500))
+        let tour = ScreenTour.parse(#"{"marks":[{"box":[200,100,100,50],"label":"A"},{"box":[0,0,9999,9999]},{"box":[1,2]}]}"#, scaling: scaling)
+        TestSupport.expectEqual(tour?.marks.count, 2)
+        TestSupport.expectEqual(tour?.marks.first?.rect, CGRect(x: 200, y: 100, width: 200, height: 100))
+        TestSupport.expect(tour?.marks.last?.rect.maxX ?? 9999 < 2000, "clamped to the screen")
+        TestSupport.expect(ScreenTour.parse("sorry", scaling: scaling) == nil, "nothing to mark")
     }
 
     private static func testRepeatGuard() {

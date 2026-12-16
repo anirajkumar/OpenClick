@@ -32,6 +32,10 @@ Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions
 
 Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made of simple shapes appears: drag to turn it any way, click a part to read and hear about it, or press "Float on screen" to drop the window background. "Explain this" sends a screenshot along. With Claude this uses `claude-sonnet-5-5`, so it costs more than an everyday task.
 
+## Screen walkthroughs
+
+Say "explain this", "walk me through this page" or "show me where …": OpenClick circles things on your screen, points at them and explains each one. Nothing is clicked or typed, and Esc ends it. A screenshot goes to your AI provider.
+
 ## Memory
 
 Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.

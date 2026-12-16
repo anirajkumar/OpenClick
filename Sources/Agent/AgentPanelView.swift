@@ -86,6 +86,7 @@ final class AgentWindowController {
     /// One-tap kill switch (bar tap / mascot click): stop the task, the voice and any speech.
     func stopEverything() {
         if agent.isRunning { agent.stop() }
+        ScreenTourOverlay.shared.close()
         // Pause (mic off) but keep the hands-free switch on; a mascot click resumes.
         if VoiceCommandController.shared.handsFreeActive { VoiceCommandController.shared.pause() }
         Speaker.shared.stop()
