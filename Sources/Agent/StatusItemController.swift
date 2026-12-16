@@ -1,0 +1,82 @@
+import AppKit
+import SwiftUI
+
+/// Hosting view that never steals clicks from the status-bar button beneath it.
+private final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// The menu-bar icon: the animated mascot. Click toggles the window; right-click shows a menu.
+@MainActor
+final class StatusItemController: NSObject {
+    static let shared = StatusItemController()
+    private var item: NSStatusItem?
+
+    /// Screen frame of the icon, used to anchor the status bulb beneath it.
+    var iconFrame: NSRect? { item?.button?.window?.frame }
+
+    func start() {
+        guard item == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: 34)
+        guard let button = item.button else { return }
+        let host = PassthroughHostingView(rootView: StatusIconView())
+        host.frame = NSRect(x: 0, y: 0, width: 34, height: 22)
+        button.addSubview(host)
+        button.target = self
+        button.action = #selector(clicked)
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        self.item = item
+    }
+
+    @objc private func clicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            let menu = NSMenu()
+            let show = NSMenuItem(title: "Show OpenClick", action: #selector(showWindow), keyEquivalent: "")
+            show.target = self
+            menu.addItem(show)
+            if !VoiceCommandController.shared.handsFreeActive {
+                let start = NSMenuItem(title: "Start listening", action: #selector(startListening), keyEquivalent: "")
+                start.target = self
+                menu.addItem(start)
+            }
+            if isActive {
+                let stop = NSMenuItem(title: "Stop listening", action: #selector(stopAll), keyEquivalent: "")
+                stop.target = self
+                menu.addItem(stop)
+            }
+            let float = NSMenuItem(title: "Floating mascot", action: #selector(toggleFloating), keyEquivalent: "")
+            float.target = self
+            float.state = FloatingMascot.shared.enabled ? .on : .off
+            menu.addItem(float)
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit OpenClick", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            item?.menu = menu
+            item?.button?.performClick(nil)
+            item?.menu = nil
+        } else {
+            // The icon always opens / tucks away the window; listening is toggled on the top bar.
+            AgentWindowController.shared.toggle()
+        }
+    }
+
+    private var isActive: Bool {
+        VoiceCommandController.shared.micOpen || AgentWindowController.shared.agent.isRunning
+    }
+
+    @objc private func startListening() { VoiceCommandController.shared.resume() }
+    @objc private func stopAll() { AgentWindowController.shared.stopEverything() }
+
+    @objc private func toggleFloating() { FloatingMascot.shared.setEnabled(!FloatingMascot.shared.enabled) }
+    @objc private func showWindow() { AgentWindowController.shared.show() }
+}
+
+private struct StatusIconView: View {
+    @ObservedObject var voice = VoiceCommandController.shared
+    @ObservedObject var agent = AgentWindowController.shared.agent
+
+    var body: some View {
+        MascotView(working: voice.micOpen || agent.isRunning, size: 13)
+            .frame(width: 34, height: 22)
+    }
+}

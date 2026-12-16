@@ -1,0 +1,584 @@
+import AppKit
+import Foundation
+
+/// Runs the Claude computer-use loop: screenshot -> model -> action -> repeat.
+/// Stops on: task completion, step limit, Esc pressed twice, the user moving
+/// the mouse, an API/executor error, or the Stop button.
+@MainActor
+final class ComputerUseAgent: ObservableObject {
+    enum Phase: Equatable {
+        case idle
+        case running
+        case finished
+        case stopped(String)
+        case failed(String)
+    }
+
+    static let apiKeyAccount = "anthropic_api_key"
+    static let modelAccount = "anthropic_agent_model"
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var log: [String] = []
+    @Published private(set) var stepCount = 0
+
+    private var runTask: Task<Void, Never>?
+    private var escapeMonitor: Any?
+    private var lastEscapeTime: Date?
+    private let executor = ComputerActionExecutor()
+
+    /// The model's closing sentence for the last run (read aloud when finished).
+    @Published private(set) var finalReply = ""
+    /// False for instant commands: the bar shows the result, but nothing is said aloud (it only slows you down).
+    private(set) var speakFinal = true
+
+    var isRunning: Bool { phase == .running }
+
+    static func storedAPIKey() -> String {
+        AppSettingsStorage.load(account: apiKeyAccount) ?? ""
+    }
+
+    static func storedModel() -> String {
+        // The model field was removed from the UI; ignore any stale saved value.
+        ComputerUseConfig.defaultModel
+    }
+
+    // MARK: - Control
+
+    private static var lastWarmUp = Date.distantPast
+
+    /// Opens the connection to the API while you are still speaking. Sends nothing of yours.
+    static func warmUp() {
+        guard Date().timeIntervalSince(lastWarmUp) > 30, !storedAPIKey().isEmpty else { return }
+        lastWarmUp = Date()
+        var request = URLRequest(url: ComputerUseConfig.endpoint)
+        request.httpMethod = "HEAD"
+        URLSession.shared.dataTask(with: request).resume()
+    }
+
+    func start(task: String, apiKey: String, model: String) {
+        guard !isRunning else { return }
+        let trimmedTask = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTask.isEmpty else { return }
+        guard !trimmedKey.isEmpty else {
+            phase = .failed("Add your Anthropic API key first.")
+            return
+        }
+        let axOpts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        guard AXIsProcessTrustedWithOptions(axOpts) else {
+            phase = .failed("Turn on OpenClick in Privacy & Security > Device Control and Data Access (Accessibility), then quit and reopen the app.")
+            return
+        }
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+            phase = .failed("Turn on OpenClick in Privacy & Security > Screen Recording, then quit and reopen the app.")
+            return
+        }
+
+        log = []
+        stepCount = 0
+        finalReply = ""
+        speakFinal = true
+        executor.resetCursorTracking()
+        phase = .running
+        installEscapeMonitor()
+        append("Task: \(trimmedTask)")
+
+        runTask = Task { [weak self] in
+            await self?.runLoop(task: trimmedTask, apiKey: trimmedKey, model: model)
+        }
+    }
+
+    /// Clear a finished/stopped/failed result so status displays go back to idle.
+    func dismissResult() { if !isRunning { phase = .idle } }
+
+    func stop(reason: String = "Stopped by user") {
+        guard isRunning else { return }
+        runTask?.cancel()
+        finish(.stopped(reason))
+    }
+
+    /// Shows a reply that was worked out on the Mac, without starting a run.
+    func showReply(_ reply: String) {
+        guard !isRunning else { return }
+        speakFinal = false
+        finalReply = reply
+        phase = .finished
+    }
+
+    private func finish(_ newPhase: Phase) {
+        removeEscapeMonitor()
+        CursorOverlay.shared.stop()
+        phase = newPhase
+        switch newPhase {
+        case .finished: append("Done.")
+        case .stopped(let reason): append(reason)
+        case .failed(let message): append("Error: \(message)")
+        default: break
+        }
+    }
+
+    // MARK: - Loop
+
+    private func runLoop(task: String, apiKey: String, model: String) async {
+        do {
+            if let plan = WindowPlan.parse(task) { await runWindows(plan); return }
+        let onX = TrendingCommand.isOnX("\(FrontmostContext.summary())")
+        if let page = TrendingCommand.destination(task, onX: onX), await openOnX(page, sameTab: onX) { return }
+        if let text = DictationCommand.text(from: task), await runDictation(text) { return }
+        if let sum = SpokenSum.steps(from: task), await runSum(sum) { return }
+        // Press a named control through Accessibility: no screenshot, no model.
+        if let name = ClickCommand.target(task), ScreenControls.press(name) {
+            speakFinal = false
+            stepCount = 1
+            append("Step 1: click \(name)")
+            finalReply = "Done."
+            finish(.finished)
+            return
+        }
+        if let fast = FastCommandParser.parseSequence(task), await runFast(fast) { return }
+            if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
+            var capture = try executor.captureScreen()
+            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling), imageBase64: capture.base64JPEG)]
+
+            for _ in 0..<ComputerUseConfig.maxSteps {
+                try Task.checkCancellation()
+
+                let body = try ComputerUseProtocol.requestBody(model: model, messages: messages)
+                let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
+                    Task { @MainActor in self?.append(message) }
+                }
+                let turn = try ComputerUseProtocol.parseResponse(data)
+                messages.append(["role": "assistant", "content": turn.assistantContent])
+
+                if !turn.text.isEmpty { append("Claude: \(turn.text)") }
+                if turn.stopReason == "refusal" {
+                    finish(.failed("Claude declined this request."))
+                    return
+                }
+                guard !turn.toolUses.isEmpty else {
+                    finalReply = turn.text
+                    finish(.finished)
+                    return
+                }
+
+                var resultBlocks: [[String: Any]] = []
+                var computerFailed = false
+                for (index, toolUse) in turn.toolUses.enumerated() {
+                    let isLast = index == turn.toolUses.count - 1
+                    try Task.checkCancellation()
+                    if userTookOver() {
+                        finish(.stopped("You moved the mouse, so the agent stopped."))
+                        return
+                    }
+                    stepCount += 1
+
+                    var block: [String: Any]
+                    if toolUse.isComputer && computerFailed {
+                        block = ["type": "tool_result", "tool_use_id": toolUse.id, "is_error": true,
+                                 "content": "Not executed: an earlier computer action in this turn failed."]
+                    } else {
+                        let result = await runTool(toolUse, scaling: capture.scaling, withScreenshot: isLast)
+                        if let newCapture = result.capture { capture = newCapture }
+                        block = result.block
+                        if toolUse.isComputer && block["is_error"] as? Bool == true { computerFailed = true }
+                    }
+                    if toolUse.isComputer { block["toolset_name"] = "computer" }
+                    resultBlocks.append(block)
+                }
+                messages.append(["role": "user", "content": resultBlocks])
+            }
+            finish(.stopped("Reached the \(ComputerUseConfig.maxSteps)-step limit."))
+        } catch is CancellationError {
+            if isRunning { finish(.stopped("Stopped")) }
+        } catch {
+            if isRunning { finish(.failed(error.localizedDescription)) }
+        }
+    }
+
+    private var chatHistory: [[String: Any]] = []
+
+    /// Answers a chat/general question with the model: no screenshot, no tools. False falls back to the agent.
+    private func runChat(_ question: String, apiKey: String, model: String) async -> Bool {
+        do {
+            var messages = chatHistory
+            messages.append(ComputerUseProtocol.userTextMessage(question))
+            let body = try QuestionHeuristic.requestBody(model: model, messages: messages)
+            let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
+                Task { @MainActor in self?.append(message) }
+            }
+            let turn = try ComputerUseProtocol.parseResponse(data)
+            guard !turn.text.isEmpty else { return false }
+            messages.append(["role": "assistant", "content": [["type": "text", "text": turn.text]]])
+            chatHistory = Array(messages.suffix(8))   // short memory so follow-ups work
+            append("Claude: \(turn.text)")
+            finalReply = turn.text
+            finish(.finished)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Tiles windows and opens folders. No model, no screenshot.
+    private func runWindows(_ plan: [WindowPlan.Step]) async {
+        speakFinal = false
+        let size = ComputerActionExecutor.mainDisplayPointSize()
+        let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+        do {
+            stepCount = 1
+            append("Step 1: arrange windows")
+            try await WindowArranger.run(plan) { _ = try self.executor.perform($0, scaling: scaling) }
+            finalReply = "Done."
+            finish(.finished)
+        } catch is CancellationError {
+        } catch {
+            speakFinal = true
+            finish(.failed(error.localizedDescription))
+        }
+    }
+
+    /// Opens an X page: in the same tab when X is in front, otherwise in your browser.
+    private func openOnX(_ page: String, sameTab: Bool) async -> Bool {
+        speakFinal = false
+        let size = ComputerActionExecutor.mainDisplayPointSize()
+        let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+        do {
+            stepCount = 1
+            append("Step 1: open the X page")
+            if sameTab {
+                for action in [ComputerAction.key("cmd+l"), .type(page), .key("Return")] {
+                    try Task.checkCancellation()
+                    _ = try executor.perform(action, scaling: scaling)
+                    try await Task.sleep(nanoseconds: 120_000_000)
+                }
+            } else {
+                _ = try await SystemActionExecutor.perform(.openURL(URL(string: page)!, app: nil))
+            }
+            finalReply = "Done."
+            finish(.finished)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            speakFinal = true
+            return false
+        }
+    }
+
+    /// Types dictated words into the focused field. No model, no screenshot.
+    private func runDictation(_ text: String) async -> Bool {
+        speakFinal = false
+        let size = ComputerActionExecutor.mainDisplayPointSize()
+        let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+        do {
+            // If our own window had focus, give it back to the app you were in first.
+            if NSApp.isActive { NSApp.deactivate() }
+            try await Task.sleep(nanoseconds: 450_000_000)
+            stepCount = 1
+            append("Step 1: type your words")
+            _ = try executor.perform(.type(text), scaling: scaling)
+            finalReply = "Typed."
+            finish(.finished)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            speakFinal = true
+            finish(.failed(error.localizedDescription))
+            return true
+        }
+    }
+
+    /// Types a sum straight into Calculator: far faster than clicking its buttons, and nothing leaves the Mac.
+    private func runSum(_ steps: [[String]]) async -> Bool {
+        speakFinal = false
+        let size = ComputerActionExecutor.mainDisplayPointSize()
+        let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+        do {
+            append("Step 1: open Calculator")
+            _ = try await SystemActionExecutor.perform(.openApp("Calculator"))
+            try await Task.sleep(nanoseconds: 700_000_000)
+            for step in steps {
+                stepCount += 1
+                append("Step \(stepCount + 1): type \(step.joined())")
+                for chunk in step {
+                    try Task.checkCancellation()
+                    _ = try executor.perform(.type(chunk), scaling: scaling)
+                    try await Task.sleep(nanoseconds: 40_000_000)
+                }
+                _ = try executor.perform(.key("Return"), scaling: scaling)
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            finalReply = "The answer is on the Calculator."
+            finish(.finished)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            speakFinal = true
+            return false
+        }
+    }
+
+    /// Runs instant commands without the model. Returns false (before doing anything visible) to fall back to Claude.
+    private func runFast(_ commands: [FastCommand]) async -> Bool {
+        speakFinal = false
+        let size = ComputerActionExecutor.mainDisplayPointSize()
+        let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+        var reply = "Done."
+        do {
+            for (index, command) in commands.enumerated() {
+                try Task.checkCancellation()
+                switch command {
+                case .keys(let combo, let times):
+                    append("Step \(stepCount + 1): press \(combo)" + (times > 1 ? " ×\(times)" : ""))
+                    for i in 0..<times {
+                        _ = try executor.perform(.key(combo), scaling: scaling)
+                        if i < times - 1 { try await Task.sleep(nanoseconds: 120_000_000) }
+                    }
+                    reply = "Done."
+                case .system(let action):
+                    append("Step \(stepCount + 1): \(Self.describe(action))")
+                    var text = try await SystemActionExecutor.perform(action)
+                    if text.hasPrefix("No app named"), case .openApp(let name) = action, let site = FastCommandParser.site(for: name) {
+                        text = try await SystemActionExecutor.perform(.openURL(site, app: nil))
+                    } else if text.hasPrefix("No app named"), index == 0 {
+                        speakFinal = true
+                        return false   // let Claude work out what was meant
+                    }
+                    reply = text
+                }
+                stepCount += 1
+                // Let a launched app or page take focus before the next command.
+                if index < commands.count - 1 {
+                    var pause: UInt64 = 150_000_000
+                    if case .system = command { pause = 450_000_000 }
+                    try await Task.sleep(nanoseconds: pause)
+                }
+            }
+            finalReply = reply
+            finish(.finished)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            speakFinal = true
+            return false
+        }
+    }
+
+    private struct ToolRunResult {
+        let block: [String: Any]
+        let capture: ComputerActionExecutor.Capture?
+    }
+
+    private func runTool(
+        _ toolUse: ToolUseRequest,
+        scaling: ScreenScaling,
+        withScreenshot: Bool
+    ) async -> ToolRunResult {
+        func errorBlock(_ message: String) -> ToolRunResult {
+            let block = ComputerUseProtocol.toolResultMessage(
+                toolUseID: toolUse.id, imageBase64: nil, text: message, isError: true
+            )
+            return ToolRunResult(block: Self.firstContentBlock(of: block), capture: nil)
+        }
+
+        if SystemActionParser.toolNames.contains(toolUse.name) {
+            do {
+                let action = try SystemActionParser.parse(
+                    name: toolUse.name, input: ComputerUseProtocol.decodeInput(toolUse.inputJSON))
+                append("Step \(stepCount): \(Self.describe(action))")
+                let text = try await SystemActionExecutor.perform(action)
+                try? await Task.sleep(nanoseconds: withScreenshot ? 300_000_000 : 80_000_000)
+                let capture = withScreenshot ? try executor.captureScreen() : nil
+                let block = ComputerUseProtocol.toolResultMessage(
+                    toolUseID: toolUse.id, imageBase64: capture?.base64JPEG,
+                    text: text + "\n" + FrontmostContext.summary()
+                )
+                return ToolRunResult(block: Self.firstContentBlock(of: block), capture: capture)
+            } catch {
+                return errorBlock(error.localizedDescription)
+            }
+        }
+
+        guard toolUse.isComputer else {
+            return errorBlock("Unknown tool: \(toolUse.name)")
+        }
+
+        do {
+            // In the toolset the action is the tool's name.
+            var input = ComputerUseProtocol.decodeInput(toolUse.inputJSON)
+            input["action"] = toolUse.name
+            let action = try ComputerActionParser.parse(input)
+            append("Step \(stepCount): \(Self.describe(action))")
+
+            Self.showCursorEffect(before: action)
+            var text = try executor.perform(action, scaling: scaling)
+            for _ in 1..<min(max(input["repeat"] as? Int ?? 1, 1), 100) {
+                try await Task.sleep(nanoseconds: 40_000_000)
+                text = try executor.perform(action, scaling: scaling)
+            }
+            Self.showCursorEffect(after: action)
+            // Give the UI a moment to react before looking at it again.
+            // Only the last action of a batch needs a fresh screenshot (unless one was asked for).
+            var needShot = withScreenshot
+            if case .screenshot = action { needShot = true }
+            if case .wait = action {} else {
+                try? await Task.sleep(nanoseconds: needShot ? 150_000_000 : 50_000_000)
+            }
+            let capture = needShot ? try executor.captureScreen() : nil
+            var context = FrontmostContext.summary()
+            if let capture { context += "\n" + ScreenControls.summary(scaling: capture.scaling) }
+            let block = ComputerUseProtocol.toolResultMessage(
+                toolUseID: toolUse.id, imageBase64: capture?.base64JPEG,
+                text: [text, context].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            )
+            return ToolRunResult(block: Self.firstContentBlock(of: block), capture: capture)
+        } catch {
+            return errorBlock(error.localizedDescription)
+        }
+    }
+
+    /// Ripple around the pointer while the agent drives it, and a burst on clicks.
+    private static func showCursorEffect(before action: ComputerAction) {
+        switch action {
+        case .mouseMove, .leftClick, .rightClick, .middleClick, .doubleClick, .tripleClick, .drag, .scroll:
+            CursorOverlay.shared.start()
+        default: break
+        }
+    }
+
+    private static func showCursorEffect(after action: ComputerAction) {
+        switch action {
+        case .leftClick, .rightClick, .middleClick, .doubleClick, .tripleClick: CursorOverlay.shared.burst()
+        default: break
+        }
+    }
+
+    private static func firstContentBlock(of message: [String: Any]) -> [String: Any] {
+        ((message["content"] as? [[String: Any]])?.first) ?? [:]
+    }
+
+    // MARK: - Safety
+
+    /// True if the cursor is somewhere other than where the agent last left it.
+    private func userTookOver() -> Bool {
+        guard let expected = executor.lastAgentCursor else { return false }
+        let actual = ComputerActionExecutor.currentCursorLocation()
+        return hypot(actual.x - expected.x, actual.y - expected.y) > 40
+    }
+
+    private func installEscapeMonitor() {
+        removeEscapeMonitor()
+        escapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53 else { return }
+            Task { @MainActor in
+                guard let self = self else { return }
+                let now = Date()
+                if let last = self.lastEscapeTime, now.timeIntervalSince(last) < 0.6 {
+                    self.lastEscapeTime = nil
+                    self.stop(reason: "Stopped with Esc Esc")
+                } else {
+                    self.lastEscapeTime = now
+                }
+            }
+        }
+    }
+
+    private func removeEscapeMonitor() {
+        if let monitor = escapeMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeMonitor = nil
+        }
+        lastEscapeTime = nil
+    }
+
+    // MARK: - Helpers
+
+    private func append(_ line: String) {
+        log.append(line)
+    }
+
+    nonisolated private static func send(
+        body: Data, apiKey: String, onRetry: @escaping @Sendable (String) -> Void
+    ) async throws -> Data {
+        var request = URLRequest(url: ComputerUseConfig.endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue(ComputerUseConfig.anthropicVersion, forHTTPHeaderField: "anthropic-version")
+        request.setValue(ComputerUseConfig.betaHeader, forHTTPHeaderField: "anthropic-beta")
+
+        // Error bodies are parsed by ComputerUseProtocol.parseResponse, which
+        // surfaces the API's own message.
+        var attempt = 0
+        while true {
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse,
+                   RetryPolicy.isRetryable(status: http.statusCode),
+                   attempt < RetryPolicy.maxAttempts - 1 {
+                    let wait = RetryPolicy.delay(
+                        attempt: attempt,
+                        retryAfter: http.value(forHTTPHeaderField: "retry-after").flatMap(TimeInterval.init))
+                    onRetry("Busy (\(http.statusCode)), retrying in \(Int(wait.rounded(.up)))s…")
+                    try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    attempt += 1
+                    continue
+                }
+                if (response as? HTTPURLResponse)?.statusCode == 400,
+                   String(decoding: data, as: UTF8.self).contains("fallback"),
+                   var object = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any],
+                   object.removeValue(forKey: "fallbacks") != nil {
+                    request.httpBody = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+                    request.setValue(nil, forHTTPHeaderField: "anthropic-beta")
+                    continue
+                }
+                return data
+            } catch let error as URLError where RetryPolicy.isRetryable(error) && attempt < RetryPolicy.maxAttempts - 1 {
+                let wait = RetryPolicy.delay(attempt: attempt, retryAfter: nil)
+                onRetry("Connection problem, retrying in \(Int(wait.rounded(.up)))s…")
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                attempt += 1
+            }
+        }
+    }
+
+    private static func describe(_ action: ComputerAction) -> String {
+        switch action {
+        case .screenshot: return "look at screen"
+        case .cursorPosition: return "read cursor position"
+        case .mouseMove(let p): return "move to (\(Int(p.x)), \(Int(p.y)))"
+        case .leftClick(let p): return "click" + describe(p)
+        case .rightClick(let p): return "right-click" + describe(p)
+        case .middleClick(let p): return "middle-click" + describe(p)
+        case .doubleClick(let p): return "double-click" + describe(p)
+        case .tripleClick(let p): return "triple-click" + describe(p)
+        case .drag(let from, let to):
+            return "drag (\(Int(from.x)), \(Int(from.y))) to (\(Int(to.x)), \(Int(to.y)))"
+        case .key(let combo): return "press \(combo)"
+        case .type(let text): return "type \"\(text.prefix(60))\""
+        case .scroll(_, let direction, let amount): return "scroll \(direction.rawValue) \(amount)"
+        case .wait(let seconds): return "wait \(seconds)s"
+        }
+    }
+
+    private static func describe(_ action: SystemAction) -> String {
+        switch action {
+        case .openApp(let name): return "open \(name)"
+        case .quitApp(let name): return "quit \(name)"
+        case .openURL(let url, let app): return "open \(url.host ?? url.absoluteString)" + (app.map { " in \($0)" } ?? "")
+        case .listApps: return "list running apps"
+        }
+    }
+
+    private static func describe(_ point: CGPoint?) -> String {
+        guard let point = point else { return "" }
+        return " at (\(Int(point.x)), \(Int(point.y)))"
+    }
+}

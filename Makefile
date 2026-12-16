@@ -1,0 +1,116 @@
+APP_NAME ?= OpenClick
+BUNDLE_ID ?= com.openclick.app
+BUILD_DIR = build
+APP_BUNDLE = $(BUILD_DIR)/$(APP_NAME).app
+CODESIGN_IDENTITY ?= OpenClick Dev
+CONTENTS = $(APP_BUNDLE)/Contents
+MACOS_DIR = $(CONTENTS)/MacOS
+empty :=
+space := $(empty) $(empty)
+APP_EXECUTABLE = $(MACOS_DIR)/$(APP_NAME)
+APP_EXECUTABLE_TARGET := $(subst $(space),\ ,$(APP_EXECUTABLE))
+
+SOURCES = $(shell find Sources -name '*.swift' -type f | LC_ALL=C sort)
+TEST_RUNNER = $(BUILD_DIR)/OpenClickTests
+TEST_PRODUCTION_SOURCES = \
+	Sources/Agent/ComputerUseProtocol.swift
+TEST_SOURCES = $(shell find Tests -name '*.swift' -type f | LC_ALL=C sort)
+SHELL_SCRIPTS = $(shell find .github -name '*.sh' -type f | LC_ALL=C sort)
+YAML_FILES = $(shell find .github -type f \( -name '*.yml' -o -name '*.yaml' \) | LC_ALL=C sort)
+RESOURCES = $(CONTENTS)/Resources
+ARCH ?= $(shell uname -m)
+
+ICON_SOURCE = Resources/AppIcon-Source.png
+ICON_ICNS = Resources/AppIcon.icns
+
+.PHONY: all check clean run icon test typecheck validate
+
+all: $(APP_EXECUTABLE_TARGET)
+
+$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS)
+	@mkdir -p "$(MACOS_DIR)" "$(RESOURCES)"
+ifeq ($(ARCH),universal)
+	swiftc \
+		-parse-as-library \
+		-o "$(MACOS_DIR)/$(APP_NAME)-arm64" \
+		-sdk $(shell xcrun --show-sdk-path) \
+		-target arm64-apple-macosx13.0 \
+		$(SOURCES)
+	swiftc \
+		-parse-as-library \
+		-o "$(MACOS_DIR)/$(APP_NAME)-x86_64" \
+		-sdk $(shell xcrun --show-sdk-path) \
+		-target x86_64-apple-macosx13.0 \
+		$(SOURCES)
+	lipo -create -output "$(MACOS_DIR)/$(APP_NAME)" \
+		"$(MACOS_DIR)/$(APP_NAME)-arm64" \
+		"$(MACOS_DIR)/$(APP_NAME)-x86_64"
+	@rm "$(MACOS_DIR)/$(APP_NAME)-arm64" "$(MACOS_DIR)/$(APP_NAME)-x86_64"
+else
+	swiftc \
+		-parse-as-library \
+		-o "$(MACOS_DIR)/$(APP_NAME)" \
+		-sdk $(shell xcrun --show-sdk-path) \
+		-target $(ARCH)-apple-macosx13.0 \
+		$(SOURCES)
+endif
+	@cp Info.plist "$(CONTENTS)/"
+	@plutil -replace CFBundleName -string "$(APP_NAME)" "$(CONTENTS)/Info.plist"
+	@plutil -replace CFBundleDisplayName -string "$(APP_NAME)" "$(CONTENTS)/Info.plist"
+	@plutil -replace CFBundleExecutable -string "$(APP_NAME)" "$(CONTENTS)/Info.plist"
+	@plutil -replace CFBundleIdentifier -string "$(BUNDLE_ID)" "$(CONTENTS)/Info.plist"
+	@cp $(ICON_ICNS) "$(RESOURCES)/AppIcon.icns"
+	@codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" --entitlements OpenClick.entitlements "$(APP_BUNDLE)"
+	@echo "Built $(APP_BUNDLE)"
+
+check: typecheck test validate
+
+typecheck:
+	swiftc \
+		-parse-as-library \
+		-typecheck \
+		-warnings-as-errors \
+		-sdk $(shell xcrun --show-sdk-path) \
+		-target $(ARCH)-apple-macosx13.0 \
+		$(SOURCES)
+
+test:
+	@mkdir -p "$(BUILD_DIR)"
+	swiftc \
+		-parse-as-library \
+		-warnings-as-errors \
+		-o "$(TEST_RUNNER)" \
+		-sdk $(shell xcrun --show-sdk-path) \
+		-target $(ARCH)-apple-macosx13.0 \
+		$(TEST_PRODUCTION_SOURCES) \
+		$(TEST_SOURCES)
+	@$(TEST_RUNNER)
+
+validate:
+	plutil -lint Info.plist OpenClick.entitlements
+	@set -e; for script in $(SHELL_SCRIPTS); do bash -n "$$script"; done
+	@ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file) }' $(YAML_FILES)
+
+icon: $(ICON_ICNS)
+
+$(ICON_ICNS): $(ICON_SOURCE)
+	@mkdir -p $(BUILD_DIR)/AppIcon.iconset
+	@sips -z 16 16 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_16x16.png > /dev/null
+	@sips -z 32 32 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_16x16@2x.png > /dev/null
+	@sips -z 32 32 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_32x32.png > /dev/null
+	@sips -z 64 64 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_32x32@2x.png > /dev/null
+	@sips -z 128 128 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_128x128.png > /dev/null
+	@sips -z 256 256 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_128x128@2x.png > /dev/null
+	@sips -z 256 256 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_256x256.png > /dev/null
+	@sips -z 512 512 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_256x256@2x.png > /dev/null
+	@sips -z 512 512 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_512x512.png > /dev/null
+	@sips -z 1024 1024 $< --out $(BUILD_DIR)/AppIcon.iconset/icon_512x512@2x.png > /dev/null
+	@iconutil -c icns -o $@ $(BUILD_DIR)/AppIcon.iconset
+	@rm -rf $(BUILD_DIR)/AppIcon.iconset
+	@echo "Generated $@"
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+run: all
+	open "$(APP_BUNDLE)"

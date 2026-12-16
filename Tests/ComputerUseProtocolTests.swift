@@ -1,0 +1,421 @@
+import Foundation
+
+enum ComputerUseProtocolTests {
+    static func run() {
+        testScaling()
+        testActionParsing()
+        testResponseParsing()
+        testRequestShape()
+        testRetryPolicy()
+        testSystemActions()
+        testSpokenText()
+        testFastCommands()
+        testQuestions()
+        testTTS()
+        testGaze()
+        let big = Data("POST /voice HTTP/1.1\r\nContent-Length: 20000\r\n\r\n".utf8) + Data(count: 20000)
+        guard case .ready(let voice) = RemoteRequest.parse(big) else { fatalError("voice upload rejected") }
+        TestSupport.expectEqual(voice.audio.count, 20000)
+        TestSupport.expectEqual(RemoteRequest.parse(Data("POST /command HTTP/1.1\r\nContent-Length: 20000\r\n\r\n".utf8)), .invalid)
+        TestSupport.expectEqual(RemoteName.host(""), "openclick.local")
+        TestSupport.expectEqual(RemoteName.host(" My Mac.local"), "my-mac.local")
+        TestSupport.expectEqual(RemoteName.host("a\nDNS:evil.com"), "a-dns-evil-com.local")
+        testPointer()
+        testClickCommand()
+        testSpeedUps()
+        testLocalCommands()
+        testWindowPlan()
+        testTrending()
+        testRepeat()
+        testPhoneRemote()
+        testDictation()
+        testSpokenSum()
+        testSpeechPause()
+        testActivityText()
+        testCloudSpeech()
+    }
+
+    private static func testScaling() {
+        let size = ScreenScaling.imageSize(for: CGSize(width: 2560, height: 1440))
+        TestSupport.expectEqual(size, CGSize(width: 1024, height: 576))
+        let small = ScreenScaling.imageSize(for: CGSize(width: 800, height: 600))
+        TestSupport.expectEqual(small, CGSize(width: 800, height: 600))
+
+        let scaling = ScreenScaling(
+            pointSize: CGSize(width: 2560, height: 1440),
+            imageSize: CGSize(width: 1280, height: 720)
+        )
+        TestSupport.expectEqual(scaling.screenPoint(fromImage: CGPoint(x: 100, y: 50)), CGPoint(x: 200, y: 100))
+        TestSupport.expectEqual(
+            scaling.screenPoint(fromImage: CGPoint(x: 5000, y: -5)),
+            CGPoint(x: 2559, y: 0)
+        )
+    }
+
+    private static func testActionParsing() {
+        do {
+            let click = try ComputerActionParser.parse(["action": "left_click", "coordinate": [10, 20]])
+            TestSupport.expectEqual(click, .leftClick(CGPoint(x: 10, y: 20)))
+
+            let bare = try ComputerActionParser.parse(["action": "left_click"])
+            TestSupport.expectEqual(bare, .leftClick(nil))
+
+            let typed = try ComputerActionParser.parse(["action": "type", "text": "hello"])
+            TestSupport.expectEqual(typed, .type("hello"))
+
+            let scroll = try ComputerActionParser.parse([
+                "action": "scroll", "coordinate": [1, 2], "scroll_direction": "down", "scroll_amount": 500,
+            ])
+            TestSupport.expectEqual(scroll, .scroll(at: CGPoint(x: 1, y: 2), direction: .down, amount: 50))
+
+            let drag = try ComputerActionParser.parse([
+                "action": "left_click_drag", "start_coordinate": [0, 0], "coordinate": [5, 5],
+            ])
+            TestSupport.expectEqual(drag, .drag(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 5, y: 5)))
+        } catch {
+            TestSupport.expect(false, "Valid actions must parse: \(error)")
+        }
+
+        TestSupport.expect(throwsError { _ = try ComputerActionParser.parse([:]) }, "Missing action must throw")
+        TestSupport.expect(
+            throwsError { _ = try ComputerActionParser.parse(["action": "mouse_move"]) },
+            "mouse_move without coordinate must throw"
+        )
+        TestSupport.expect(
+            throwsError { _ = try ComputerActionParser.parse(["action": "format_disk"]) },
+            "Unknown action must throw"
+        )
+    }
+
+    private static func testResponseParsing() {
+        let json = """
+        {"stop_reason":"tool_use","content":[
+          {"type":"text","text":"Clicking."},
+          {"type":"tool_use","id":"toolu_1","name":"computer",
+           "input":{"action":"left_click","coordinate":[3,4]}}
+        ]}
+        """
+        do {
+            let turn = try ComputerUseProtocol.parseResponse(Data(json.utf8))
+            TestSupport.expectEqual(turn.text, "Clicking.")
+            TestSupport.expectEqual(turn.toolUses.count, 1)
+            TestSupport.expectEqual(turn.toolUses[0].id, "toolu_1")
+            TestSupport.expectEqual(turn.stopReason, "tool_use")
+            let input = ComputerUseProtocol.decodeInput(turn.toolUses[0].inputJSON)
+            TestSupport.expectEqual(input["action"] as? String, "left_click")
+        } catch {
+            TestSupport.expect(false, "Valid response must parse: \(error)")
+        }
+
+        let apiError = #"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
+        do {
+            _ = try ComputerUseProtocol.parseResponse(Data(apiError.utf8))
+            TestSupport.expect(false, "API error must throw")
+        } catch let error as ComputerUseProtocolError {
+            TestSupport.expectEqual(error, .api(message: "invalid x-api-key"))
+        } catch {
+            TestSupport.expect(false, "Unexpected error type: \(error)")
+        }
+    }
+
+    private static func testRequestShape() {
+        do {
+            let body = try ComputerUseProtocol.requestBody(
+                model: "m",
+                messages: [ComputerUseProtocol.userTextMessage("hi")]
+            )
+            let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+            let tools = object?["tools"] as? [[String: Any]]
+            TestSupport.expectEqual(tools?.first?["type"] as? String, ComputerUseConfig.toolType)
+            TestSupport.expect(tools?.first?["name"] == nil, "the toolset takes no name or display size")
+            TestSupport.expectEqual((object?["thinking"] as? [String: String])?["type"], "between_tools")
+            TestSupport.expectEqual(object?["model"] as? String, "m")
+        } catch {
+            TestSupport.expect(false, "Request body must encode: \(error)")
+        }
+    }
+
+    private static func testRetryPolicy() {
+        TestSupport.expect(RetryPolicy.isRetryable(status: 429), "429 must be retried")
+        TestSupport.expect(RetryPolicy.isRetryable(status: 529), "529 (overloaded) must be retried")
+        TestSupport.expect(!RetryPolicy.isRetryable(status: 400), "400 must not be retried")
+        TestSupport.expect(!RetryPolicy.isRetryable(status: 401), "401 must not be retried")
+        TestSupport.expect(RetryPolicy.isRetryable(URLError(.timedOut)), "timeouts must be retried")
+        TestSupport.expect(!RetryPolicy.isRetryable(URLError(.cancelled)), "cancellation must not be retried")
+        TestSupport.expectEqual(RetryPolicy.delay(attempt: 0, retryAfter: nil), 0.75)
+        TestSupport.expectEqual(RetryPolicy.delay(attempt: 1, retryAfter: nil), 1.5)
+        TestSupport.expectEqual(RetryPolicy.delay(attempt: 9, retryAfter: nil), 12)
+        TestSupport.expectEqual(RetryPolicy.delay(attempt: 0, retryAfter: 5), 5)
+        TestSupport.expectEqual(RetryPolicy.delay(attempt: 0, retryAfter: 999), 30)
+    }
+
+    private static func testSystemActions() {
+        do {
+            let open = try SystemActionParser.parse(name: "open_app", input: ["name": " Notes "])
+            let quit = try SystemActionParser.parse(name: "quit_app", input: ["name": "WhatsApp"])
+            let list = try SystemActionParser.parse(name: "list_apps", input: [:])
+            TestSupport.expectEqual(open, .openApp("Notes"))
+            TestSupport.expectEqual(quit, .quitApp("WhatsApp"))
+            TestSupport.expectEqual(list, .listApps)
+            let bare = try SystemActionParser.parse(name: "open_url", input: ["url": "irctc.co.in", "app": "Safari"])
+            TestSupport.expectEqual(bare, .openURL(URL(string: "https://irctc.co.in")!, app: "Safari"))
+        } catch {
+            TestSupport.expect(false, "System actions must parse: \(error)")
+        }
+        TestSupport.expect(
+            throwsError { _ = try SystemActionParser.parse(name: "open_app", input: [:]) },
+            "open_app without a name must throw")
+        TestSupport.expect(
+            throwsError { _ = try SystemActionParser.parse(name: "open_url", input: ["url": "file:///etc/passwd"]) },
+            "non-http URLs must be rejected")
+        TestSupport.expect(
+            throwsError { _ = try SystemActionParser.parse(name: "open_url", input: ["url": "javascript:alert(1)"]) },
+            "javascript: URLs must be rejected")
+        TestSupport.expect(
+            throwsError { _ = try SystemActionParser.parse(name: "rm_rf", input: [:]) },
+            "unknown tools must throw")
+        let names = SystemActionParser.toolDefinitions().compactMap { $0["name"] as? String }
+        TestSupport.expectEqual(Set(names), SystemActionParser.toolNames)
+    }
+
+
+    private static func testSpokenText() {
+        TestSupport.expectEqual(SpokenText.shorten("**Done!** Opened Notes. Then I wrote a list. Extra."), "Done! Opened Notes.")
+        TestSupport.expectEqual(SpokenText.shorten("See https://example.com/x?y=1 now."), "See a link now.")
+        TestSupport.expectEqual(SpokenText.shorten("   \n  "), "")
+        TestSupport.expect(SpokenText.shorten(String(repeating: "word ", count: 100)).count <= 280, "must respect the limit")
+    }
+
+    private static func testTTS() {
+        let c = TTSProvider.cartesia.request(text: "hi", voiceID: "v1", apiKey: " k ")
+        TestSupport.expectEqual(c?.url?.host, "api.cartesia.ai")
+        TestSupport.expectEqual(c?.value(forHTTPHeaderField: "X-API-Key"), "k")
+        TestSupport.expect(String(decoding: c?.httpBody ?? Data(), as: UTF8.self).contains("sonic-3.6"), "a current model (sonic-2 is retired)")
+        let e = TTSProvider.elevenlabs.request(text: "hi", voiceID: "abc123", apiKey: "k")
+        TestSupport.expectEqual(e?.url?.path, "/v1/text-to-speech/abc123")
+        TestSupport.expectEqual(e?.value(forHTTPHeaderField: "xi-api-key"), "k")
+        TestSupport.expect(TTSProvider.elevenlabs.request(text: "hi", voiceID: "a/../b", apiKey: "k") == nil, "voice id must not alter the path")
+        TestSupport.expect(TTSProvider.cartesia.request(text: "hi", voiceID: "v", apiKey: " ") == nil, "needs a key")
+        let page = TTSProvider.cartesia.parseVoices(Data(#"{"data":[{"id":"a","name":"Ann","language":"en"}],"has_more":true}"#.utf8))
+        TestSupport.expectEqual(page.voices, [CloudVoice(id: "a", name: "Ann · en", language: "en")])
+        TestSupport.expect(page.hasMore, "more pages")
+        let eleven = TTSProvider.elevenlabs.parseVoices(Data(#"{"voices":[{"voice_id":"b","name":"Bo"}]}"#.utf8))
+        TestSupport.expectEqual(eleven.voices, [CloudVoice(id: "b", name: "Bo")])
+    }
+
+    private static func testCloudSpeech() {
+        let wav = CloudSpeech.wav([0, 1, -1, 2], sampleRate: 16000)
+        TestSupport.expectEqual(wav.count, 44 + 8)
+        TestSupport.expectEqual(String(decoding: wav.prefix(4), as: UTF8.self), "RIFF")
+        let req = CloudSpeech.request(wav: wav, engine: .cartesia("te"), apiKey: "k")
+        TestSupport.expectEqual(req?.url?.path, "/stt")
+        TestSupport.expect(String(decoding: req?.httpBody ?? Data(), as: UTF8.self).contains("name=\"language\"\r\n\r\nte\r\n"), "language field")
+        let auto = CloudSpeech.request(wav: wav, engine: .elevenLabs(nil), apiKey: "k")
+        TestSupport.expect(!String(decoding: auto?.httpBody ?? Data(), as: UTF8.self).contains("language_code"), "auto-detects")
+        TestSupport.expect(CloudSpeech.request(wav: wav, engine: .cartesia("te"), apiKey: " ") == nil, "needs a key")
+        TestSupport.expectEqual(CloudSpeech.transcript(from: Data(#"{"text":" నోట్స్ "}"#.utf8)), "నోట్స్")
+        TestSupport.expectEqual(CloudSpeech.detectedLanguage(from: Data(#"{"language_code":"hin"}"#.utf8)), "hi")
+        TestSupport.expectEqual(CloudSpeech.normalize("eng"), "en")
+        TestSupport.expectEqual(CloudSpeech.selected("en,hi,xx"), ["en", "hi"])
+        TestSupport.expectEqual(CloudSpeech.selected(""), ["en"])
+        TestSupport.expectEqual(CloudSpeech.selected("en,hi,te,fr"), ["en", "hi", "te"])
+        if case .cartesia("hi") = CloudSpeech.engine(for: ["hi", "en"], hasElevenLabs: false, hasCartesia: true) {} else {
+            TestSupport.expect(false, "Cartesia listens in the active language")
+        }
+        if case .onDevice = CloudSpeech.engine(for: ["en", "hi"], hasElevenLabs: false, hasCartesia: true) {} else {
+            TestSupport.expect(false, "active English stays on the Mac")
+        }
+        TestSupport.expectEqual(CloudSpeech.activating("te", in: "en,hi,te"), "te,en,hi")
+        TestSupport.expectEqual(CloudSpeech.switchRequest(in: "Hey click switch to Hindi", among: ["en", "hi"]), "hi")
+        TestSupport.expect(CloudSpeech.switchRequest(in: "open Hindi news", among: ["en", "hi"]) == nil, "not a switch")
+        TestSupport.expectEqual(CloudSpeech.voiceLanguage(for: "नोट्स ऐप खोल दिया है।", selected: ["en", "hi"]), "hi")
+        TestSupport.expect(CloudSpeech.voiceLanguage(for: "I opened the Notes app for you.", selected: ["en", "hi"]) == nil, "English keeps the usual voice")
+    }
+
+    private static func testActivityText() {
+        TestSupport.expectEqual(ActivityText.from(log: ["Task: x"]), "Thinking…")
+        TestSupport.expectEqual(ActivityText.from(log: ["Step 1: click at (1, 2)"]), "Clicking…")
+        TestSupport.expectEqual(ActivityText.from(log: ["Step 2: type \"secret\""]), "Typing…")
+        TestSupport.expectEqual(ActivityText.from(log: ["Step 3: open Notes"]), "Opening Notes…")
+    }
+
+    private static func testSpeechPause() {
+        TestSupport.expectEqual(SpeechPause.beforeSending("open calculator"), 0.8)
+        TestSupport.expectEqual(SpeechPause.beforeSending("Type google.com"), 1.0)
+        TestSupport.expectEqual(SpeechPause.beforeSending("open calculator and"), 4.5)
+        TestSupport.expectEqual(SpeechPause.beforeSending("multiply 25 by"), 4.5)
+        TestSupport.expectEqual(SpeechPause.beforeSending("calculate 25 times 48"), 1.8)
+    }
+
+    private static func testSpokenSum() {
+        TestSupport.expectEqual(SpokenSum.steps(from: "Open calculator, then multiply 245 by 38, then add 1,200"),
+                                [["245", "*", "38"], ["+", "1200"]])
+        TestSupport.expectEqual(SpokenSum.steps(from: "calculate 25 times 4 plus 10 divided by two"),
+                                [["25", "*", "4", "+", "10", "/", "2"]])
+        TestSupport.expectEqual(SpokenSum.steps(from: "In the calculator app, add 5 and 7 and then subtract 2."),
+                                [["5", "+", "7"], ["-", "2"]])
+        TestSupport.expect(SpokenSum.steps(from: "open calculator") == nil, "no sum")
+        TestSupport.expect(SpokenSum.steps(from: "open calculator and find the square root of 9") == nil, "model handles it")
+        TestSupport.expect(SpokenSum.steps(from: "add 5 and 7 to my shopping list") == nil, "not a calculator request")
+    }
+
+    private static func testDictation() {
+        TestSupport.expectEqual(DictationCommand.text(from: "Type, Hello World. How are you?"), "Hello World. How are you?")
+        TestSupport.expect(DictationCommand.text(from: "type") == nil, "nothing to type")
+        TestSupport.expect(DictationCommand.text(from: "typescript docs") == nil, "whole word only")
+        TestSupport.expect(DictationCommand.text(from: "open Notes and type hello") == nil, "multi-step goes to the model")
+    }
+
+    private static func testPhoneRemote() {
+        func parse(_ s: String) -> RemoteRequest.Outcome { RemoteRequest.parse(Data(s.utf8)) }
+        TestSupport.expectEqual(parse("POST /command HTTP/1.1\r\nX-Token: abc\r\nContent-Length: 8\r\n\r\nopen tab"),
+                                .ready(RemoteRequest(method: "POST", path: "/command", token: "abc", body: "open tab")))
+        TestSupport.expectEqual(parse("POST /command HTTP/1.1\r\nContent-Length: 8\r\n\r\nop"), .incomplete)
+        TestSupport.expectEqual(parse("GET / HTTP/1.1\r\nContent-Length: 999999\r\n\r\n"), .invalid)
+        TestSupport.expectEqual(RemoteRequest.parse(Data([0x16, 0x03, 0x01])), .invalid)   // an HTTPS hello
+        TestSupport.expect(RemoteRequest.matches("abc", "abc") && !RemoteRequest.matches("abd", "abc"), "token")
+        TestSupport.expect(!RemoteRequest.matches("", ""), "an empty secret never matches")
+        for ip in ["192.168.1.5", "10.0.0.2", "172.20.1.1", "fe80::1%en0", "::ffff:192.168.0.9"] {
+            TestSupport.expect(RemoteRequest.isLocalAddress(ip), "local: \(ip)")
+        }
+        for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1"] {
+            TestSupport.expect(!RemoteRequest.isLocalAddress(ip), "not local: \(ip)")
+        }
+    }
+
+    private static func testRepeat() {
+        for yes in ["Can you please repeat again", "Repeat that.", "say that again", "What did you say?"] {
+            TestSupport.expect(RepeatRequest.matches(yes), "repeat: \(yes)")
+        }
+        for no in ["repeat the last step in Notes", "open a new tab again"] {
+            TestSupport.expect(!RepeatRequest.matches(no), "not repeat: \(no)")
+        }
+    }
+
+    private static func testTrending() {
+        for yes in ["Immediately switch to the trending topics of the world", "show me trending", "go to trending on Twitter"] {
+            TestSupport.expect(TrendingCommand.matches(yes), "trending: \(yes)")
+        }
+        TestSupport.expect(!TrendingCommand.matches("write a post about trending topics"), "model handles it")
+        TestSupport.expect(TrendingCommand.isOnX("Google Chrome: Home / X"), "on X")
+        TestSupport.expectEqual(TrendingCommand.destination("go to notifications", onX: true), "https://x.com/notifications")
+        TestSupport.expectEqual(TrendingCommand.destination("open Twitter bookmarks", onX: false), "https://x.com/i/bookmarks")
+        TestSupport.expect(TrendingCommand.destination("open messages", onX: false) == nil, "could mean the Messages app")
+        TestSupport.expect(!TrendingCommand.isOnX("Google Chrome: New Tab"), "not on X")
+    }
+
+    private static func testWindowPlan() {
+        typealias S = WindowPlan.Step
+        TestSupport.expectEqual(
+            WindowPlan.parse("Stack a window on top right, open irctc.co.in on bottom left and google.com on bottom right tab."),
+            [S(target: .newWindow, slot: .topRight),
+             S(target: .url(URL(string: "https://irctc.co.in")!), slot: .bottomLeft),
+             S(target: .url(URL(string: "https://google.com")!), slot: .bottomRight)])
+        TestSupport.expectEqual(WindowPlan.parse("open this folder on a tab and stack it on right of the screen"),
+                                [S(target: .current, slot: .right)])
+        TestSupport.expectEqual(WindowPlan.parse("open my downloads folder"), [S(target: .folder("downloads"), slot: nil)])
+        TestSupport.expectEqual(WindowPlan.parse("maximize this window"), [S(target: .current, slot: .full)])
+        for no in ["open google.com", "delete my account on the right", "move the file to the left",
+                   "open notes on the left and delete everything", "scroll to the top"] {
+            TestSupport.expect(WindowPlan.parse(no) == nil, "not a window command: \(no)")
+        }
+        let area = CGRect(x: 0, y: 25, width: 1000, height: 800)
+        TestSupport.expectEqual(WindowPlan.Slot.bottomRight.frame(in: area), CGRect(x: 500, y: 425, width: 500, height: 400))
+        TestSupport.expectEqual(WindowPlan.Slot.left.frame(in: area), CGRect(x: 0, y: 25, width: 500, height: 800))
+    }
+
+    private static func testLocalCommands() {
+        TestSupport.expectEqual(LocalCommand.parse("What can you do for me?"), .help)
+        TestSupport.expectEqual(LocalCommand.parse("What time is it?"), .time)
+        TestSupport.expectEqual(LocalCommand.parse("how much battery is left"), .battery)
+        TestSupport.expectEqual(LocalCommand.parse("set volume to 40"), .volume(script: "set volume output volume 40", reply: "Volume 40."))
+        TestSupport.expect(LocalCommand.parse("what can you do about this error") == nil, "model handles it")
+        TestSupport.expectEqual(FastCommandParser.parse("reopen closed tab"), .keys("cmd+shift+t", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("lock the screen"), .keys("ctrl+cmd+q", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("open incognito window"), .keys("cmd+shift+n", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("scroll to the top"), .keys("cmd+up", times: 1))
+    }
+
+    private static func testSpeedUps() {
+        TestSupport.expectEqual(FastCommandParser.parseSequence("Hey, I want you to fire up Safari quickly"),
+                                FastCommandParser.parseSequence("open Safari"))
+        TestSupport.expect(Phrasing.isInterrupt(heard: "okay stop", speaking: "Here is the answer."), "interrupt")
+        TestSupport.expect(!Phrasing.isInterrupt(heard: "say stop", speaking: "Say stop listening."), "own words")
+        let scaling = ScreenScaling(pointSize: CGSize(width: 2000, height: 1000), imageSize: CGSize(width: 1000, height: 500))
+        TestSupport.expectEqual(ControlLine.make(role: "AXButton", name: "Send", center: CGPoint(x: 200, y: 100), scaling: scaling),
+                                "button \"Send\" (100,50)")
+        TestSupport.expect(ControlLine.make(role: "AXButton", name: "Off", center: CGPoint(x: -5, y: 1), scaling: scaling) == nil, "off screen")
+    }
+
+    private static func testClickCommand() {
+        TestSupport.expectEqual(ClickCommand.target("Please click on the Reply button"), "reply")
+        for no in ["click send", "click delete account", "click OK", "click reply and type hello"] {
+            TestSupport.expect(ClickCommand.target(no) == nil, "left to Claude: \(no)")
+        }
+        TestSupport.expectEqual(ClickCommand.pick("reply", from: ["Reply all", "Reply"]), 1)
+        TestSupport.expect(ClickCommand.pick("rep", from: ["Reply all", "Reply"]) == nil, "ambiguous")
+        TestSupport.expect(ClickCommand.pick("inbox", from: ["Delete inbox"]) == nil, "risky label")
+    }
+
+    private static func testPointer() {
+        TestSupport.expectEqual(PointerCommand.parse("m 12 -4"), .move(12, -4))
+        TestSupport.expectEqual(PointerCommand.parse("s 999"), .scroll(20))
+        TestSupport.expectEqual(PointerCommand.parse("r"), .rightClick)
+        for bad in ["", "m 1", "m a 2", "c 3", "rm -rf"] {
+            TestSupport.expect(PointerCommand.parse(bad) == nil, "rejected: \(bad)")
+        }
+    }
+
+    private static func testGaze() {
+        TestSupport.expectEqual(MascotGaze.direction(from: .zero, to: CGPoint(x: 1000, y: 0)), CGPoint(x: 1, y: 0))
+        TestSupport.expectEqual(MascotGaze.direction(from: .zero, to: CGPoint(x: 0, y: -110)), CGPoint(x: 0, y: -0.5))
+    }
+
+    private static func testFastCommands() {
+        func web(_ s: String) -> URL { URL(string: s)! }
+        TestSupport.expectEqual(FastCommandParser.parse("Open a new tab."), .keys("cmd+t", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("please open new window"), .keys("cmd+n", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("close this tab"), .keys("cmd+w", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("open 3 new tabs"), .keys("cmd+t", times: 3))
+        TestSupport.expectEqual(FastCommandParser.parse("Open three new tabs please"), .keys("cmd+t", times: 3))
+        TestSupport.expectEqual(FastCommandParser.parse("close 2 tabs"), .keys("cmd+w", times: 2))
+        TestSupport.expectEqual(FastCommandParser.parse("Press enter."), .keys("Return", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("open tab"), .keys("cmd+t", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("open a window"), .keys("cmd+n", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("scroll down"), .keys("pagedown", times: 1))
+        TestSupport.expectEqual(FastCommandParser.parse("go back"), .keys("cmd+[", times: 1))
+        TestSupport.expect(FastCommandParser.parse("scroll down to the pricing table") == nil, "model handles it")
+        TestSupport.expectEqual(FastCommandParser.parseSequence("open chrome and open a new tab"),
+                                [.system(.openApp("chrome")), .keys("cmd+t", times: 1)])
+        TestSupport.expect(FastCommandParser.parseSequence("open notes and write a shopping list") == nil, "mixed goes to the model")
+        TestSupport.expectEqual(FastCommandParser.parseSequence("search for salt and pepper")?.count, 1)
+        TestSupport.expectEqual(FastCommandParser.parse("Open Notes app"), .system(.openApp("notes")))
+        TestSupport.expectEqual(FastCommandParser.parse("can you quit WhatsApp"), .system(.quitApp("whatsapp")))
+        TestSupport.expectEqual(FastCommandParser.parse("open irctc.co.in"), .system(.openURL(web("https://irctc.co.in"), app: nil)))
+        TestSupport.expectEqual(FastCommandParser.parse("open wp24x7 dot com"), .system(.openURL(web("https://wp24x7.com"), app: nil)))
+        TestSupport.expectEqual(FastCommandParser.parse("open google.com in safari"), .system(.openURL(web("https://google.com"), app: "safari")))
+        TestSupport.expectEqual(FastCommandParser.parse("search for blue shoes"),
+                                .system(.openURL(web("https://www.google.com/search?q=blue%20shoes"), app: nil)))
+        TestSupport.expect(FastCommandParser.parse("how are you") == nil, "chat must go to the model")
+        TestSupport.expect(FastCommandParser.parse("click the bookmark and copy the hero text") == nil, "complex tasks go to the model")
+        TestSupport.expect(FastCommandParser.site(for: "youtube") != nil, "known site shortcut")
+    }
+
+    private static func testQuestions() {
+        for q in ["How are you?", "What is the capital of France", "who wrote Hamlet", "tell me a joke", "Explain recursion", "Is it going to rain"] {
+            TestSupport.expect(QuestionHeuristic.isQuestion(q), "should be a question: \(q)")
+        }
+        for c in ["open Notes", "click the bookmark and copy the hero text", "what is on my screen", "scroll down", "type hello", ""] {
+            TestSupport.expect(!QuestionHeuristic.isQuestion(c), "should NOT be a question: \(c)")
+        }
+        TestSupport.expect(QuestionHeuristic.systemPrompt().contains("voice assistant"), "chat prompt")
+        for prompt in [QuestionHeuristic.systemPrompt(), ComputerUseProtocol.systemPrompt()] {
+            TestSupport.expect(prompt.contains("developed by A. Niraj Kumar"), "identity")
+        }
+        TestSupport.expect((try? QuestionHeuristic.requestBody(model: "m", messages: [])) != nil, "chat body encodes")
+    }
+
+    private static func throwsError(_ block: () throws -> Void) -> Bool {
+        do { try block(); return false } catch { return true }
+    }
+}

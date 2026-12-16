@@ -1,0 +1,58 @@
+<p align="center">
+  <img src="Resources/AppIcon-Source.png" width="128" height="128" alt="OpenClick icon">
+</p>
+
+<h1 align="center">OpenClick</h1>
+
+<p align="center">
+  A hands-free voice assistant for your Mac. Say what you want; Claude sees your screen and does it.
+</p>
+
+## What it does
+
+- **Voice control:** say "Hey Click" and keep giving commands until you say "stop listening". Or hold Right Option to talk.
+- **Instant commands:** "open Notes", "quit WhatsApp", "open a new tab", "open irctc.co.in" run immediately, with no model call.
+- **Screen agent:** for anything else ("click the bookmark and copy the hero text"), Claude looks at the screen and clicks, types and presses keys.
+- **Answers questions:** "how are you?" or "what's the capital of Japan?" get a short spoken reply.
+- **Menu-bar mascot and status bar:** tuck the window away and watch progress in the top-centre bar. Tap it to stop.
+
+## Quick start
+
+1. Build it (needs only the Xcode Command Line Tools):
+   ```bash
+   make ARCH="$(uname -m)" CODESIGN_IDENTITY=-
+   open build/OpenClick.app
+   ```
+2. Paste your Claude API key and click **Connect**.
+3. Grant **Accessibility** and **Screen Recording** (System Settings → Privacy & Security), plus **Microphone** and **Speech Recognition** when asked. Relaunch once.
+
+Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions, sign with a local certificate named `OpenClick Dev` (`CODESIGN_IDENTITY` defaults to that name).
+
+## Safety
+
+- Esc twice, moving the mouse, tapping the status bar or the Stop button all stop the agent.
+- It asks for confirmation before irreversible or outward-facing actions and never types passwords.
+- Hold Right Command to dictate straight into the focused text field; hold Right Option to give a command.
+- Phone remote (off by default, Settings): your iPhone's browser sends commands over your Wi-Fi.
+  It is unencrypted HTTP protected by a secret link, so use it only on a network you trust.
+- Instant window commands, without Claude: "open irctc.co.in on bottom left and google.com on bottom right",
+  "open Downloads and stack it on the right", "maximize this window".
+- API keys are stored in the app's private settings file (readable only by you).
+- Voice is recognised on-device. If you choose Telugu or Hindi in Settings, what you say after the wake
+  phrase (or while holding Right Option) is sent to Cartesia to be transcribed.
+- If you choose a Cartesia or ElevenLabs voice, spoken reply text is sent to that provider.
+
+## Development
+
+```bash
+make check        # type-check, run tests, validate plists
+git diff --check
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+## Credits
+
+OpenClick began from [FreeFlow](https://github.com/zachlatta/freeflow) by Zach Latta and its contributors, used under the MIT License (see [LICENSE](LICENSE)).

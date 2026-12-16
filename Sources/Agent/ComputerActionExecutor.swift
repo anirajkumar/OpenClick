@@ -1,0 +1,293 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+/// Performs computer-use actions on the real desktop using CoreGraphics events.
+/// Needs Accessibility (to post events) and Screen Recording (to capture).
+final class ComputerActionExecutor {
+    struct Capture {
+        let base64JPEG: String
+        let scaling: ScreenScaling
+    }
+
+    enum ExecutorError: Error, LocalizedError {
+        case captureFailed
+        case eventFailed
+        case unknownKey(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .captureFailed:
+                return "Could not capture the screen. Check Screen Recording permission."
+            case .eventFailed:
+                return "Could not post input event. Check Accessibility permission."
+            case .unknownKey(let key):
+                return "Unknown key: \(key)"
+            }
+        }
+    }
+
+    private let source = CGEventSource(stateID: .hidSystemState)
+
+    /// Where the agent last put the cursor. Used to detect the user taking over.
+    private(set) var lastAgentCursor: CGPoint?
+
+    /// Forget where the previous run left the cursor, so moving the mouse between runs isn't a takeover.
+    func resetCursorTracking() { lastAgentCursor = nil }
+
+    // MARK: - Screen
+
+    static func mainDisplayPointSize() -> CGSize {
+        CGDisplayBounds(CGMainDisplayID()).size
+    }
+
+    func captureScreen() throws -> Capture {
+        guard let image = CGDisplayCreateImage(CGMainDisplayID()) else {
+            throw ExecutorError.captureFailed
+        }
+        let pointSize = Self.mainDisplayPointSize()
+        let targetSize = ScreenScaling.imageSize(for: pointSize)
+        guard targetSize.width > 0,
+              let context = CGContext(
+                data: nil,
+                width: Int(targetSize.width),
+                height: Int(targetSize.height),
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+              ) else {
+            throw ExecutorError.captureFailed
+        }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(origin: .zero, size: targetSize))
+        guard let scaled = context.makeImage() else { throw ExecutorError.captureFailed }
+
+        let rep = NSBitmapImageRep(cgImage: scaled)
+        guard let jpeg = rep.representation(
+            using: .jpeg,
+            properties: [.compressionFactor: 0.6]
+        ) else {
+            throw ExecutorError.captureFailed
+        }
+        return Capture(
+            base64JPEG: jpeg.base64EncodedString(),
+            scaling: ScreenScaling(pointSize: pointSize, imageSize: targetSize)
+        )
+    }
+
+    static func currentCursorLocation() -> CGPoint {
+        CGEvent(source: nil)?.location ?? .zero
+    }
+
+    // MARK: - Actions
+
+    /// Runs one action. Returns a short text result for the model, if any.
+    func perform(_ action: ComputerAction, scaling: ScreenScaling) throws -> String? {
+        switch action {
+        case .screenshot:
+            return nil
+        case .cursorPosition:
+            let location = Self.currentCursorLocation()
+            return "Cursor at (\(Int(location.x)), \(Int(location.y))) in screen points"
+        case .mouseMove(let point):
+            try move(to: scaling.screenPoint(fromImage: point))
+        case .leftClick(let point):
+            try click(button: .left, at: point, scaling: scaling, count: 1)
+        case .rightClick(let point):
+            try click(button: .right, at: point, scaling: scaling, count: 1)
+        case .middleClick(let point):
+            try click(button: .center, at: point, scaling: scaling, count: 1)
+        case .doubleClick(let point):
+            try click(button: .left, at: point, scaling: scaling, count: 2)
+        case .tripleClick(let point):
+            try click(button: .left, at: point, scaling: scaling, count: 3)
+        case .drag(let from, let to):
+            try drag(
+                from: scaling.screenPoint(fromImage: from),
+                to: scaling.screenPoint(fromImage: to)
+            )
+        case .key(let combo):
+            try pressKeyCombo(combo)
+        case .type(let text):
+            try typeText(text)
+        case .scroll(let point, let direction, let amount):
+            if let point = point { try move(to: scaling.screenPoint(fromImage: point)) }
+            try scroll(direction: direction, amount: amount)
+        case .wait(let seconds):
+            Thread.sleep(forTimeInterval: seconds)
+        }
+        return nil
+    }
+
+    // MARK: - Mouse
+
+    private func move(to point: CGPoint) throws {
+        guard let event = CGEvent(
+            mouseEventSource: source, mouseType: .mouseMoved,
+            mouseCursorPosition: point, mouseButton: .left
+        ) else { throw ExecutorError.eventFailed }
+        event.post(tap: .cghidEventTap)
+        lastAgentCursor = point
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    private func click(
+        button: CGMouseButton,
+        at imagePoint: CGPoint?,
+        scaling: ScreenScaling,
+        count: Int
+    ) throws {
+        if let imagePoint = imagePoint {
+            try move(to: scaling.screenPoint(fromImage: imagePoint))
+        }
+        let location = lastAgentCursor ?? Self.currentCursorLocation()
+        let downType: CGEventType
+        let upType: CGEventType
+        switch button {
+        case .left: downType = .leftMouseDown; upType = .leftMouseUp
+        case .right: downType = .rightMouseDown; upType = .rightMouseUp
+        default: downType = .otherMouseDown; upType = .otherMouseUp
+        }
+        for index in 1...max(1, count) {
+            guard let down = CGEvent(
+                mouseEventSource: source, mouseType: downType,
+                mouseCursorPosition: location, mouseButton: button
+            ), let up = CGEvent(
+                mouseEventSource: source, mouseType: upType,
+                mouseCursorPosition: location, mouseButton: button
+            ) else { throw ExecutorError.eventFailed }
+            down.setIntegerValueField(.mouseEventClickState, value: Int64(index))
+            up.setIntegerValueField(.mouseEventClickState, value: Int64(index))
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.03)
+        }
+    }
+
+    private func drag(from start: CGPoint, to end: CGPoint) throws {
+        try move(to: start)
+        guard let down = CGEvent(
+            mouseEventSource: source, mouseType: .leftMouseDown,
+            mouseCursorPosition: start, mouseButton: .left
+        ) else { throw ExecutorError.eventFailed }
+        down.post(tap: .cghidEventTap)
+
+        let steps = 12
+        for step in 1...steps {
+            let t = CGFloat(step) / CGFloat(steps)
+            let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+            guard let dragged = CGEvent(
+                mouseEventSource: source, mouseType: .leftMouseDragged,
+                mouseCursorPosition: point, mouseButton: .left
+            ) else { throw ExecutorError.eventFailed }
+            dragged.post(tap: .cghidEventTap)
+            lastAgentCursor = point
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+
+        guard let up = CGEvent(
+            mouseEventSource: source, mouseType: .leftMouseUp,
+            mouseCursorPosition: end, mouseButton: .left
+        ) else { throw ExecutorError.eventFailed }
+        up.post(tap: .cghidEventTap)
+    }
+
+    private func scroll(direction: ScrollDirection, amount: Int) throws {
+        var vertical: Int32 = 0
+        var horizontal: Int32 = 0
+        switch direction {
+        case .up: vertical = Int32(amount)
+        case .down: vertical = -Int32(amount)
+        case .left: horizontal = Int32(amount)
+        case .right: horizontal = -Int32(amount)
+        }
+        guard let event = CGEvent(
+            scrollWheelEvent2Source: source, units: .line, wheelCount: 2,
+            wheel1: vertical, wheel2: horizontal, wheel3: 0
+        ) else { throw ExecutorError.eventFailed }
+        event.post(tap: .cghidEventTap)
+    }
+
+    // MARK: - Keyboard
+
+    private func typeText(_ text: String) throws {
+        if ClipboardPaste.shouldPaste(text) {
+            try ClipboardPaste.with(text: text) { try pressKeyCombo("cmd+v") }
+            return
+        }
+        // Unicode injection avoids depending on the active keyboard layout.
+        let units = Array(text.utf16)
+        let chunkSize = 16
+        var index = 0
+        while index < units.count {
+            let end = min(index + chunkSize, units.count)
+            var chunk = Array(units[index..<end])
+            guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else {
+                throw ExecutorError.eventFailed
+            }
+            down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+            up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.012)
+            index = end
+        }
+    }
+
+    private func pressKeyCombo(_ combo: String) throws {
+        // xdotool-style: "cmd+c", "ctrl+shift+t", "Return", "Escape".
+        let parts = combo.split(separator: "+").map { String($0) }
+        guard let keyName = parts.last else { throw ExecutorError.unknownKey(combo) }
+        var flags: CGEventFlags = []
+        for modifier in parts.dropLast() {
+            guard let flag = KeyMap.modifier(modifier) else {
+                throw ExecutorError.unknownKey(modifier)
+            }
+            flags.insert(flag)
+        }
+        guard let code = KeyMap.keyCode(keyName) else { throw ExecutorError.unknownKey(keyName) }
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else {
+            throw ExecutorError.eventFailed
+        }
+        down.flags = flags
+        up.flags = flags
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.03)
+    }
+}
+
+enum KeyMap {
+    static func modifier(_ name: String) -> CGEventFlags? {
+        switch name.lowercased() {
+        case "cmd", "command", "super", "meta": return .maskCommand
+        case "ctrl", "control": return .maskControl
+        case "alt", "option", "opt": return .maskAlternate
+        case "shift": return .maskShift
+        default: return nil
+        }
+    }
+
+    // ANSI virtual key codes.
+    private static let table: [String: CGKeyCode] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
+        "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+        "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26,
+        "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35,
+        "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
+        "n": 45, "m": 46, ".": 47, "`": 50,
+        "return": 36, "enter": 36, "tab": 48, "space": 49, "backspace": 51, "delete": 51,
+        "escape": 53, "esc": 53,
+        "left": 123, "right": 124, "down": 125, "up": 126,
+        "home": 115, "end": 119, "page_up": 116, "pageup": 116, "page_down": 121, "pagedown": 121,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97,
+        "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+    ]
+
+    static func keyCode(_ name: String) -> CGKeyCode? {
+        table[name.lowercased()]
+    }
+}

@@ -1,0 +1,756 @@
+import Combine
+import IOKit.ps
+import SwiftUI
+
+@MainActor
+final class AgentWindowController {
+    static let shared = AgentWindowController()
+
+    let agent = ComputerUseAgent()
+    private var window: NSWindow?
+    private var phaseObserver: AnyCancellable?
+
+    /// True only while the window is actually on screen (not hidden, not in the Dock).
+    var windowVisible: Bool { !animating && (window.map { $0.isVisible && !$0.isMiniaturized } ?? false) }
+
+    /// "Minimize" tucks the window away to the menu-bar mascot instead of the Dock.
+    @MainActor private final class HideHelper: NSObject {
+        @objc func hide(_ sender: Any?) { AgentWindowController.shared.hideToBar() }
+        @objc func close(_ sender: Any?) { AgentWindowController.shared.closeCompletely() }
+    }
+    private let hideHelper = HideHelper()
+    private var restoreFrame: NSRect?
+    private var animating = false
+
+    /// The window shrinks into (and grows out of) the status bar at top centre.
+    private func iconRect(for w: NSWindow) -> NSRect { ListeningHUD.shared.barRect() }
+
+    /// Close: stop listening and any task, and leave only the menu-bar icon (no top bar).
+    fileprivate func closeCompletely() {
+        guard let w = window, w.isVisible, !animating else { return }
+        ListeningHUD.shared.docked = false
+        ListeningHUD.shared.dismissed = true
+        stopEverything()
+        agent.dismissResult()
+        restoreFrame = w.frame
+        w.orderOut(nil)
+        ListeningHUD.shared.refresh()
+    }
+
+    /// Minimize: shrink the window into the menu-bar mascot, then hide it.
+    fileprivate func hideToBar() {
+        guard let w = window, w.isVisible, !animating else { return }
+        animating = true
+        ListeningHUD.shared.docked = true
+        ListeningHUD.shared.fadeInPlace = true
+        ListeningHUD.shared.refresh()   // bar fades in right away, while the window is still shrinking into it
+        let original = w.frame
+        restoreFrame = original
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.35
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            w.animator().setFrame(self.iconRect(for: w), display: true)
+            w.animator().alphaValue = 0
+        }, completionHandler: {
+            Task { @MainActor in
+                w.orderOut(nil)
+                w.setFrame(original, display: false)
+                w.alphaValue = 1
+                self.animating = false
+            }
+        })
+    }
+
+    /// Open: grow the window out of the menu-bar mascot to where it was.
+    private func present(_ w: NSWindow) {
+        ListeningHUD.shared.docked = false
+        ListeningHUD.shared.dismissed = false
+        let target = restoreFrame ?? w.frame
+        w.setFrame(iconRect(for: w), display: false)
+        w.alphaValue = 0
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.4
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.1, 0.4, 1)
+            w.animator().setFrame(target, display: true)
+            w.animator().alphaValue = 1
+        }
+    }
+
+    /// One-tap kill switch (bar tap / mascot click): stop the task, the voice and any speech.
+    func stopEverything() {
+        if agent.isRunning { agent.stop() }
+        // Pause (mic off) but keep the hands-free switch on; a mascot click resumes.
+        if VoiceCommandController.shared.handsFreeActive { VoiceCommandController.shared.pause() }
+        Speaker.shared.stop()
+    }
+
+    /// Tap on the top bar: stop while it listens or works; start listening when it isn't.
+    func barTapped() {
+        let voice = VoiceCommandController.shared
+        if voice.micOpen || agent.isRunning {
+            stopEverything()
+        } else if voice.handsFree {
+            voice.resume()
+        } else {
+            voice.handsFree = true
+        }
+    }
+
+    func toggle() {
+        if let w = window, w.isVisible { hideToBar() } else { show() }
+    }
+
+    private func run(_ command: LocalCommand) {
+        let reply: String
+        switch command {
+        case .help:
+            reply = LocalCommand.helpText(tip: LocalCommand.tips.randomElement() ?? LocalCommand.tips[0])
+            show()
+        case .time:
+            reply = "It's \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short))."
+        case .date:
+            reply = "Today is \(DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .none))."
+        case .battery:
+            reply = Self.batteryReply()
+        case .volume(let script, let done):
+            var error: NSDictionary?
+            NSAppleScript(source: script)?.executeAndReturnError(&error)
+            reply = error == nil ? done : "I couldn't change the volume."
+            agent.showReply(reply)
+            return
+        }
+        agent.showReply(reply)
+        Speaker.shared.say(reply, force: true)
+    }
+
+    private static func batteryReply() -> String {
+        let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        for source in IOPSCopyPowerSourcesList(info).takeRetainedValue() as [CFTypeRef] {
+            if let details = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+               let level = details[kIOPSCurrentCapacityKey] as? Int {
+                let charging = details[kIOPSIsChargingKey] as? Bool == true
+                return "Battery is at \(level) percent\(charging ? " and charging" : "")."
+            }
+        }
+        return "I couldn't read the battery."
+    }
+
+    private let dictationTyper = ComputerActionExecutor()
+
+    /// Puts words into whatever field has the cursor.
+    private func dictate(_ text: String) {
+        guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return }
+        let ownWindowHadFocus = NSApp.isActive
+        if ownWindowHadFocus { NSApp.deactivate() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (ownWindowHadFocus ? 0.3 : 0.05)) {
+            let size = ComputerActionExecutor.mainDisplayPointSize()
+            let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+            do { _ = try self.dictationTyper.perform(.type(text), scaling: scaling) }
+            catch { NSSound.beep() }
+        }
+    }
+
+    /// Hold Right Option to talk; the transcript becomes the agent's task.
+    func startVoice() {
+        let voice = VoiceCommandController.shared
+        voice.isBusy = { [weak self] in (self?.agent.isRunning ?? false) || Speaker.shared.isSpeaking }
+        voice.onCommand = { [weak self] text in
+            guard let self else { return }
+            if RepeatRequest.matches(text) {
+                let last = Speaker.shared.lastSpoken
+                Speaker.shared.say(last.isEmpty ? "I haven't said anything yet." : last, force: true)
+                return
+            }
+            if let local = LocalCommand.parse(text) { self.run(local); return }
+            // "Type …" is plain dictation: no model, no mouse, no API key.
+            if let words = DictationCommand.text(from: text) { self.dictate(words); return }
+            let key = ComputerUseAgent.storedAPIKey()
+            guard !key.isEmpty else { return }
+            // A soft tick instead of saying "On it" before every task; results are still spoken.
+            if !FastCommandParser.isFast(text) && !self.agent.isRunning { NSSound(named: "Tink")?.play() }
+            self.agent.start(task: text, apiKey: key, model: ComputerUseAgent.storedModel())
+        }
+        voice.onDictation = { [weak self] words in self?.dictate(words) }
+        let remote = PhoneRemote.shared
+        remote.onCommand = { [weak voice] text in voice?.onCommand?(text) }
+        remote.onStop = { [weak self] in self?.stopEverything() }
+        remote.status = { [weak self] in
+            guard let agent = self?.agent else { return "" }
+            let head = agent.isRunning ? ActivityText.from(log: agent.log) : "Ready"
+            return ([head] + agent.log.suffix(6)).joined(separator: "\n")
+        }
+        remote.startIfEnabled()
+        voice.start()
+        StatusItemController.shared.start()
+        ListeningHUD.shared.start()
+        FloatingMascot.shared.startIfEnabled()
+        // Get out of the way the moment a task starts; the status bulb shows progress.
+        phaseObserver = agent.$phase.removeDuplicates().sink { [weak self] phase in
+            guard let self else { return }
+            switch phase {
+            case .running: self.hideToBar()
+            case .finished: if self.agent.speakFinal { Speaker.shared.say(self.agent.finalReply.isEmpty ? "Done." : self.agent.finalReply) }
+            case .stopped(let reason): Speaker.shared.say(reason)
+            case .failed(let message): Speaker.shared.say("Sorry, that didn't work. " + message)
+            case .idle: break
+            }
+        }
+    }
+
+    func show() {
+        if let window = window {
+            if window.isVisible {
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            } else if !animating {
+                present(window)
+            }
+            return
+        }
+        let hosting = NSHostingController(rootView: AgentPanelView(agent: agent))
+        hosting.sizingOptions = []   // let us shrink the window freely for the hide animation
+        let newWindow = NSWindow(contentViewController: hosting)
+        newWindow.title = "OpenClick"
+        newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        newWindow.titlebarAppearsTransparent = true
+        newWindow.titleVisibility = .hidden
+        newWindow.isMovableByWindowBackground = true
+        newWindow.isOpaque = false
+        newWindow.backgroundColor = .clear
+        newWindow.appearance = NSAppearance(named: .darkAqua)
+        newWindow.setContentSize(NSSize(width: 440, height: 640))
+        newWindow.level = .floating
+        newWindow.isReleasedWhenClosed = false
+        newWindow.center()
+        window = newWindow
+        if let mini = newWindow.standardWindowButton(.miniaturizeButton) {
+            mini.target = hideHelper
+            mini.action = #selector(HideHelper.hide(_:))
+        }
+        if let close = newWindow.standardWindowButton(.closeButton) {
+            close.target = hideHelper
+            close.action = #selector(HideHelper.close(_:))
+        }
+        restoreFrame = newWindow.frame
+        present(newWindow)
+    }
+}
+
+struct AgentPanelView: View {
+    @ObservedObject var agent: ComputerUseAgent
+    @ObservedObject private var voice = VoiceCommandController.shared
+    @State private var task: String = ""
+    @State private var apiKey: String = ComputerUseAgent.storedAPIKey()
+    @State private var model: String = ComputerUseAgent.storedModel()
+    @State private var showSettings: Bool = false
+    @AppStorage(Speaker.enabledKey) private var speakReplies: Bool = true
+    @AppStorage(CloudSpeech.languageKey) private var languages: String = ""
+    @State private var connected: Bool = !ComputerUseAgent.storedAPIKey().isEmpty
+
+    var body: some View {
+        ZStack {
+            PanelBackground(active: busy)
+            if connected { agentBody } else { connectBody }
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: connected)
+    }
+
+    private var connectBody: some View {
+        VStack(spacing: 14) {
+            MascotView(size: 120)
+            Text("OpenClick").font(.largeTitle.bold())
+            Text("Connect your Claude API key to start.")
+                .foregroundStyle(.secondary)
+            SecureField("sk-ant-…", text: $apiKey)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 320)
+            Button("Connect") {
+                AppSettingsStorage.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), account: ComputerUseAgent.apiKeyAccount)
+                connected = true
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(32)
+        .frame(minWidth: 420, minHeight: 360)
+    }
+
+    /// Mascot and rings animate only while working or while you are actually speaking.
+    private var lively: Bool { voice.micOpen && voice.speaking }
+    private var busy: Bool { agent.isRunning || lively }
+
+    private var canRun: Bool { !task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private static let suggestions = ["Open 3 new tabs", "Open Notes", "What can you do?"]
+
+    @ViewBuilder private var agentBody: some View {
+        if showSettings {
+            SettingsView(apiKey: $apiKey, connected: $connected) { showSettings = false }
+                .frame(minWidth: 400, minHeight: 540)
+        } else {
+            agentMain
+        }
+    }
+
+    private var agentMain: some View {
+        VStack(spacing: 12) {
+            header
+            hero
+            languageSwitcher
+            composer
+            if !agent.isRunning && agent.log.isEmpty { chips }
+            if case .failed = agent.phase {
+                Button("Open Privacy & Security settings") { PermissionLinks.openPrivacyAndSecurity() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+            activity
+            HStack(spacing: 10) {
+                ToggleTile(icon: voice.handsFree ? "ear.fill" : "ear", title: "Hands-free",
+                           subtitle: "Say “Hey Click”", isOn: $voice.handsFree)
+                ToggleTile(icon: speakReplies ? "speaker.wave.2.fill" : "speaker.slash.fill", title: "Spoken replies",
+                           subtitle: speakReplies ? "On" : "Muted", isOn: $speakReplies)
+            }
+            .onChange(of: speakReplies) { on in if !on { Speaker.shared.stop() } }
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+        .padding(.top, 2)
+        .frame(minWidth: 400, minHeight: 540)
+    }
+
+    /// Which of your languages is being listened for (hidden when there's only one).
+    @ViewBuilder private var languageSwitcher: some View {
+        let chosen = CloudSpeech.selected(languages)
+        if chosen.count > 1 {
+            Picker("Listening in", selection: Binding(get: { chosen[0] },
+                                                      set: { languages = CloudSpeech.activating($0, in: languages) })) {
+                // Keep the buttons in a fixed order while the active one changes.
+                ForEach(chosen.sorted(), id: \.self) { Text(CloudSpeech.name($0)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            StatusPill(text: statusText, color: statusColor, pulsing: agent.isRunning)
+            Spacer()
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 13))
+                    .frame(width: 28, height: 28)
+                    .glassCard(radius: 14)
+            }
+            .buttonStyle(.plain)
+            .help("Settings")
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    private var mascotMood: String {
+        if agent.isRunning { return "working" }
+        if voice.micOpen { return "listening" }
+        switch agent.phase {
+        case .finished: return "happy"
+        case .stopped, .failed: return "sad"
+        default: return "idle"
+        }
+    }
+
+    private var hero: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [PanelStyle.orange.opacity(0.35), .clear], center: .center,
+                                         startRadius: 10, endRadius: 75))
+                PulseRings(active: busy, color: voice.micOpen ? PanelStyle.pink : PanelStyle.orange)
+                MascotView(working: busy, size: 78, mood: mascotMood)
+            }
+            .frame(width: 140, height: 122)
+            WaveformBars(level: voice.level)
+                .opacity(voice.micOpen ? 1 : 0.25)
+            Text(voiceHint)
+                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .foregroundStyle(voice.problem == nil ? Color.primary.opacity(0.85) : Color.red)
+                .animation(.easeInOut, value: voiceHint)
+        }
+    }
+
+    private var composer: some View {
+        HStack(spacing: 8) {
+            TextField("Ask or tell me what to do…", text: $task)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14, design: .rounded))
+                .disabled(agent.isRunning)
+                .onSubmit { if canRun && !agent.isRunning { run() } }
+            Button {
+                if agent.isRunning { agent.stop() } else { run() }
+            } label: {
+                Image(systemName: agent.isRunning ? "stop.fill" : "arrow.up")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(PanelStyle.gradient))
+                    .opacity(canRun || agent.isRunning ? 1 : 0.4)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canRun && !agent.isRunning)
+            .accessibilityLabel(agent.isRunning ? "Stop" : "Run")
+        }
+        .padding(.leading, 16)
+        .padding([.trailing, .vertical], 6)
+        .glassCard(radius: 21, highlight: agent.isRunning || canRun)
+    }
+
+    private var chips: some View {
+        HStack(spacing: 6) {
+            ForEach(Self.suggestions, id: \.self) { suggestion in
+                Button { task = suggestion; run() } label: {
+                    Text(suggestion)
+                        .font(.system(size: 11, weight: .medium, design: .rounded))
+                        .lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .glassCard(radius: 13)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var activity: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                if agent.log.isEmpty {
+                    Text("Your conversation and actions appear here.\nHold Right ⌥ to command, Right ⌘ to dictate.")
+                        .font(.system(size: 11, design: .rounded))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 28)
+                }
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(agent.log.enumerated()), id: \.offset) { index, line in
+                        ActivityRow(line: line)
+                            .id(index)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .padding(12)
+                .animation(.spring(response: 0.4, dampingFraction: 0.8), value: agent.log.count)
+            }
+            .glassCard()
+            .onChange(of: agent.log.count) { count in
+                if count > 0 { withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) } }
+            }
+        }
+    }
+
+    private var statusColor: Color {
+        switch agent.phase {
+        case .idle: return .gray
+        case .running: return .orange
+        case .finished: return .green
+        case .stopped: return .yellow
+        case .failed: return .red
+        }
+    }
+
+    private var voiceHint: String {
+        if let problem = voice.problem { return problem }
+        if voice.awake { return voice.heard.isEmpty ? "I'm listening…" : "“\(voice.heard)”" }
+        if voice.listening { return voice.heard.isEmpty ? "Listening…" : "“\(voice.heard)”" }
+        if voice.handsFree && voice.sleeping { return "Paused · switch Hands-free off and on to resume." }
+        if voice.handsFreeActive {
+            return voice.ambient.isEmpty ? "Listening for “Hey Click”…" : "Listening for “Hey Click” · heard “\(voice.ambient)”"
+        }
+        if agent.isRunning { return "On it…" }
+        return "Hold Right ⌥ and say what to do, or type it."
+    }
+
+    private var statusText: String {
+        switch agent.phase {
+        case .idle: return "Ready"
+        case .running: return ActivityText.from(log: agent.log)
+        case .finished: return "Finished"
+        case .stopped(let reason): return reason
+        case .failed(let message): return message
+        }
+    }
+
+    private func run() {
+        AppSettingsStorage.save(apiKey, account: ComputerUseAgent.apiKeyAccount)
+        AppSettingsStorage.save(model, account: ComputerUseAgent.modelAccount)
+        VoiceCommandController.shared.onCommand?(task)
+    }
+}
+
+enum PermissionLinks {
+    /// macOS 27 moved Accessibility under "Device Control and Data Access"; the old
+    /// per-pane URLs no longer land there, so open Privacy & Security itself.
+    static func openPrivacyAndSecurity() {
+        let urls = ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+                    "x-apple.systempreferences:com.apple.preference.security"]
+        for u in urls { if let url = URL(string: u), NSWorkspace.shared.open(url) { return } }
+    }
+}
+
+
+/// Keys and voice. Keys are stored in the app's private 0600 settings file and sent only to their own provider.
+struct SettingsView: View {
+    @Binding var apiKey: String
+    @Binding var connected: Bool
+    var close: () -> Void
+    @AppStorage(Speaker.voiceKey) private var systemVoice: String = ""
+    @AppStorage(Speaker.providerKey) private var provider: String = ""
+    @AppStorage(CloudSpeech.languageKey) private var language: String = ""
+    @State private var keys: [TTSProvider: String] = Dictionary(uniqueKeysWithValues: TTSProvider.allCases.map {
+        ($0, AppSettingsStorage.load(account: $0.keyAccount) ?? "") })
+    @State private var voiceIDs: [TTSProvider: String] = Dictionary(uniqueKeysWithValues: TTSProvider.allCases.map {
+        ($0, UserDefaults.standard.string(forKey: Speaker.voiceIDKey($0)).flatMap { $0.isEmpty ? nil : $0 } ?? $0.defaultVoiceID) })
+    @State private var status = ""
+    @ObservedObject private var remote = PhoneRemote.shared
+    @AppStorage(PhoneRemote.enabledKey) private var remoteOn = false
+    @AppStorage(PhoneRemote.secureKey) private var remoteSecure = false
+    @AppStorage(PhoneRemote.nameKey) private var remoteName = "openclick"
+    @AppStorage(MascotView.use3DKey) private var mascot3D = true
+    @AppStorage(FloatingMascot.enabledKey) private var floating = false
+    @State private var voices: [CloudVoice] = []
+    @State private var voiceStatus = ""
+
+    private func loadVoices() async {
+        voices = []
+        voiceStatus = ""
+        guard let p = selected, !(keys[p] ?? "").isEmpty else { return }
+        voiceStatus = "Loading voices…"
+        var all: [CloudVoice] = []
+        do {
+            for _ in 0..<30 {
+                guard let req = p.voicesRequest(apiKey: keys[p] ?? "", after: all.last?.id) else { break }
+                let (data, response) = try await URLSession.shared.data(for: req)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else {
+                    voiceStatus = "Couldn't load voices (HTTP \(code)). Check the API key."
+                    return
+                }
+                let page = p.parseVoices(data)
+                all += page.voices
+                if !page.hasMore || page.voices.isEmpty { break }
+            }
+        } catch {
+            if !Task.isCancelled { voiceStatus = "Couldn't load voices. Check your connection." }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        voices = all.sorted { $0.name < $1.name }
+        voiceStatus = all.isEmpty ? "No voices found." : ""
+    }
+
+    private func languageNote(_ chosen: [String]) -> String {
+        switch CloudSpeech.engine(for: chosen, hasElevenLabs: !keys[.elevenlabs, default: ""].isEmpty,
+                                  hasCartesia: !keys[.cartesia, default: ""].isEmpty) {
+        case .onDevice: return chosen.count == 1 ? "English is recognised on your Mac." : "English is active and recognised on your Mac. Switch languages in the main window or say “Hey Click, switch to …”."
+        case .elevenLabs: return "What you say after “Hey Click” (or holding Right ⌥) is sent to ElevenLabs, which detects the language. The wake phrase stays on your Mac."
+        case .cartesia: return "Cartesia listens in one language at a time: what you say after “Hey Click” is sent to it. Switch in the main window or say “Hey Click, switch to …”."
+        case nil: return "Other languages need a Cartesia API key: choose Cartesia under Voice, paste it, then Done. Until then only English is heard."
+        }
+    }
+
+    private var selected: TTSProvider? { TTSProvider(rawValue: provider) }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Settings").font(.system(size: 20, weight: .bold, design: .rounded))
+                Spacer()
+                Button { save(); close() } label: {
+                    Text("Done").font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .background(Capsule().fill(PanelStyle.gradient))
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 18)
+
+            ScrollView {
+                VStack(spacing: 10) {
+                    claudeCard
+                    languageCard
+                    voiceCard
+                    mascotCard
+                    remoteCard
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 16)
+            }
+        }
+        .padding(.top, 2)
+        .onExitCommand { save(); close() }
+        .task(id: "\(provider)|\(selected.map { keys[$0] ?? "" } ?? "")") {
+            try? await Task.sleep(nanoseconds: 600_000_000)   // wait for typing or pasting to finish
+            if !Task.isCancelled { await loadVoices() }
+        }
+    }
+
+    private func card<Content: View>(_ title: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(PanelStyle.gradient))
+                Text(title).font(.system(size: 13, weight: .semibold, design: .rounded))
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .glassCard(radius: 16)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var claudeCard: some View {
+        card("Claude (required)", icon: "sparkles") {
+            SecureField("Anthropic API key (sk-ant-…)", text: $apiKey).textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private var languageCard: some View {
+        card("Languages you speak", icon: "globe") {
+            let chosen = CloudSpeech.selected(language)
+            Menu(chosen.map(CloudSpeech.name).joined(separator: ", ")) {
+                ForEach(CloudSpeech.languages, id: \.self) { code in
+                    Toggle(CloudSpeech.name(code), isOn: Binding(get: { chosen.contains(code) }, set: { on in
+                        let new = on ? chosen + [code] : chosen.filter { $0 != code }
+                        language = new.joined(separator: ",")
+                    }))
+                    .disabled(!chosen.contains(code) && chosen.count >= CloudSpeech.maxLanguages)
+                }
+            }
+            note("Up to \(CloudSpeech.maxLanguages). " + languageNote(chosen))
+        }
+    }
+
+    private var voiceCard: some View {
+        card("Voice for spoken replies", icon: "waveform") {
+            Picker("Engine", selection: $provider) {
+                Text("System voice (free, on-device)").tag("")
+                ForEach(TTSProvider.allCases, id: \.rawValue) { Text($0.title + " (API key)").tag($0.rawValue) }
+            }
+            .labelsHidden()
+            if let p = selected {
+                SecureField("Paste your \(p.title) API key", text: Binding(get: { keys[p] ?? "" }, set: { keys[p] = $0 }))
+                    .textFieldStyle(.roundedBorder)
+                if !voices.isEmpty {
+                    VoiceList(provider: p, apiKey: keys[p] ?? "", voices: voices,
+                              selection: Binding(get: { voiceIDs[p] ?? "" }, set: { voiceIDs[p] = $0 }))
+                }
+                if !voiceStatus.isEmpty { note(voiceStatus) }
+                DisclosureGroup("Use a voice ID instead") {
+                    TextField("\(p.title) voice ID (not a key)", text: Binding(get: { voiceIDs[p] ?? "" }, set: { voiceIDs[p] = $0 }))
+                        .textFieldStyle(.roundedBorder)
+                }
+                .font(.system(size: 11))
+                note("Replies and voice samples are sent to \(p.title) and may use your credits. If it fails, the system voice is used.")
+            } else {
+                Picker("Voice", selection: $systemVoice) {
+                    Text("Automatic (best installed)").tag("")
+                    ForEach(Speaker.availableVoices(), id: \.identifier) { Text(Speaker.label(for: $0)).tag($0.identifier) }
+                }
+                .labelsHidden()
+            }
+            HStack {
+                Button("Test voice") { save(); Speaker.shared.say("Hi, I'm OpenClick. How does this sound?", force: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { status = Speaker.shared.lastCloudError ?? "" } }
+                Text(status).font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private var mascotCard: some View {
+        card("Mascot", icon: "face.smiling") {
+            Picker("", selection: $mascot3D) {
+                Text("3D").tag(true)
+                Text("2D").tag(false)
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            HStack {
+                Text("Floating mascot on the desktop").font(.system(size: 12))
+                Spacer()
+                Toggle("Floating mascot on the desktop", isOn: Binding(get: { floating }, set: { FloatingMascot.shared.setEnabled($0) }))
+                    .toggleStyle(.switch).labelsHidden()
+            }
+            note("Drag it anywhere. Tap to speak; it sends when you pause.")
+        }
+    }
+
+    private var remoteCard: some View {
+        card("Phone remote", icon: "iphone") {
+            HStack {
+                Text("Control this Mac from your iPhone").font(.system(size: 12))
+                Spacer()
+                Toggle("Control this Mac from your iPhone", isOn: Binding(get: { remoteOn }, set: { remote.setEnabled($0) }))
+                    .toggleStyle(.switch).labelsHidden()
+            }
+            if remoteOn {
+                HStack(spacing: 6) {
+                    Text("Address name").font(.system(size: 12))
+                    TextField("openclick", text: $remoteName).textFieldStyle(.roundedBorder)
+                        .onSubmit { remote.restart() }
+                    Text(".local").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Button("Apply") { remote.restart() }
+                }
+                HStack {
+                    Text("Secure connection (HTTPS)").font(.system(size: 12))
+                    Spacer()
+                    Toggle("Secure connection (HTTPS)", isOn: Binding(get: { remoteSecure },
+                                                                      set: { remoteSecure = $0; remote.restart() }))
+                        .toggleStyle(.switch).labelsHidden()
+                }
+                if remoteSecure {
+                    Button("AirDrop certificate to iPhone") { remote.sendCertificate() }
+                    note("Once, on the iPhone: Settings → General → VPN & Device Management → install the profile. Then General → About → Certificate Trust Settings → turn it on. Do this again if you change the name.")
+                }
+            }
+            if let link = remote.link {
+                VStack(spacing: 10) {
+                    if let qr = PhoneRemote.qrImage(link) {
+                        Image(nsImage: qr).interpolation(.none).resizable().frame(width: 150, height: 150)
+                            .padding(10).background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                    }
+                    Text("Scan with your iPhone camera (same Wi-Fi)").font(.system(size: 12, weight: .medium))
+                    HStack {
+                        Button("Copy link") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(link, forType: .string)
+                        }
+                        Button("New link") { remote.resetLink() }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                note("Anyone with this link can control your Mac" + (remoteSecure ? "." : ", and it isn't encrypted: use it only on a network you trust."))
+            }
+            if let problem = remote.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+        }
+    }
+
+    private func save() {
+        let claude = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        AppSettingsStorage.save(claude, account: ComputerUseAgent.apiKeyAccount)
+        connected = !claude.isEmpty
+        for p in TTSProvider.allCases {
+            AppSettingsStorage.save((keys[p] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), account: p.keyAccount)
+            UserDefaults.standard.set((voiceIDs[p] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), forKey: Speaker.voiceIDKey(p))
+        }
+    }
+}
