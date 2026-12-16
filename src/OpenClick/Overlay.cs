@@ -24,6 +24,12 @@ internal static class Overlay
         Native.SetWindowDisplayAffinity(handle, 0x11);
     };
 
+    public static void DarkTitleBar(Window window) => window.SourceInitialized += (_, _) =>
+    {
+        var on = 1;
+        Native.DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, 20, ref on, sizeof(int));
+    };
+
     public static Window Make()
     {
         var window = new Window

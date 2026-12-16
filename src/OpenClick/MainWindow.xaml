@@ -17,40 +17,47 @@
         <TextBlock Style="{StaticResource Note}" Text="Hold Right Ctrl to talk. Press Esc or move the mouse to stop. Try “explain this page” or “explain a jet engine in 3D”."/>
       </StackPanel>
       <Button DockPanel.Dock="Bottom" Content="Settings" Background="#22FFFFFF" HorizontalAlignment="Left" Click="SettingsClicked"/>
-      <TextBox x:Name="Log" Margin="0,12" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Activity"/>
+      <TextBox x:Name="Log" Margin="0,12" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Hidden" AutomationProperties.Name="Activity"/>
     </DockPanel>
 
+    <!-- No scrolling: each page is laid out once and scaled down when the window is smaller. -->
     <DockPanel x:Name="Setup" Visibility="Collapsed">
       <Button DockPanel.Dock="Bottom" Content="Save and continue" Click="SaveClicked"/>
-      <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,0,0,12">
-          <local:Mascot Height="90"/>
-          <TextBlock Text="Choose your AI" FontSize="24" FontWeight="Bold"/>
-          <TextBlock Style="{StaticResource Note}" Text="It plans each step on your screen."/>
-          <ComboBox x:Name="Provider" Margin="0,14,0,0" Padding="8,6" SelectionChanged="ProviderChanged" AutomationProperties.Name="Provider"/>
-          <StackPanel x:Name="CustomRow">
-            <TextBlock Text="Server address (https://…/v1)" Margin="0,12,0,4"/>
-            <TextBox x:Name="CustomUrl" AutomationProperties.Name="Server address"/>
+      <Button x:Name="PageButton" DockPanel.Dock="Bottom" Content="Voice, memory and speech ›" Background="#22FFFFFF" Margin="0,0,0,8" Click="PageClicked"/>
+      <Viewbox StretchDirection="DownOnly" VerticalAlignment="Top" Margin="0,0,0,12">
+        <Grid Width="380">
+          <StackPanel x:Name="PageAI">
+            <local:Mascot Height="80"/>
+            <TextBlock Text="Choose your AI" FontSize="24" FontWeight="Bold"/>
+            <TextBlock Style="{StaticResource Note}" Text="It plans each step on your screen."/>
+            <ComboBox x:Name="Provider" Margin="0,10,0,0" SelectionChanged="ProviderChanged" AutomationProperties.Name="Provider"/>
+            <StackPanel x:Name="CustomRow">
+              <TextBlock Text="Server address (https://…/v1)" Margin="0,10,0,4"/>
+              <TextBox x:Name="CustomUrl" AutomationProperties.Name="Server address"/>
+            </StackPanel>
+            <TextBlock x:Name="KeyLabel" Text="API key" Margin="0,10,0,4"/>
+            <PasswordBox x:Name="Key" AutomationProperties.Name="API key"/>
+            <TextBlock x:Name="KeyNote" Style="{StaticResource Note}"/>
+            <TextBlock Text="Model" Margin="0,10,0,4"/>
+            <TextBox x:Name="Model" AutomationProperties.Name="Model"/>
+            <TextBlock x:Name="ModelNote" Style="{StaticResource Note}"/>
+            <TextBlock x:Name="Problem" Foreground="#FF7B7B" Margin="0,6,0,0"/>
+            <TextBlock Text="What is sent, and to whom" FontWeight="SemiBold" Margin="0,10,0,0"/>
+            <TextBlock x:Name="Privacy" Style="{StaticResource Note}"/>
           </StackPanel>
-          <TextBlock x:Name="KeyLabel" Text="API key" Margin="0,12,0,4"/>
-          <PasswordBox x:Name="Key" AutomationProperties.Name="API key"/>
-          <TextBlock x:Name="KeyNote" Style="{StaticResource Note}"/>
-          <TextBlock Text="Model" Margin="0,12,0,4"/>
-          <TextBox x:Name="Model" AutomationProperties.Name="Model"/>
-          <TextBlock x:Name="ModelNote" Style="{StaticResource Note}"/>
+          <StackPanel x:Name="PageMore" Visibility="Collapsed">
+            <TextBlock Text="Voice, memory and speech" FontSize="22" FontWeight="Bold"/>
           <TextBlock Text="Voice" Margin="0,12,0,4"/>
-          <ComboBox x:Name="VoiceMode" Padding="8,6" AutomationProperties.Name="Voice"/>
+          <ComboBox x:Name="VoiceMode" AutomationProperties.Name="Voice"/>
           <TextBlock Style="{StaticResource Note}" Text="You can also say or type: silent mode, normal mode, talkative mode."/>
           <CheckBox x:Name="Recent" Content="Remember recent tasks" Foreground="White" Margin="0,12,0,0"/>
           <TextBlock Style="{StaticResource Note}" Text="Say “remember …” to save a fact, “forget everything” to clear it. Saved facts (and recent tasks, if ticked) go with requests to your AI provider."/>
-          <TextBlock x:Name="Problem" Foreground="#FF7B7B" Margin="0,8,0,0"/>
-          <TextBlock Text="What is sent, and to whom" FontWeight="SemiBold" Margin="0,16,0,0"/>
-          <TextBlock x:Name="Privacy" Style="{StaticResource Note}"/>
           <TextBlock Style="{StaticResource Note}" Text="Ask “what am I holding?” and OpenClick takes one photo after a 3-second countdown (Esc cancels). The photo goes to your AI provider and is not saved."/>
           <TextBlock Style="{StaticResource Note}" Text="Holding Right Ctrl uses Windows speech recognition, which sends your voice to Microsoft. If it does not work, turn it on in Windows Settings."/>
           <Button Content="Open Windows speech settings" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SpeechSettingsClicked"/>
-        </StackPanel>
-      </ScrollViewer>
+          </StackPanel>
+        </Grid>
+      </Viewbox>
     </DockPanel>
   </Grid>
 </Window>

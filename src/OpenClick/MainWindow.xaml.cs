@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Overlay.DarkTitleBar(this);
         // Small screens at high scaling can be shorter than the usual window.
         var area = SystemParameters.WorkArea;
         MinHeight = Math.Min(MinHeight, area.Height);
@@ -87,6 +88,7 @@ public partial class MainWindow : Window
         VoiceMode.SelectedItem = settings.Talk;
         Recent.IsChecked = settings.RememberRecent;
         Fill();
+        ShowPage(false);
         Home.Visibility = Visibility.Collapsed;
         Setup.Visibility = Visibility.Visible;
         Show();
@@ -116,6 +118,7 @@ public partial class MainWindow : Window
 
     private void SaveClicked(object sender, RoutedEventArgs e)
     {
+        ShowPage(false);   // any problem is shown there
         var p = Chosen;
         var key = Key.Password.Trim();
         if (p.NeedsKey() && key.Length == 0 && settings.Key(p).Length == 0) { Problem.Text = "Paste your API key first."; return; }
@@ -135,6 +138,15 @@ public partial class MainWindow : Window
         settings.Save();
         Key.Password = "";
         ShowHome();
+    }
+
+    private void PageClicked(object sender, RoutedEventArgs e) => ShowPage(PageAI.Visibility == Visibility.Visible);
+
+    private void ShowPage(bool more)
+    {
+        PageAI.Visibility = more ? Visibility.Collapsed : Visibility.Visible;
+        PageMore.Visibility = more ? Visibility.Visible : Visibility.Collapsed;
+        PageButton.Content = more ? "‹ Back to your AI" : "Voice, memory and speech ›";
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();

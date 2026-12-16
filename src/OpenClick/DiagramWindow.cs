@@ -40,6 +40,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
             Background = floating ? Brushes.Transparent : (Brush)Application.Current.Resources["Night"],
         };
         if (floating) { next.WindowStyle = WindowStyle.None; next.AllowsTransparency = true; }
+        else Overlay.DarkTitleBar(next);
         next.Left = centre.X - next.Width / 2;
         next.Top = centre.Y - next.Height / 2;
         next.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) next.Close(); };
@@ -85,7 +86,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         body.Children.Add(name);
         body.Children.Add(text);
         var inside = new StackPanel();
-        var scroll = new ScrollViewer { Content = body, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var scroll = new ScrollViewer { Content = body, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         host.SizeChanged += (_, e) => scroll.MaxHeight = Math.Clamp(e.NewSize.Height * 0.22, 40, 150);   // leave room for the model
         inside.Children.Add(scroll);
         inside.Children.Add(buttons);
