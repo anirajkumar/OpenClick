@@ -140,6 +140,8 @@ final class ComputerUseAgent: ObservableObject {
             var capture = try executor.captureScreen()
             var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling), imageBase64: capture.base64JPEG)]
 
+            var repeatGuard = RepeatGuard()
+
             for _ in 0..<ComputerUseConfig.maxSteps {
                 try Task.checkCancellation()
 
@@ -158,6 +160,11 @@ final class ComputerUseAgent: ObservableObject {
                 guard !turn.toolUses.isEmpty else {
                     finalReply = turn.text
                     finish(.finished)
+                    return
+                }
+
+                if repeatGuard.isStuck(turn.toolUses, screen: capture.base64JPEG) {
+                    finish(.stopped("I kept trying the same thing and nothing changed, so I stopped."))
                     return
                 }
 
@@ -333,6 +340,11 @@ final class ComputerUseAgent: ObservableObject {
                 try Task.checkCancellation()
                 switch command {
                 case .keys(let combo, let times):
+                    if FastCommandParser.needsBrowser(combo), index == 0,
+                       !FastCommandParser.isBrowser(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") {
+                        speakFinal = true
+                        return false   // let Claude work out what it means in this app
+                    }
                     append("Step \(stepCount + 1): press \(combo)" + (times > 1 ? " ×\(times)" : ""))
                     for i in 0..<times {
                         _ = try executor.perform(.key(combo), scaling: scaling)

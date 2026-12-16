@@ -12,6 +12,7 @@ enum ComputerUseProtocolTests {
         testFastCommands()
         testQuestions()
         testWindowRestore()
+        testRepeatGuard()
         testTTS()
         testGaze()
         let big = Data("POST /voice HTTP/1.1\r\nContent-Length: 20000\r\n\r\n".utf8) + Data(count: 20000)
@@ -414,6 +415,21 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(prompt.contains("developed by A. Niraj Kumar"), "identity")
         }
         TestSupport.expect((try? QuestionHeuristic.requestBody(model: "m", messages: [])) != nil, "chat body encodes")
+    }
+
+    private static func testRepeatGuard() {
+        let click = [ToolUseRequest(id: "a", name: "left_click", inputJSON: Data("{\"coordinate\":[1,2]}".utf8))]
+        var stuck = RepeatGuard()
+        TestSupport.expect(!stuck.isStuck(click, screen: "same"), "first")
+        TestSupport.expect(!stuck.isStuck(click, screen: "same"), "one retry is fine")
+        TestSupport.expect(stuck.isStuck(click, screen: "same"), "third identical turn stops")
+        var scrolling = RepeatGuard()
+        for screen in ["a", "b", "c", "d"] {
+            TestSupport.expect(!scrolling.isStuck(click, screen: screen), "a changing screen is progress")
+        }
+        TestSupport.expect(FastCommandParser.needsBrowser("cmd+r") && !FastCommandParser.needsBrowser("cmd+c"), "browser only")
+        TestSupport.expect(FastCommandParser.isBrowser(bundleID: "com.google.Chrome"), "chrome")
+        TestSupport.expect(!FastCommandParser.isBrowser(bundleID: "com.apple.mail"), "mail")
     }
 
     private static func testWindowRestore() {

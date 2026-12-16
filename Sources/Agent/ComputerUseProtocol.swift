@@ -444,6 +444,22 @@ enum SystemActionParser {
     }
 }
 
+// MARK: - Loop guard
+
+/// Catches the model doing the same thing again and again while the screen stays the same.
+struct RepeatGuard {
+    private var last: (actions: Data, screen: String)?
+    private var repeats = 0
+
+    /// True once an identical turn on an identical screen has happened three times running.
+    mutating func isStuck(_ toolUses: [ToolUseRequest], screen: String) -> Bool {
+        let actions = toolUses.reduce(into: Data()) { $0.append(Data($1.name.utf8)); $0.append($1.inputJSON) }
+        repeats = last.map { $0.actions == actions && $0.screen == screen } == true ? repeats + 1 : 0
+        last = (actions, screen)
+        return repeats >= 2
+    }
+}
+
 // MARK: - Spoken replies
 
 enum SpokenText {
@@ -488,6 +504,17 @@ enum FastCommand: Equatable {
 }
 
 enum FastCommandParser {
+    /// Shortcuts that mean something else outside a browser (in Mail ⌘R is Reply, in Finder ⌘D duplicates).
+    static func needsBrowser(_ combo: String) -> Bool {
+        ["cmd+r", "cmd+d", "cmd+y", "cmd+shift+t", "cmd+shift+n"].contains(combo)
+    }
+
+    static func isBrowser(bundleID: String) -> Bool {
+        ["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.Browser",
+         "company.thebrowser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "org.chromium.Chromium",
+         "app.zen-browser.zen"].contains { bundleID.hasPrefix($0) }
+    }
+
     private static let fillers = ["hey click", "okay", "ok", "please", "can you", "could you", "would you", "will you", "i want you to", "just"]
 
     private static let numberWords = ["one": "1", "two": "2", "three": "3", "four": "4", "five": "5",

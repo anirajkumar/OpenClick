@@ -369,6 +369,7 @@ final class VoiceCommandController: ObservableObject {
             if final { self?.deliverPTT() }
         }) else { return }
         if cloudSpeech != nil { recorder.start() }
+        ComputerUseAgent.warmUp()   // connect while you are still talking
         listening = true
         NSSound(named: "Pop")?.play()
     }
