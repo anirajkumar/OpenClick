@@ -21,8 +21,8 @@ final class PhoneRemote: ObservableObject {
             .appendingPathComponent("OpenClick/remote-tls", isDirectory: true)
     }
     /// Tried in order: another program may already hold the first.
-    private static let ports: [UInt16] = [8765, 8766, 8767, 47615, 47616]
-    private var port: UInt16 = 8765
+    private static let ports: [UInt16] = [8766, 8767, 47615, 47616]
+    private var port: UInt16 = 8766
 
     @Published private(set) var link: String?
     @Published private(set) var problem: String?
