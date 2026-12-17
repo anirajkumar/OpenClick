@@ -44,7 +44,11 @@ Pick Silent, Normal or Talkative in the window, or say "silent mode", "normal mo
 
 ## System commands
 
-"Shut down", "restart" and "log out" ask first and act only when you say "confirm" within 20 seconds. "Put the computer to sleep", "turn Wi-Fi off" or "on", "open AirDrop" and "Bluetooth" act at once. They use no AI and no key. macOS asks once before OpenClick may control System Events. When the network drops, a card shows you are offline until it returns.
+"Shut down", "restart" and "log out" ask first; answer "yes", "confirm" or "go ahead" within 30 seconds, or "no" to cancel. "Put the computer to sleep", "turn Wi-Fi off" or "on", "open AirDrop" and "Bluetooth" act at once. They use no AI and no key. macOS asks once before OpenClick may control System Events. When the network drops, a card shows you are offline until it returns.
+
+## Dialogs
+
+If an app holds up a shut down with a question, OpenClick reads it out and asks which button you want. Any time, say "what does this dialog say?" and then the button's name. It uses no AI.
 
 ## Camera
 

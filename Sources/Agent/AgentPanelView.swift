@@ -108,6 +108,11 @@ final class AgentWindowController {
         if let w = window, w.isVisible { hideToBar() } else { show() }
     }
 
+    private func say(_ reply: String) {
+        agent.showReply(reply)
+        Speaker.shared.say(reply)
+    }
+
     private func run(_ command: LocalCommand) {
         let reply: String
         if case .system = command {} else { SystemControl.forget() }
@@ -118,6 +123,15 @@ final class AgentWindowController {
             Speaker.shared.say(reply)
             // A question you must answer has to be seen, even when silent.
             if case .power(let action) = system, action.needsConfirmation { show() }
+            // If an app holds up the shut down with a question, read it out and ask.
+            if system == .confirm {
+                Task { [weak self] in
+                    for _ in 0..<5 {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if let question = DialogReader.ask() { self?.say(question); return }
+                    }
+                }
+            }
             return
         case .talk(let mode):
             UserDefaults.standard.set(mode.rawValue, forKey: TalkMode.key)
@@ -184,7 +198,25 @@ final class AgentWindowController {
                 Speaker.shared.say(last.isEmpty ? "I haven't said anything yet." : last, force: true)
                 return
             }
+            // A dialog was just read out: the name of one of its buttons presses it.
+            if let done = DialogReader.answer(text) { self.say(done); return }
+            if DialogChoice.isAsking(text) { self.say(DialogReader.ask() ?? "I don't see a dialog."); return }
+            // While "Should I shut down?" waits, "yes", "go ahead" or "no" answer it.
+            if SystemControl.isWaiting, let yes = SystemCommand.answer(text) {
+                if yes { self.run(.system(.confirm)); return }
+                let reply = SystemControl.cancel()
+                self.agent.showReply(reply)
+                Speaker.shared.say(reply)
+                return
+            }
             if let local = LocalCommand.parse(text) { self.run(local); return }
+            // A bare "yes go ahead" with nothing asked: no screenshot, no AI.
+            if SystemCommand.answer(text) == true {
+                let reply = "I'm not waiting on anything. Tell me what to do."
+                self.agent.showReply(reply)
+                Speaker.shared.say(reply)
+                return
+            }
             SystemControl.forget()
             // "Type …" is plain dictation: no model, no mouse, no API key.
             if let words = DictationCommand.text(from: text) { self.dictate(words); return }

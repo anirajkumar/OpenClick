@@ -9,13 +9,22 @@ enum SystemControl {
     /// Any other command drops a waiting question, so a later "confirm" can't hit it.
     static func forget() { pending = nil }
 
+    static var isWaiting: Bool {
+        pending.map { Date().timeIntervalSince($0.asked) <= SystemCommand.confirmWindow } ?? false
+    }
+
+    static func cancel() -> String {
+        pending = nil
+        return "Okay, cancelled."
+    }
+
     static func run(_ command: SystemCommand) -> String {
         if command != .confirm { pending = nil }
         switch command {
         case .power(let action):
             guard action.needsConfirmation else { return perform(action) }
             pending = (action, Date())
-            return "Do you want me to \(action.rawValue)? Say confirm within twenty seconds."
+            return "Should I \(action.rawValue)? You have thirty seconds to answer."
         case .confirm:
             defer { pending = nil }
             guard let waiting = pending, Date().timeIntervalSince(waiting.asked) <= SystemCommand.confirmWindow else {

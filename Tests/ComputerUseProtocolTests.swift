@@ -17,6 +17,7 @@ enum ComputerUseProtocolTests {
         testDiagramLibrary()
         testTalkModes()
         testCameraRequest()
+        testDialogChoice()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -567,13 +568,37 @@ enum ComputerUseProtocolTests {
         for (said, command) in [("Shut down", SystemCommand.power(.shutDown)), ("restart my Mac please", .power(.restart)),
                                 ("Hey Click, log out", .power(.logOut)), ("put the computer to sleep", .power(.sleep)),
                                 ("switch off Wi-Fi", .wifi(false)), ("turn wifi on", .wifi(true)), ("enable AirDrop", .airDrop),
-                                ("turn on bluetooth", .bluetooth), ("confirm", .confirm), ("confirm shut down", .confirm)] {
+                                ("turn on bluetooth", .bluetooth), ("confirm", .confirm), ("confirm shut down", .confirm),
+                                ("Yes confirm", .confirm), ("Yes, confirm it.", .confirm), ("yeah do it", .confirm),
+                                ("I confirm", .confirm), ("yes please shut down", .confirm), ("Confirmed", .confirm)] {
             TestSupport.expect(LocalCommand.parse(said) == .system(command), "system command: \(said)")
         }
         for said in ["yes", "shut down the server", "restart the video", "how do I turn off wifi on my phone", "confirm my booking"] {
             TestSupport.expect(LocalCommand.parse(said) == nil, "not a system command: \(said)")
         }
+        for said in ["Yes", "yes.", "Confirm", "go ahead", "Yeah, go ahead", "do it", "okay shut down", "yes please", "Hey Click, proceed"] {
+            TestSupport.expect(SystemCommand.answer(said) == true, "means yes: \(said)")
+        }
+        for said in ["no", "cancel", "No, don't", "never mind", "please don't", "wait"] {
+            TestSupport.expect(SystemCommand.answer(said) == false, "means no: \(said)")
+        }
+        for said in ["open Notes", "what time is it", "yesterday's news"] {
+            TestSupport.expect(SystemCommand.answer(said) == nil, "not an answer: \(said)")
+        }
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
+    }
+
+    private static func testDialogChoice() {
+        let buttons = ["Cancel", "Wait for Claude", "Quit anyway"]
+        TestSupport.expect(DialogChoice.pick("Cancel.", from: buttons) == 0, "cancel")
+        TestSupport.expect(DialogChoice.pick("wait", from: buttons) == 1, "first word")
+        TestSupport.expect(DialogChoice.pick("click quit anyway", from: buttons) == 2, "full name")
+        for said in ["yes", "go ahead", "open Notes", "qui"] {
+            TestSupport.expect(DialogChoice.pick(said, from: buttons) == nil, "presses nothing: \(said)")
+        }
+        TestSupport.expect(DialogChoice.pick("save", from: ["Save as", "Save all"]) == nil, "ambiguous")
+        TestSupport.expect(DialogChoice.isAsking("What does this dialog say?") && DialogChoice.isAsking("read the popup"), "asking")
+        TestSupport.expect(!DialogChoice.isAsking("what does this page say"), "not a dialog")
     }
 
     private static func testCameraRequest() {

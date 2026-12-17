@@ -1369,7 +1369,7 @@ enum LocalCommand: Equatable {
         • Tabs: new, close, next, previous, reopen closed, private window, bookmark, history
         • Editing: copy, cut, paste, undo, redo, select all, save, find, print, press Enter
         • Moving around: scroll up or down, top or bottom of page, back, forward, zoom, full screen
-        • Mac: shut down, restart, log out (say “confirm”), sleep, Wi-Fi on or off, AirDrop, Bluetooth, volume, mute, time, date, battery, screenshot, Spotlight, Mission Control, lock screen
+        • Mac: shut down, restart, log out (it asks first), sleep, Wi-Fi on or off, AirDrop, Bluetooth, volume, mute, time, date, battery, screenshot, Spotlight, Mission Control, lock screen
         • Voice: “type …”, “repeat that”, Calculator sums, “stop listening”
 
         With Claude: questions, and tasks that need to look at the screen, like filling a form or finding an email. I ask before anything destructive.
