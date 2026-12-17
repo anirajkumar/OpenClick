@@ -55,6 +55,11 @@ final class CameraShot: NSObject, AVCapturePhotoCaptureDelegate {
         preview.frame = view.bounds
         preview.videoGravity = .resizeAspectFill
         view.layer?.addSublayer(preview)
+        // Show the scene the right way round (writing reads correctly), in the preview and the photo.
+        for connection in [preview.connection, output.connection(with: .video)].compactMap({ $0 }) where connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
         label.font = .systemFont(ofSize: 14, weight: .bold)
         label.textColor = .white
         label.alignment = .center

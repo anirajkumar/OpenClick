@@ -28,6 +28,8 @@ enum ComputerUseProtocolTests {
         testOfflineVoice()
         testLogAndChat()
         testCameraFlow()
+        testDailyCompaction()
+        testUnfinishedTask()
         testWhatsAppActions()
         testWhatsAppAndEmail()
         testMailAndMessages()
@@ -544,10 +546,10 @@ enum ComputerUseProtocolTests {
         _ = MemoryCommand.remember("my editor is Zed").apply(to: &memory)
         _ = MemoryCommand.remember("My editor is Zed").apply(to: &memory)
         TestSupport.expectEqual(memory.facts.count, 1)
-        for i in 0..<30 { memory.record(task: "task \(i)", result: "ok") }
+        for i in 0...Memory.maxRecent { memory.record(task: "task \(i)", result: "ok") }
         TestSupport.expectEqual(memory.recent.count, Memory.maxRecent)
-        TestSupport.expect(!memory.context(includeRecent: false).contains("task 29"), "recent stays out unless on")
-        TestSupport.expect(memory.context(includeRecent: true).contains("task 29"), "recent when on")
+        TestSupport.expect(!memory.context(includeRecent: false).contains("task \(Memory.maxRecent)"), "recent stays out unless on")
+        TestSupport.expect(memory.context(includeRecent: true).contains("task \(Memory.maxRecent)"), "recent when on")
 
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/memory.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
@@ -702,12 +704,35 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(!WhatsAppRequest.matches("what is WhatsApp") && !WhatsAppRequest.matches("open whatsapp"), "left alone")
     }
 
+    private static func testUnfinishedTask() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("openclick-test-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let left = UnfinishedTask(task: "open notes and write a list", done: ["Step 1: open Notes"], at: Date(timeIntervalSince1970: 1_000))
+        left.save(to: file)
+        TestSupport.expect(UnfinishedTask.load(from: file, now: left.at.addingTimeInterval(60)) == left, "survives a restart")
+        TestSupport.expect(UnfinishedTask.load(from: file, now: left.at.addingTimeInterval(13 * 3600)) == nil, "too old")
+        UnfinishedTask.clear(file)
+        TestSupport.expect(UnfinishedTask.load(from: file, now: left.at) == nil, "cleared")
+    }
+
+    private static func testDailyCompaction() {
+        var memory = Memory()
+        memory.record(task: "open notes", result: "Opened.", day: "2026-01-01")
+        memory.record(task: "play music", result: "Playing.", day: "2026-01-02")
+        TestSupport.expect(memory.toCompact(today: "2026-01-02")?.contains("open notes") == true, "older days only")
+        TestSupport.expect(memory.toCompact(today: "2026-01-02")?.contains("play music") == false, "today stays")
+        memory.compacted("Uses Notes.", today: "2026-01-02")
+        TestSupport.expect(memory.recent.count == 1 && memory.context(includeRecent: true).contains("Uses Notes.")
+            && !memory.context(includeRecent: false).contains("Uses Notes."), "summarised")
+        TestSupport.expect(memory.toCompact(today: "2026-01-02") == nil, "once a day")
+    }
+
     private static func testCameraFlow() {
         TestSupport.expect(CameraRequest.matches("Can you see me?") && CameraRequest.isOpeningOnly("Can you see me?"), "open and wait")
         TestSupport.expect(!CameraRequest.isOpeningOnly("what am I holding") && CameraRequest.isAboutView("what is this"), "asking takes a photo")
         TestSupport.expect(CameraRequest.wantsVideo("watch me and tell me what am I doing") && !CameraRequest.wantsVideo("what am I holding"), "video only for movement")
         TestSupport.expect(CameraRequest.isClose("close the camera") && CameraRequest.isClose("Stop watching me.") && !CameraRequest.isClose("close safari"), "close")
-        TestSupport.expect(!CameraRequest.isAboutView("open notes") && !CameraRequest.isAboutView("remind me to stretch"), "other commands pass")
+        TestSupport.expect(!CameraRequest.isAboutView("open notes") && !CameraRequest.isAboutView("remind me to stretch") && !CameraRequest.isAboutView("tell me a joke"), "other commands pass")
     }
 
     private static func testLogAndChat() {

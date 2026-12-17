@@ -42,7 +42,7 @@ enum CameraRequest {
     /// While the camera is open, is this about what it sees?
     static func isAboutView(_ task: String) -> Bool {
         !has(task, #"^(hey click )?(please )?(open|send|message|text|search|email|play|close|quit|remind|call|type)\b"#)
-            && has(task, #"\b(this|these|that|see|look|looking|watch|holding|wearing|showing|read|me|i|i'm|my hand|color|colour)\b"#)
+            && has(task, #"\b(this|these|that|see|look|looking|watch|holding|wearing|showing|read|my hand|color|colour)\b"#)
     }
 
     static let prompt = """

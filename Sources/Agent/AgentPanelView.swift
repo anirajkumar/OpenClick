@@ -268,6 +268,10 @@ final class AgentWindowController {
                 self.agent.resume(apiKey: ComputerUseAgent.storedAPIKey(), model: ComputerUseAgent.storedModel())
                 return
             }
+            if !self.agent.isRunning, self.agent.interrupted == nil, Tutorial.isResume(text) {
+                self.say("There's nothing to resume.")
+                return
+            }
             // While "Should I shut down?" waits, "yes", "go ahead" or "no" answer it.
             if SystemControl.isWaiting, let yes = SystemCommand.answer(text) {
                 if yes { self.run(.system(.confirm)); return }

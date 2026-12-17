@@ -94,6 +94,10 @@ Also on WhatsApp: "send the invoice PDF to Murali on WhatsApp" or "send my lates
 
 Off unless you tick "Keep a log on this Mac" in Settings. It records what you said, what OpenClick did and said, in `~/Library/Logs/OpenClick/openclick.log` (at most two 1 MB files). It can contain names and message words; it never contains keys or screenshots and is not uploaded. Lines mentioning passwords or codes, and dictated text, are left out.
 
+If a task is cut off (you moved the mouse, pressed Esc, or OpenClick restarted), say "resume" within 12 hours. The unfinished task and its steps are kept on your Mac until it finishes.
+
+With "Remember my recent tasks" on, the first request of each day condenses earlier days into a short summary (one small AI call), so the history stays short.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". The preview stays open until you close it (see above); when your question opens it, it counts down from three. Only the photos taken when you ask are sent to your AI provider and are not saved. macOS asks for camera permission the first time.

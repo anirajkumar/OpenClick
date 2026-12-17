@@ -1862,3 +1862,29 @@ enum WhatsAppRequest {
                        options: .regularExpression) != nil
     }
 }
+
+/// The task in hand, kept on this Mac until it finishes, so "resume" works even after a restart.
+struct UnfinishedTask: Codable, Equatable {
+    var task: String
+    var done: [String]
+    var at: Date
+
+    static var file: URL { Memory.defaultFile.deletingLastPathComponent().appendingPathComponent("unfinished.json") }
+
+    static func load(from file: URL = file, now: Date = Date()) -> UnfinishedTask? {
+        guard let saved = try? JSONDecoder().decode(UnfinishedTask.self, from: Data(contentsOf: file)),
+              now.timeIntervalSince(saved.at) < 12 * 3600 else { return nil }
+        return saved
+    }
+
+    func save(to file: URL = file) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        let files = FileManager.default
+        try? files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if files.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600]) {
+            try? files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    static func clear(_ file: URL = file) { try? FileManager.default.removeItem(at: file) }
+}

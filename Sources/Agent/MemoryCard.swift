@@ -8,8 +8,8 @@ struct MemoryFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Remember my recent tasks", isOn: $rememberRecent).font(.system(size: 12))
-                .onChange(of: rememberRecent) { on in if !on { change { $0.recent = [] } } }
-            Text("Kept in a file on this Mac. It goes along with requests to your AI provider. Say “remember …” to add a fact.")
+                .onChange(of: rememberRecent) { on in if !on { change { $0.recent = []; $0.summary = nil } } }
+            Text("Kept in a file on this Mac, summarised once a day. It goes along with requests to your AI provider. Say “remember …” to add a fact.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(memory.facts, id: \.self) { fact in
                 HStack {

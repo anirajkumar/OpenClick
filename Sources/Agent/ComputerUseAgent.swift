@@ -114,7 +114,9 @@ final class ComputerUseAgent: ObservableObject {
         }
 
         log = []
+        compactMemory(apiKey: apiKey)
         currentTask = trimmedTask
+        if DictationCommand.text(from: trimmedTask) == nil { UnfinishedTask(task: trimmedTask, done: [], at: Date()).save() }
         stepCount = 0
         finalReply = ""
         speakFinal = true
@@ -153,18 +155,21 @@ final class ComputerUseAgent: ObservableObject {
         phase = newPhase
         switch newPhase {
         case .finished:
+            UnfinishedTask.clear()
             append("Done.")
             // Dictated words are never kept.
             if UserDefaults.standard.bool(forKey: Memory.recentKey), !currentTask.isEmpty,
                DictationCommand.text(from: currentTask) == nil {
                 var memory = Memory.load()
-                memory.record(task: currentTask, result: finalReply)
+                memory.record(task: currentTask, result: finalReply, day: UsageLog.day(Date()))
                 memory.save()
             }
         case .stopped(let reason):
             if !currentTask.isEmpty { interrupted = (currentTask, log.filter { $0.hasPrefix("Step ") }) }
             append(reason)
-        case .failed(let message): append("Error: \(message)")
+        case .failed(let message):
+            UnfinishedTask.clear()
+            append("Error: \(message)")
         default: break
         }
     }
@@ -288,12 +293,37 @@ final class ComputerUseAgent: ObservableObject {
     private struct TookOver: Error {}
     private var currentTask = ""
 
+    private var compacting = false
+
+    /// Once a day, on the first request: fold earlier days into a short summary. A failure just tries again later.
+    private func compactMemory(apiKey: String) {
+        let today = UsageLog.day(Date())
+        guard !compacting, UserDefaults.standard.bool(forKey: Memory.recentKey),
+              let history = Memory.load().toCompact(today: today),
+              var request = try? JSONSerialization.jsonObject(with: QuestionHeuristic.requestBody(
+                  model: ComputerUseConfig.chatModel, messages: [ComputerUseProtocol.userTextMessage(history)])) as? [String: Any]
+        else { return }
+        request["system"] = Memory.compactPrompt
+        request["max_tokens"] = 600
+        guard let body = try? JSONSerialization.data(withJSONObject: request) else { return }
+        compacting = true
+        Task {
+            defer { compacting = false }
+            guard let data = try? await Self.send(body: body, apiKey: apiKey, onRetry: { _ in }),
+                  let notes = try? ComputerUseProtocol.parseResponse(data).text, !notes.isEmpty,
+                  UserDefaults.standard.bool(forKey: Memory.recentKey) else { return }
+            var memory = Memory.load()
+            memory.compacted(notes, today: today)
+            memory.save()
+        }
+    }
+
     private func remembered() -> String {
         let text = Memory.load().context(includeRecent: UserDefaults.standard.bool(forKey: Memory.recentKey))
         return text.isEmpty ? "" : "\n\n" + text
     }
     /// A task stopped partway, so that "resume" can finish it. Kept in memory only.
-    private(set) var interrupted: (task: String, done: [String])?
+    private(set) var interrupted: (task: String, done: [String])? = UnfinishedTask.load().map { ($0.task, $0.done) }
     private var resumeNote: String?
 
     func resume(apiKey: String, model: String) {
@@ -819,6 +849,9 @@ final class ComputerUseAgent: ObservableObject {
 
     private func append(_ line: String) {
         log.append(line)
+        if line.hasPrefix("Step "), !currentTask.isEmpty, DictationCommand.text(from: currentTask) == nil {
+            UnfinishedTask(task: currentTask, done: log.filter { $0.hasPrefix("Step ") }.suffix(15).map { $0 }, at: Date()).save()
+        }
         AppLog.write("did", line)
     }
 
