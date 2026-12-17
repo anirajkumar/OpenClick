@@ -1,10 +1,17 @@
-; Per-user installer: no administrator rights needed. Build: makensis installer/OpenClick.nsi
+; Per-user installer: no administrator rights needed. Build: ./build.sh (passes VERSION)
 Unicode true
 !include "MUI2.nsh"
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenClick"
 
 Name "OpenClick"
-OutFile "..\dist\OpenClick-Setup.exe"
+OutFile "..\dist\OpenClick-Setup-${VERSION}.exe"
+; Shown under the file's Properties > Details.
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "OpenClick"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "OpenClick installer"
+VIAddVersionKey "LegalCopyright" "A. Niraj Kumar"
 InstallDir "$LOCALAPPDATA\Programs\OpenClick"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -28,6 +35,7 @@ Section
   CreateShortcut "$SMPROGRAMS\OpenClick.lnk" "$INSTDIR\OpenClick.exe"
   CreateShortcut "$DESKTOP\OpenClick.lnk" "$INSTDIR\OpenClick.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "OpenClick"
+  WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayIcon" "$INSTDIR\OpenClick.exe"
   WriteRegStr HKCU "${UNINSTALL}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${UNINSTALL}" "Publisher" "A. Niraj Kumar"

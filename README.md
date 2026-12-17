@@ -17,7 +17,7 @@ Needs the .NET 10 SDK (Microsoft's build) and NSIS. Works on Windows and macOS:
 ./build.sh
 ```
 
-The installer is `dist/OpenClick-Setup.exe`. It is not code-signed.
+The installer is `dist/OpenClick-Setup-<version>.exe`. It is not code-signed.
 `.github/workflows/build.yml` builds the same file on a Windows runner.
 
 ## Privacy

@@ -1,7 +1,7 @@
 # Trying OpenClick on Windows 11
 
 ## Install
-1. Run `OpenClick-Setup.exe`. It is not signed yet, so Windows shows "Windows protected your PC":
+1. Run `OpenClick-Setup-<version>.exe`. It is not signed yet, so Windows shows "Windows protected your PC":
    click **More info**, then **Run anyway**. (If Smart App Control is on, it blocks the file with no such button. Tell us.)
 2. No administrator password is needed.
 3. Choose your AI and paste **your own** API key. Claude is recommended. The provider charges you for use.
