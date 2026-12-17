@@ -503,3 +503,22 @@ public class TeachingTests
         Assert.DoesNotContain("teaching the user", Protocol.RequestBody("m", []));
     }
 }
+
+public class FollowTests
+{
+    private static readonly Scaling Screen = Scaling.For(1920, 1080);
+
+    [Fact]
+    public void ReadsTheNextAction()
+    {
+        var next = Tutorial.ReadProgress("""{"done":false,"title":"Open Start","detail":"Click Start.","box":[10,10,50,40]}""", Screen)!;
+        Assert.Equal((false, "Open Start"), (next.Done, next.Step!.Title));
+        Assert.NotNull(next.Circle);
+        Assert.Null(Tutorial.ReadProgress("""{"title":"a","detail":"b","box":null}""", Screen)!.Circle);
+        Assert.True(Tutorial.ReadProgress("""{"done":true}""", Screen)!.Done);
+        Assert.Null(Tutorial.ReadProgress("""{"title":""}""", Screen));
+        var prompt = Tutorial.FollowPrompt("x", [new("a", "b")], []);
+        Assert.Contains("Instructions already given, oldest first: none", prompt);
+        Assert.Equal(25, Tutorial.MaxLooks);
+    }
+}

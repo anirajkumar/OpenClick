@@ -15,6 +15,8 @@ internal sealed class InputHooks : IDisposable
     private uint lastMove;
 
     public event Action? EscapePressed, MouseTaken, TalkStarted, TalkEnded, TalkCancelled;
+    /// A click or Enter outside OpenClick. Only that it happened, never what was typed.
+    public event Action? Acted;
 
     public InputHooks()
     {
@@ -41,6 +43,7 @@ internal sealed class InputHooks : IDisposable
             {
                 var down = wParam is 0x100 or 0x104;
                 if (down && key.vkCode == Escape) EscapePressed?.Invoke();
+                if (down && key.vkCode == 0x0D && !Ours(Native.GetForegroundWindow())) Acted?.Invoke();
                 if (key.vkCode == RightCtrl)
                 {
                     if (down && !talking) { talking = true; TalkStarted?.Invoke(); }
@@ -68,9 +71,16 @@ internal sealed class InputHooks : IDisposable
                     if (travelled > Tolerance) { travelled = 0; MouseTaken?.Invoke(); }
                 }
                 else if (wParam is 0x201 or 0x204 or 0x207) MouseTaken?.Invoke();
+                else if (wParam == 0x202 && !Ours(Native.WindowFromPoint(info.pt))) Acted?.Invoke();
             }
         }
         return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+    }
+
+    private static bool Ours(IntPtr window)
+    {
+        Native.GetWindowThreadProcessId(window, out var pid);
+        return pid == Environment.ProcessId;
     }
 
     public void Dispose()

@@ -54,7 +54,7 @@ public partial class MainWindow : Window
             if (size >= 50) Face.Height = size;
         };
         tour = new(voice);
-        guide = new(Locate, marks => tour.Show(marks, settings.Talk, quiet: true), () => tour.Close(),
+        guide = new(Follow, mark => tour.Show(new ScreenTour("", [mark]), settings.Talk, quiet: true), () => tour.Close(),
             line => _ = voice.Say(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
         offline = new(line => _ = voice.Say(line, settings.Talk));
@@ -65,6 +65,7 @@ public partial class MainWindow : Window
         // Hooks call back inside Windows' input path, so only post work and return.
         hooks.EscapePressed += () => Later(() => { voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
+        hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
         hooks.TalkCancelled += () => Later(() => _ = TalkEnd(false));
@@ -387,19 +388,16 @@ public partial class MainWindow : Window
         Answer(reply, speak);
     }
 
-    /// Where on screen a guide step happens, or null when it isn't visible.
-    private async Task<ScreenTour?> Locate(string step, CancellationToken cancel)
+    /// One look at the screen for a guide that is following along. Nothing is clicked.
+    private async Task<Progress?> Follow(string question, CancellationToken cancel)
     {
         var current = settings.Current;
         if (running != null || (current.Provider.NeedsKey() && current.ApiKey.Length == 0)) return null;
         tour.Close();
         var shot = new Desktop().Capture();
-        var question = $"Mark only the one thing to click or type in for this step: {step}\n" +
-            "If it is not visible right now, reply {\"summary\":\"\",\"marks\":[]}. Never mark the \"OpenClick guide\" window.";
         var client = new ModelClient(current) { Used = Count };
-        var reply = await client.Send(ScreenTour.RequestBody(question, shot.Base64Jpeg), _ => { }, cancel);
-        var found = ScreenTour.Parse(Protocol.ParseResponse(reply).Text, shot.Scaling);
-        return found == null ? null : found with { Marks = found.Marks.Take(1).ToList() };
+        var reply = await client.Send(Tutorial.FollowBody(question, shot.Base64Jpeg), _ => { }, cancel);
+        return Tutorial.ReadProgress(Protocol.ParseResponse(reply).Text, shot.Scaling);
     }
 
     /// Says a lesson's step and circles its target, then waits until it has been heard or read.
