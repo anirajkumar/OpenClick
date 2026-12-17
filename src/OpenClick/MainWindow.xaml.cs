@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -272,6 +272,7 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
         if (messages.Checking is { } toCheck)
         {
@@ -341,6 +342,8 @@ public partial class MainWindow : Window
         var messaging = MessageRequest.IsMessaging(task) || task.StartsWith("Find a chat in WhatsApp.");   // its words must not set off a camera, drawing or tour
         var mail = !teaching && !Tutorial.Matches(task) && EmailSettings.IsMailRequest(task);   // goes to the agent
         messaging |= mail;
+        var whatsApp = !teaching && !Tutorial.Matches(task) && WhatsAppRequest.Matches(task);   // the agent, with WhatsApp in front
+        messaging |= whatsApp;
         var email = new EmailSettings(settings.Mail, EmailSettings.ParseAccounts(settings.MailAccounts));
         var plain = !teaching && !messaging && !Tutorial.Matches(task) && note == null;
         // After a question, "ok" is an answer; otherwise there is nothing to do.
@@ -359,6 +362,7 @@ public partial class MainWindow : Window
             return;
         }
         if (note == null && email.OpenRequest(task) is { } inbox) { OpenMail(EmailSettings.Inbox(inbox.Provider, inbox.Account)); return; }
+        if (note == null && !mail && FileSend.Parse(task) is { } send) { Own(task); _ = SendFile(send); return; }
         if (note == null && !mail && DirectMessage.Parse(task) is { } direct) { Own(task); _ = Deliver(messages.Start(direct)); return; }
         if (note == null && !mail && MessageRequest.Parse(task) is { } message)
         {
@@ -406,9 +410,22 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!messaging && Camera.IsOpeningOnly(task))
+        {
+            try { await CameraShot.Open(CancellationToken.None); Answer("I can see you. Show me and ask, and say close the camera when you're done."); }
+            catch (ApiException e) { Answer(e.Message); }
+            return;
+        }
+
         var current = settings.Current;
         if (current.Provider.NeedsKey() && current.ApiKey.Length == 0) { ShowSettings(); Problem.Text = "Add your AI provider key first."; return; }
         if (!hooks.Ready) { Note("Cannot run: Esc and mouse stopping are not available."); return; }
+
+        if (whatsApp && note == null)
+        {
+            try { Process.Start(new ProcessStartInfo("whatsapp:") { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) { Answer("I couldn't open WhatsApp."); return; }
+        }
 
         var cancel = running = new CancellationTokenSource();
         Go.IsEnabled = false;
@@ -427,18 +444,20 @@ public partial class MainWindow : Window
             var facts = memory.Context(settings.RememberRecent);
             if (facts.Length > 0) facts = "\n\n" + facts;
 
-            string? photo = null;
-            if (!messaging && Camera.Matches(task))
+            string[]? frames = null;
+            if (!messaging && (Camera.Matches(task) || (CameraShot.IsOpen && Camera.IsAboutView(task))))
             {
                 hud.Say("Taking a photo… press Esc to cancel");
-                photo = await CameraShot.Take(cancel.Token);
+                // A moment to get ready when the camera has only just opened.
+                frames = await CameraShot.Take(Camera.WantsVideo(task) ? 4 : 1, CameraShot.IsOpen ? 0 : 3, cancel.Token);
                 hud.Say("Looking… press Esc to stop");
             }
+            var photo = frames?[0];
 
             if (photo != null && !Diagram.Matches(task))
             {
                 var about = context.Length > 0 ? "\n\nJust talked about: " + context : "";
-                reply = Protocol.ParseResponse(await Send(Camera.RequestBody(task + about + facts, photo))).Text;
+                reply = Protocol.ParseResponse(await Send(Camera.RequestBody(task + about + facts, frames!))).Text;
                 cancel.Token.ThrowIfCancellationRequested();
                 if (reply.Length == 0) throw new ApiException("I couldn't make out the photo. Please try again.");
                 Keep(task, reply);   // the words are kept for follow-ups; the photo is not
@@ -492,7 +511,7 @@ public partial class MainWindow : Window
                 var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative,
                     approve: settings.AskFirst && settings.AllowControl ? Approve : null,
                     teach: teaching ? Teach : null);
-                reply = await Task.Run(() => agent.Run(task + (note ?? "") + (mail ? "\n\n" + email.Prompt : "") + facts, context, cancel.Token), cancel.Token);
+                reply = await Task.Run(() => agent.Run(task + (note ?? "") + (mail ? "\n\n" + email.Prompt : "") + (whatsApp ? "\n\n" + WhatsAppRequest.Rules : "") + facts, context, cancel.Token), cancel.Token);
                 Keep(task, reply);
             }
             if (settings.RememberRecent)
@@ -616,6 +635,16 @@ public partial class MainWindow : Window
         try { Answer(await calendar.Perform(item)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Answer("I couldn't save that: " + e.Message); }
         ShowHome();
+    }
+
+    private async Task SendFile(FileSend send)
+    {
+        if (await Messages.Newest(send) is not { } file)
+        {
+            Answer($"I couldn't find that {send.Kind} in your Desktop, Documents, Downloads or Pictures.");
+            return;
+        }
+        await Deliver(messages.Start(new DirectMessage(send.To, ""), file));
     }
 
     private Task Deliver(Messages.Outcome outcome)

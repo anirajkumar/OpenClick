@@ -125,6 +125,8 @@ internal sealed class Desktop : IDesktop
         return new() { type = 1, u = new() { ki = new() { wVk = vk, wScan = scan, dwFlags = flags } } };
     }
 
+    internal static void Paste() => Press([0x11, 0x56]);
+
     internal static void PressEnter() => Press([0x0D]);
 
     private static void Press(ushort[] keys) =>

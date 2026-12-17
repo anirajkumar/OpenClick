@@ -45,10 +45,10 @@ public record DirectMessage(string To, string Words)
             or "correct" or "confirm" or "send" or "send it" or "send the message" or "yes go ahead" or "go ahead";
 
     /// Opens the chat and stops there: you say whether it's the right person before anything is typed.
-    public string FindChatTask(string? known) =>
+    public string FindChatTask(string? known, string? file = null) =>
         $"Find a chat in WhatsApp. WhatsApp is open: click its search field, type {known ?? To}, and click the matching chat " +
         "with the most recent message, then click its message box. Do not type the message and never press Return. " +
-        "Reply exactly: I've opened FULL NAME. Is this the right one?";
+        "Reply exactly: I've opened FULL NAME. Is this the right one?" + (file == null ? "" : $" I'll send {FileSend.Plain(file)}.");
 
     /// The chat name in that reply.
     public static string? OpenedChat(string reply)
@@ -62,4 +62,55 @@ public static class ContactChoice
 {
     public static bool IsName(string to) => !Regex.IsMatch(to,
         @"^(him|her|them)$|\b(person|contact|chat|screen|on|message|whatsapp|slack|telegram|discord|signal|teams)\b", RegexOptions.IgnoreCase);
+}
+
+/// "Send the invoice PDF to Murali on WhatsApp": which file, and who to.
+public record FileSend(IReadOnlyList<string> Words, string Kind, string To)
+{
+    private static readonly string[] Pictures = [".jpg", ".jpeg", ".png", ".heic"];
+    private static readonly Dictionary<string, string[]> Kinds = new()
+    {
+        ["file"] = [], ["pdf"] = [".pdf"], ["photo"] = Pictures, ["picture"] = Pictures,
+        ["image"] = [.. Pictures, ".gif", ".webp"], ["screenshot"] = [".png", ".jpg"], ["video"] = [".mp4", ".mov", ".m4v"],
+        ["document"] = [".pdf", ".doc", ".docx", ".txt", ".rtf", ".xls", ".xlsx", ".ppt", ".pptx", ".csv"],
+    };
+
+    public static FileSend? Parse(string raw)
+    {
+        var text = DirectMessage.Heard(raw).Trim('.', '!', '?', ' ');
+        var m = Regex.Match(text, @"^(?:hey click[, ]+)?(?:please |can you |could you )?(?:send|share) (.*?)\b(file|pdf|photo|picture|image|screenshot|video|document)\b(.*?) to (.+?) (?:on|in|via|through) whatsapp$",
+            RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        string[] skip = ["the", "my", "a", "an", "latest", "last", "recent", "that", "this", "file", "called", "named", "of", "new", "newest"];
+        var words = Regex.Split((m.Groups[1].Value + " " + m.Groups[3].Value).ToLowerInvariant(), @"[^\p{L}\p{N}]+")
+            .Where(w => w.Length > 0 && !skip.Contains(w)).ToList();
+        return new(words, m.Groups[2].Value.ToLowerInvariant(), m.Groups[4].Value);
+    }
+
+    /// Whether a file answers the request, by its name.
+    public bool Fits(string name)
+    {
+        var lower = name.ToLowerInvariant();
+        if (Kind == "screenshot" && !(lower.StartsWith("screenshot") || lower.StartsWith("screen shot"))) return false;
+        if (Kinds[Kind] is { Length: > 0 } allowed && !allowed.Contains(Path.GetExtension(lower))) return false;
+        return Words.All(lower.Contains);
+    }
+
+    /// A file name is data: keep it from reading as an instruction.
+    public static string Plain(string name) =>
+        new([.. name.Where(c => char.IsLetterOrDigit(c) || " ._-".Contains(c)).Take(60)]);
+}
+
+/// Anything else to do inside WhatsApp: read, search, reply, call.
+public static class WhatsAppRequest
+{
+    public static bool Matches(string raw)
+    {
+        var t = DirectMessage.Heard(raw).ToLowerInvariant();
+        return t.Contains("whatsapp")
+            && !Regex.IsMatch(t, @"^(hey click[, ]+)?(what is|what's|how|why|who (made|owns))\b")
+            && Regex.IsMatch(t, @"\b(read|check|show|search|find|call|reply|forward|send|share|unread|did .+ (say|send)|messaged|voice note|mute|archive)\b");
+    }
+
+    public const string Rules = "This is in WhatsApp, which is open. Never send, delete, forward or call unless the user asked for exactly that.";
 }

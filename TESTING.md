@@ -63,7 +63,9 @@
 46. [ ] Settings > page 2: pick Gmail, add "work = <address>". "Open my work email". "Find the last email about invoices". "Write an email to <test address> saying hello": it stays unsent; "send it" asks approval.
 47. [ ] WhatsApp desktop signed in, test chat only: "send <name> on WhatsApp a message saying test". It opens the most recent matching chat without typing and asks "Is this the right one?". "Yes" types and sends it. Repeat with "no" (it asks for the full name) and "cancel".
 48. [ ] Settings > Safety: tick the log, say a few things (include the word password), "Show log", "Delete log".
-49. [ ] Uninstall from Settings > Apps removes it.
+49. [ ] Test chat only: "send my latest screenshot to <name> on WhatsApp", answer "yes". Check the file arrived and your clipboard is what it was. Also "read my unread WhatsApp messages".
+50. [ ] "Can you see me?" opens a preview that stays. "What am I holding?", "watch me, what am I doing?", then "close the camera". Open again and close with the button, then with Esc.
+51. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

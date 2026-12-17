@@ -1,4 +1,4 @@
-// One photo, on request: a preview with a short countdown, then the camera is switched off. Nothing is saved.
+// A preview that stays until closed. A picture is taken only when you ask something; nothing is sent otherwise or saved.
 using System;
 using System.IO;
 using System.Linq;
@@ -20,14 +20,22 @@ namespace OpenClick;
 
 internal static class CameraShot
 {
-    /// Returns a JPEG as base64. Cancelling (Esc) closes the camera without taking it.
-    public static async Task<string> Take(CancellationToken cancel)
+    private const string Hint = "Ask me anything · say “close the camera”";
+    private static Window? window;
+    private static MediaCapture? camera;
+    private static MediaFrameReader? reader;
+    private static TextBlock? label;
+    private static volatile BitmapSource? latest;
+
+    public static bool IsOpen => window != null;
+
+    public static async Task Open(CancellationToken cancel)
     {
-        Window? window = null;
-        MediaFrameReader? reader = null;
-        var camera = new MediaCapture();
+        if (IsOpen) return;
         try
         {
+            latest = null;
+            camera = new MediaCapture();
             await camera.InitializeAsync(new MediaCaptureInitializationSettings
             { StreamingCaptureMode = StreamingCaptureMode.Video, MemoryPreference = MediaCaptureMemoryPreference.Cpu });
             var source = camera.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color)
@@ -36,20 +44,26 @@ internal static class CameraShot
             cancel.ThrowIfCancellationRequested();
 
             var preview = new Image { Stretch = Stretch.UniformToFill };
-            var label = new TextBlock
-            { Foreground = Brushes.White, FontSize = 22, FontWeight = FontWeights.Bold, TextAlignment = TextAlignment.Center,
-              VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 0, 14) };
+            label = new TextBlock
+            { Text = Hint, Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.Bold, TextAlignment = TextAlignment.Center,
+              VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 0, 10) };
+            var close = new Button { Content = "✕", Width = 30, Height = 26, Margin = new(8),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+            System.Windows.Automation.AutomationProperties.SetName(close, "Close the camera");
+            close.Click += (_, _) => Close();
             var grid = new Grid { Background = Brushes.Black, ClipToBounds = true };
             grid.Children.Add(preview);
             grid.Children.Add(label);
-            window = Overlay.Make();
-            window.Width = 480;
-            window.Height = 360;
-            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            window.Content = grid;
+            grid.Children.Add(close);
+            var area = SystemParameters.WorkArea;
+            window = new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Topmost = true, ShowInTaskbar = false, ShowActivated = false,
+                Width = 400, Height = 300, Left = area.Right - 420, Top = area.Bottom - 320, Content = grid,
+            };
+            window.MouseLeftButtonDown += (s, _) => ((Window)s).DragMove();
             window.Show();
 
-            BitmapSource? latest = null;
             reader.FrameArrived += (sender, _) =>
             {
                 using var frame = sender.TryAcquireLatestFrame();
@@ -63,26 +77,48 @@ internal static class CameraShot
                 preview.Dispatcher.BeginInvoke(() => preview.Source = picture);
             };
             if (await reader.StartAsync() != MediaFrameReaderStartStatus.Success) throw new ApiException("I couldn't use the camera. Is another app using it?");
-            for (var seconds = 3; seconds > 0; seconds--)
-            {
-                label.Text = $"Photo in {seconds} · Esc to cancel";
-                await Task.Delay(1000, cancel);
-            }
-            var photo = latest ?? throw new ApiException("The camera sent no picture.");
-            SystemSounds.Asterisk.Play();
-            return Shrink(photo);
         }
         catch (UnauthorizedAccessException)
         {
+            Close();
             throw new ApiException("Turn on camera access for desktop apps in Windows Settings > Privacy & security > Camera.");
         }
-        catch (System.Runtime.InteropServices.COMException) { throw new ApiException("I couldn't use the camera."); }
-        finally
+        catch (System.Runtime.InteropServices.COMException) { Close(); throw new ApiException("I couldn't use the camera."); }
+        catch { Close(); throw; }
+    }
+
+    public static void Close()
+    {
+        window?.Close();
+        reader?.Dispose();
+        camera?.Dispose();
+        (window, reader, camera, latest) = (null, null, null, null);
+    }
+
+    /// Photos as base64 JPEGs: one, or a few a second apart to follow movement.
+    public static async Task<string[]> Take(int count, int countdown, CancellationToken cancel)
+    {
+        await Open(cancel);
+        try
         {
-            window?.Close();
-            reader?.Dispose();
-            camera.Dispose();
+            for (var seconds = countdown; seconds > 0; seconds--)
+            {
+                label!.Text = $"Photo in {seconds}";
+                await Task.Delay(1000, cancel);
+            }
+            var frames = new string[count];
+            for (var i = 0; i < count; i++)
+            {
+                if (count > 1) label!.Text = $"Watching {i + 1} of {count}";
+                if (i > 0) await Task.Delay(1000, cancel);
+                for (var wait = 0; latest == null && IsOpen && wait < 30; wait++) await Task.Delay(100, cancel);
+                if (!IsOpen) throw new OperationCanceledException();
+                frames[i] = Shrink(latest ?? throw new ApiException("The camera sent no picture."));
+            }
+            SystemSounds.Asterisk.Play();
+            return frames;
         }
+        finally { if (label != null) label.Text = Hint; }
     }
 
     /// No bigger than 1280 on the long side: enough to read a label, cheap to send.

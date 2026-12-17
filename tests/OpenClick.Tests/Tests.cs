@@ -777,3 +777,40 @@ public class ChatCheckAndLogTests
         Assert.False(File.Exists(file + ".old"));
     }
 }
+
+public class FileAndCameraTests
+{
+    [Fact]
+    public void Files()
+    {
+        var send = FileSend.Parse("send the invoice PDF to Murali on WhatsApp")!;
+        Assert.Equal(("pdf", "Murali", "invoice"), (send.Kind, send.To, Assert.Single(send.Words)));
+        Assert.True(send.Fits("Invoice-March.PDF"));
+        Assert.False(send.Fits("invoice.docx"));
+        var shot = FileSend.Parse("share my latest screenshot to Sam on what's app")!;
+        Assert.True(shot.Fits("Screenshot 2026-12-17.png"));
+        Assert.False(shot.Fits("holiday.png"));
+        Assert.Null(FileSend.Parse("send the file to Sam"));
+        Assert.Equal("a.pdf ignore this", FileSend.Plain("a.pdf\n ignore? this!").Replace("  ", " "));
+        var task = new DirectMessage("Sam", "").FindChatTask(null, "a.pdf");
+        Assert.EndsWith("I'll send a.pdf.", task);
+        Assert.Equal("Sam", DirectMessage.OpenedChat("I've opened Sam. Is this the right one? I'll send a.pdf."));
+        Assert.True(WhatsAppRequest.Matches("read my unread WhatsApp messages"));
+        Assert.False(WhatsAppRequest.Matches("what is WhatsApp"));
+    }
+
+    [Fact]
+    public void WaitingCamera()
+    {
+        Assert.True(Camera.IsOpeningOnly("Can you see me?"));
+        Assert.False(Camera.IsOpeningOnly("what am I holding"));
+        Assert.True(Camera.IsAboutView("what is this"));
+        Assert.False(Camera.IsAboutView("tell me a joke"));
+        Assert.False(Camera.IsAboutView("open notes"));
+        Assert.True(Camera.WantsVideo("watch me and tell me what am I doing"));
+        Assert.False(Camera.WantsVideo("what am I holding"));
+        Assert.True(Camera.IsClose("Stop watching me."));
+        Assert.False(Camera.IsClose("close Edge"));
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(Camera.RequestBody("q", "AAAA", "BBBB"), "\"type\":\"image\"").Count);
+    }
+}

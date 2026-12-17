@@ -10,7 +10,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.14.0</Version>
+    <Version>0.15.0</Version>
     <Product>OpenClick</Product>
     <Authors>A. Niraj Kumar</Authors>
   </PropertyGroup>
