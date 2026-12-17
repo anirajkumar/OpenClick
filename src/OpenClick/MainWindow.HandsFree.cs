@@ -63,7 +63,7 @@ public partial class MainWindow
         {
             StopWake();
             conversing = byButton = true;
-            MicButton.Content = SendGlyph;
+            MicButton.Content = "■ Send";
             TalkStart();
             try { await listening; }
             catch (Exception) { await TalkEnd(true); SetHandsFree(false); }   // TalkEnd says why

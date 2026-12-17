@@ -455,7 +455,7 @@ public partial class MainWindow : Window
         _ = Run(task);
     }
 
-    private const string MicGlyph = "\uE720", SendGlyph = "\uE74A", StopGlyph = "\uE71A";
+    private const string SendGlyph = "\uE74A", StopGlyph = "\uE71A";
     private readonly DispatcherTimer look = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private string phase = "Ready";
 
@@ -1107,13 +1107,34 @@ public partial class MainWindow : Window
     private bool byButton;
     private string? hint;   // the text under the box when not listening
 
+    private string fixPage = "";
+
+    /// A button that opens the very Windows setting that is stopping voice.
+    private void OfferFix(uint error)
+    {
+        (fixPage, var label) = error == 0x80045509 ? ("ms-settings:privacy-speech", "Turn on voice: open Windows settings")
+            : error == 0x80070005 ? ("ms-settings:privacy-microphone", "Allow the microphone: open Windows settings")
+            : ("", "");
+        VoiceFix.Content = label;
+        VoiceFix.Visibility = fixPage.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (fixPage.Length > 0) ShowHome();
+    }
+
+    private void VoiceFixClicked(object sender, RoutedEventArgs e)
+    {
+        VoiceFix.Visibility = Visibility.Collapsed;
+        Process.Start(new ProcessStartInfo(fixPage) { UseShellExecute = true });
+        Hint.Text = "Switch it on there, come back and click 🎤 Talk.";
+    }
+
     private async void MicClicked(object sender, RoutedEventArgs e)
     {
         if (talkStart != default) { await TalkEnd(true); return; }
         hint ??= Hint.Text;
         if (running != null) { Hint.Text = "I'm busy. Press Esc to stop first."; return; }
         byButton = true;
-        MicButton.Content = SendGlyph;
+        VoiceFix.Visibility = Visibility.Collapsed;
+        MicButton.Content = "■ Send";
         Hint.Text = "Listening… say it, then pause or click Send.";
         TalkStart();
         // Report a missing microphone now, not after you have spoken into nothing.
@@ -1140,7 +1161,8 @@ public partial class MainWindow : Window
         quiet.Stop();
         var hands = conversing;
         conversing = byButton = false;
-        MicButton.Content = MicGlyph;
+        MicButton.Content = "🎤 Talk";
+
         if (hint != null) Hint.Text = hint;
         hint ??= Hint.Text;
         try
@@ -1179,6 +1201,7 @@ public partial class MainWindow : Window
             Hint.Text = message;
             Note(message);
             hud.Say(message, 8);
+            OfferFix((uint)e.HResult);
         }
     }
 }

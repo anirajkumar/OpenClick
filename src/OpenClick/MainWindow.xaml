@@ -41,13 +41,14 @@
         <TextBlock x:Name="TimerText" Visibility="Collapsed" FontFamily="Consolas" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,6,0,0"/>
         <TextBlock x:Name="Reminder" Visibility="Collapsed" TextWrapping="Wrap" TextAlignment="Center" FontSize="18" FontWeight="Bold"
                    Margin="0,6,0,0" Cursor="Hand" ToolTip="Click to clear" MouseLeftButtonUp="ReminderClicked"/>
-        <TextBlock x:Name="Hint" TextAlignment="Center" Margin="0,8,0,10" Opacity="0.85" Text="Click the mic, or hold Right Ctrl, and say it."/>
+        <TextBlock x:Name="Hint" TextAlignment="Center" Margin="0,8,0,10" Opacity="0.85" Text="Click 🎤 Talk and speak. It sends when you pause."/>
+        <Button x:Name="VoiceFix" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,0,0,10" Padding="14,7" Click="VoiceFixClicked"/>
       </StackPanel>
 
       <Border x:Name="Composer" Grid.Row="2" Style="{StaticResource Card}" CornerRadius="24" Padding="16,6,6,6">
         <DockPanel>
           <Button x:Name="Go" DockPanel.Dock="Right" Style="{StaticResource RoundAccent}" Content="&#xE74A;" Margin="6,0,0,0" IsDefault="True" AutomationProperties.Name="Run" ToolTip="Run" Click="GoClicked"/>
-          <Button x:Name="MicButton" DockPanel.Dock="Right" Style="{StaticResource RoundAccent}" Content="&#xE720;" Margin="6,0,0,0" AutomationProperties.Name="Talk" ToolTip="Talk" Click="MicClicked"/>
+          <Button x:Name="MicButton" DockPanel.Dock="Right" Content="🎤 Talk" Padding="14,8" Margin="6,0,0,0" AutomationProperties.Name="Talk" ToolTip="Click, speak, and pause to send" Click="MicClicked"/>
           <Grid>
             <TextBlock x:Name="Placeholder" Text="Ask or tell me what to do…" Opacity="0.45" VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="NoWrap"/>
             <TextBox x:Name="Command" AutomationProperties.Name="Command" VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0" Padding="0" TextChanged="CommandChanged"/>
@@ -71,7 +72,7 @@
         </Grid>
       </Border>
 
-      <CheckBox x:Name="HandsFreeBox" Grid.Row="5" Style="{StaticResource Tile}" Content="Hands-free" Tag="Say “Hey Click”" Click="HandsFreeClicked"/>
+      <CheckBox x:Name="HandsFreeBox" Grid.Row="5" Style="{StaticResource Tile}" Content="Hands-free" Tag="Click to turn on, then say “Hey Click” and wait for the sound" Click="HandsFreeClicked"/>
 
       <Border Grid.Row="6" Style="{StaticResource Card}" CornerRadius="10" Padding="3" Margin="0,8,0,0">
         <UniformGrid Rows="1">
@@ -109,7 +110,7 @@
           <Border x:Name="StepVoice" Style="{StaticResource Card}" Padding="18" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="Talk to it" FontSize="22" FontWeight="Bold"/>
-              <TextBlock Style="{StaticResource Note}" Text="Click the mic, or hold Right Ctrl, say it and let go."/>
+              <TextBlock Style="{StaticResource Note}" Text="Click 🎤 Talk, say it, and pause. Or hold Right Ctrl while you speak."/>
               <TextBlock x:Name="SetupMic" Margin="0,12,0,0" FontWeight="SemiBold"/>
               <Button Content="Open Windows speech settings" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SpeechSettingsClicked"/>
               <TextBlock Style="{StaticResource Note}" Text="Turn on “Online speech recognition” there, or talking will not work."/>
