@@ -64,6 +64,14 @@ Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-ste
 
 Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task stops because you touched the mouse, say "resume" to carry on (until OpenClick is quit).
 
+## Calendar and reminders
+
+Say "remind me to call Sam at 5 pm", "add lunch tomorrow at 1 to my calendar", "what's on my calendar today" or "show my reminders". These stay on your Mac. Tick "Remind me about events and reminders" in Settings to have OpenClick speak up 10 minutes before an event and when a reminder is due, while it is running. Google or Outlook calendars work once added in System Settings, under Internet Accounts.
+
+## Wellbeing
+
+Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings) and "stop reminding me". Nudges count only time you are at the computer. For set days, say "remind me to call mom every Monday at 6 pm" (or "every weekday at 9:30", "every day at 22:30"), or add them in Settings; these fire while OpenClick is running. Tick "Track my computer use" to ask "how long have I been on the computer today" and to be warned after more than 5 videos a day. It reads the front browser page's address to spot videos; today's app time and a video count (addresses only as fingerprints) stay on your Mac. Videos in phone apps, desktop apps or autoplaying feeds are not counted, and it does not read Apple's Screen Time.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.

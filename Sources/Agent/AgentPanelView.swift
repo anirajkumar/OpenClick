@@ -212,6 +212,8 @@ final class AgentWindowController {
             self?.agent.start(task: "Show me how to do this: " + topic, apiKey: ComputerUseAgent.storedAPIKey(),
                               model: ComputerUseAgent.storedModel())
         }
+        AgendaControl.shared.start()
+        WellbeingControl.shared.start()
         TutorialGuide.shared.follow = { [weak self] question in await self?.agent.follow(question) }
         voice.onCommand = { [weak self] text in
             guard let self else { return }
@@ -245,6 +247,21 @@ final class AgentWindowController {
                 let reply = SystemControl.cancel()
                 self.agent.showReply(reply)
                 Speaker.shared.say(reply)
+                return
+            }
+            // Nudges and computer time, before the calendar: "every hour" isn't an appointment.
+            if let request = Wellbeing.parse(text) {
+                SystemControl.forget()
+                self.say(WellbeingControl.shared.perform(request))
+                return
+            }
+            // Calendar and reminders stay on the Mac: no key, no AI.
+            if let request = Agenda.parse(text) {
+                SystemControl.forget()
+                Task { @MainActor in
+                    let reply = await AgendaControl.shared.perform(request)
+                    self.say(reply)
+                }
                 return
             }
             if let local = LocalCommand.parse(text) { self.run(local); return }
@@ -630,6 +647,54 @@ enum PermissionLinks {
 
 
 /// Keys and voice. Keys are stored in the app's private 0600 settings file and sent only to their own provider.
+/// Reminders on chosen days at a chosen time.
+private struct ScheduleFields: View {
+    @State private var schedules = WellbeingControl.shared.schedules
+    @State private var title = ""
+    @State private var days: Set<Int> = []
+    @State private var time = Date()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("On set days").font(.system(size: 12, weight: .semibold))
+            ForEach(schedules.keys.sorted(), id: \.self) { name in
+                HStack {
+                    Text("\(name) · \(Wellbeing.Schedule(stored: schedules[name] ?? "")?.text ?? "")")
+                        .font(.system(size: 11))
+                    Spacer()
+                    Button("Remove") { change { $0[name] = nil } }.font(.caption)
+                }
+            }
+            TextField("Remind me to…", text: $title).textFieldStyle(.roundedBorder)
+            HStack(spacing: 3) {
+                ForEach(1...7, id: \.self) { day in
+                    Toggle(Wellbeing.Schedule.names[day - 1], isOn: Binding(
+                        get: { days.contains(day) },
+                        set: { if $0 { days.insert(day) } else { days.remove(day) } }))
+                    .toggleStyle(.button).font(.system(size: 10))
+                }
+            }
+            HStack {
+                DatePicker("At", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
+                Spacer()
+                Button("Add") {
+                    let at = Calendar.current.dateComponents([.hour, .minute], from: time)
+                    let new = Wellbeing.Schedule(days: days, hour: at.hour ?? 0, minute: at.minute ?? 0)
+                    change { $0[title.trimmingCharacters(in: .whitespaces)] = new.stored }
+                    title = ""
+                }
+                .disabled(days.isEmpty || title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+    }
+
+    private func change(_ edit: (inout [String: String]) -> Void) {
+        schedules = WellbeingControl.shared.schedules
+        edit(&schedules)
+        WellbeingControl.shared.schedules = schedules
+    }
+}
+
 struct SettingsView: View {
     @Binding var apiKey: String
     @Binding var connected: Bool
@@ -650,6 +715,11 @@ struct SettingsView: View {
     @AppStorage(MascotView.use3DKey) private var mascot3D = true
     @AppStorage(FloatingMascot.enabledKey) private var floating = false
     @AppStorage(SafetyRules.askKey) private var askFirst = true
+    @AppStorage(AgendaControl.alertsKey) private var agendaAlerts = false
+    @State private var agendaNote = ""
+    @AppStorage(WellbeingControl.trackKey) private var trackUsage = false
+    @AppStorage(WellbeingControl.limitKey) private var videoLimit = 5
+    @State private var nudges = WellbeingControl.shared.nudges
     @AppStorage(SafetyRules.countdownKey) private var countdown = 10
     @AppStorage(SafetyRules.driveKey) private var allowControl = true
     @AppStorage(SafetyRules.toleranceKey) private var tolerance = "standard"
@@ -716,6 +786,8 @@ struct SettingsView: View {
                 VStack(spacing: 10) {
                     claudeCard
                     safetyCard
+                    agendaCard
+                    wellbeingCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
                     voiceCard
@@ -783,6 +855,57 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented).font(.system(size: 12))
             note("Moving the pointer this much stops a task.")
+        }
+    }
+
+    private var agendaCard: some View {
+        card("Calendar and reminders", icon: "calendar") {
+            Toggle("Remind me about events and reminders", isOn: Binding(get: { agendaAlerts }, set: { on in
+                Task { @MainActor in
+                    let allowed = await AgendaControl.shared.setAlerts(on)
+                    agendaNote = on && !allowed ? "macOS didn’t allow it. Turn on OpenClick under Privacy & Security, Calendars and Reminders." : ""
+                }
+            }))
+            .toggleStyle(.checkbox).font(.system(size: 12))
+            note("Events 10 minutes before, reminders when due. Includes accounts added in System Settings, such as Google. A cloud voice, if chosen, receives the titles it reads out.")
+            if !agendaNote.isEmpty { note(agendaNote) }
+        }
+    }
+
+    private func nudgeRow(_ label: String, _ title: String, _ standard: Int) -> some View {
+        HStack {
+            Toggle(label, isOn: Binding(get: { nudges[title] != nil }, set: {
+                nudges[title] = $0 ? standard : nil
+                WellbeingControl.shared.nudges = nudges
+            }))
+            .toggleStyle(.checkbox)
+            Spacer()
+            if let minutes = nudges[title] {
+                Stepper("\(minutes) min", value: Binding(get: { minutes }, set: {
+                    nudges[title] = $0
+                    WellbeingControl.shared.nudges = nudges
+                }), in: 5...240, step: 5)
+            }
+        }
+        .font(.system(size: 12))
+    }
+
+    private var wellbeingCard: some View {
+        card("Wellbeing", icon: "heart") {
+            nudgeRow("Drink water", "drink water", 45)
+            nudgeRow("Stand up", "stand up for a while", 60)
+            note("Or say “remind me to rest my eyes every 20 minutes”.")
+            ScheduleFields()
+            Toggle("Track my computer use", isOn: Binding(get: { trackUsage }, set: {
+                trackUsage = $0
+                WellbeingControl.shared.start()
+            }))
+            .toggleStyle(.checkbox).font(.system(size: 12))
+            if trackUsage {
+                Stepper("Warn after \(videoLimit) videos a day", value: $videoLimit, in: 1...50).font(.system(size: 12))
+                Button("Clear today’s record") { WellbeingControl.shared.clear() }.font(.caption)
+            }
+            note("Keeps today’s app time and a video count on this Mac only. Videos are counted in web browsers.")
         }
     }
 

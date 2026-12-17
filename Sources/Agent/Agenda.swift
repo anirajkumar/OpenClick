@@ -1,0 +1,69 @@
+import Foundation
+
+/// "Remind me to…", "add … to my calendar", "what's on my calendar". Parsed on the Mac, no AI. Pure.
+enum Agenda: Equatable {
+    case remind(title: String, when: Date?)
+    case event(title: String, when: Date?)
+    case events(days: ClosedRange<Int>)   // 0 is today
+    case reminders
+
+    static func parse(_ raw: String, now: Date = Date()) -> Agenda? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
+            .replacingOccurrences(of: #"^(hey click[, ]+)?(please |can you |could you )?"#, with: "", options: [.regularExpression, .caseInsensitive])
+        let low = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        func has(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
+
+        if has(#"^(what('s| is| do i have)|show( me)?|read|tell me|do i have)\b.*\b(calendar|schedule|agenda|meetings?|events?|appointments?)\b"#) {
+            return .events(days: has(#"\btomorrow\b"#) ? 1...1 : has(#"\bweek\b"#) ? 0...6 : 0...0)
+        }
+        if has(#"^(what|show|read|list|tell me)\b.*\breminders\b"#) { return .reminders }
+
+        if has(#"^(remind me|(set|add|create) a reminder)\b"#) {
+            var (rest, when) = split(text, now: now)
+            rest = strip(rest, #"^(remind me|(set|add|create) a reminder)\b"#)
+            rest = strip(rest, #"^\s*(to|about|that|for)\b"#)
+            rest = tidy(rest)
+            return .remind(title: rest.isEmpty ? "Reminder" : rest, when: when)
+        }
+        let adds = has(#"^(add|create|put|schedule|book|set up)\b"#)
+        if adds && has(#"\b(to|on|in|into) (my |the )?calendar\b"#) || has(#"^(add|create|schedule|book|set up) (an? )?(meeting|event|appointment)\b"#) {
+            var (rest, when) = split(text, now: now)
+            rest = strip(rest, #"\b(to|on|in|into) (my |the )?calendar\b"#)
+            rest = strip(rest, #"^(add|create|put|schedule|book|set up)\b"#)
+            rest = strip(rest, #"^\s*(an? )?(new )?(event|calendar event)\b"#)
+            rest = strip(rest, #"^\s*(an?|called|named|for)\b"#)
+            rest = tidy(rest)
+            return .event(title: rest.isEmpty ? "Event" : rest.prefix(1).uppercased() + rest.dropFirst(), when: when)
+        }
+        return nil
+    }
+
+    private static func strip(_ text: String, _ pattern: String) -> String {
+        text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private static func tidy(_ text: String) -> String {
+        strip(strip(text.split(separator: " ").joined(separator: " "), #"\s+(at|on|by|for)$"#), #"^(to|about)\s+"#)
+    }
+
+    /// Takes the time out of the sentence: "in 10 minutes", or anything macOS reads as a date.
+    private static func split(_ text: String, now: Date) -> (rest: String, when: Date?) {
+        if let range = text.range(of: #"\bin (\d+|an?|one) (minute|hour|day)s?\b"#, options: [.regularExpression, .caseInsensitive]) {
+            let words = text[range].lowercased().split(separator: " ")
+            let count = Double(words[1]) ?? 1
+            let unit: Double = words[2].hasPrefix("minute") ? 60 : words[2].hasPrefix("hour") ? 3600 : 86_400
+            var rest = text
+            rest.removeSubrange(range)
+            return (rest, now.addingTimeInterval(count * unit))
+        }
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
+              let match = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              var date = match.date, let range = Range(match.range, in: text) else { return (text, nil) }
+        // "At 9" said at noon means tomorrow.
+        if date < now && date > now.addingTimeInterval(-86_400) { date = date.addingTimeInterval(86_400) }
+        var rest = text
+        rest.removeSubrange(range)
+        return (rest, date)
+    }
+}

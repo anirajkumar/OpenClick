@@ -26,6 +26,14 @@
     <string>OpenClick needs the microphone to hear your voice commands. If you choose Telugu or Hindi, commands are sent to Cartesia to be transcribed.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>OpenClick asks System Events to shut down, restart or log out, only when you ask and confirm.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>OpenClick reads and adds calendar events when you ask, and reminds you about them.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>OpenClick reads and adds calendar events when you ask, and reminds you about them.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>OpenClick reads and adds reminders when you ask, and tells you when they are due.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>OpenClick reads and adds reminders when you ask, and tells you when they are due.</string>
     <key>NSCameraUsageDescription</key>
     <string>OpenClick takes one photo when you ask it to look at something, and sends it to your AI provider.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

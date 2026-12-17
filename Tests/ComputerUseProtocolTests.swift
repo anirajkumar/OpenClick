@@ -21,6 +21,8 @@ enum ComputerUseProtocolTests {
         testUsage()
         testSafetyRules()
         testTutorial()
+        testAgenda()
+        testWellbeing()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -589,6 +591,66 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(SystemCommand.answer(said) == nil, "not an answer: \(said)")
         }
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
+    }
+
+    private static func testWellbeing() {
+        TestSupport.expect(Wellbeing.parse("Remind me to drink water every 30 minutes.") == .every(title: "drink water", minutes: 30), "every")
+        TestSupport.expect(Wellbeing.parse("remind me to stand up every hour") == .every(title: "stand up", minutes: 60), "hourly")
+        TestSupport.expect(Wellbeing.parse("stop reminding me to drink water") == .stop(title: "drink water"), "stop one")
+        TestSupport.expect(Wellbeing.parse("how long have I been on the computer today") == .screenTime, "time")
+        TestSupport.expect(Wellbeing.parse("how many videos did I watch today") == .videos, "videos")
+        TestSupport.expect(Wellbeing.parse("how much screen time today") == .screenTime, "screen time")
+        for (said, title, days, hour, minute) in [
+            ("remind me to call mom every Monday at 6 pm", "call mom", Set([2]), 18, 0),
+            ("remind me every weekday at 9:30 to stand up", "stand up", Set([2, 3, 4, 5, 6]), 9, 30),
+            ("remind me to water plants every Monday and Thursday at 7 a.m.", "water plants", Set([2, 5]), 7, 0),
+            ("remind me on Saturdays at 10am to clean the desk", "clean the desk", Set([7]), 10, 0),
+            ("remind me to sleep every day at 22:30", "sleep", Set(1...7), 22, 30)] {
+            TestSupport.expect(Wellbeing.parse(said) == .weekly(title: title, schedule: .init(days: days, hour: hour, minute: minute)),
+                               "weekly: \(said) \(String(describing: Wellbeing.parse(said)))")
+        }
+        TestSupport.expect(Wellbeing.parse("remind me to pay rent on Friday at 5pm") == nil, "one-off stays in reminders")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let monday = Date(timeIntervalSince1970: 1_800_000_000 - 1_800_000_000.truncatingRemainder(dividingBy: 86_400))
+        let weekday = calendar.component(.weekday, from: monday)
+        let six = Wellbeing.Schedule(days: [weekday], hour: 6, minute: 0)
+        TestSupport.expect(six.isDue(monday.addingTimeInterval(6 * 3600 + 60), calendar: calendar), "due")
+        TestSupport.expect(!six.isDue(monday.addingTimeInterval(7 * 3600), calendar: calendar), "too late")
+        TestSupport.expect(Wellbeing.Schedule(stored: six.stored) == six, "stored")
+        for said in ["remind me to call Sam at 5pm", "open the computer settings", "how do I check screen time"] {
+            TestSupport.expect(Wellbeing.parse(said) == nil, "not wellbeing: \(said)")
+        }
+        for video in ["https://www.youtube.com/watch?v=abc", "https://youtube.com/shorts/xyz", "https://www.instagram.com/reels/C1/",
+                      "https://www.tiktok.com/@a/video/123", "https://www.netflix.com/watch/8"] {
+            TestSupport.expect(Wellbeing.videoID(URL(string: video)!) != nil, "video: \(video)")
+        }
+        for page in ["https://www.youtube.com/", "https://www.youtube.com/results?search_query=a", "https://www.instagram.com/",
+                     "https://evil-youtube.com/watch?v=abc"] {
+            TestSupport.expect(Wellbeing.videoID(URL(string: page)!) == nil, "not a video: \(page)")
+        }
+        var day = Wellbeing.Day()
+        TestSupport.expect(day.watched("a") && !day.watched("a") && day.videos.count == 1, "counted once")
+        TestSupport.expect(!Wellbeing.warns(count: 5, limit: 5) && Wellbeing.warns(count: 6, limit: 5)
+            && !Wellbeing.warns(count: 7, limit: 5) && Wellbeing.warns(count: 11, limit: 5), "warnings")
+    }
+
+    private static func testAgenda() {
+        let now = Date()
+        if case .remind(let title, let when) = Agenda.parse("Remind me to call Sam in 10 minutes.", now: now) {
+            TestSupport.expect(title == "call Sam" && when == now.addingTimeInterval(600), "relative: \(title)")
+        } else { TestSupport.expect(false, "remind") }
+        if case .remind(let title, let when) = Agenda.parse("remind me to buy milk tomorrow at 5pm", now: now) {
+            TestSupport.expect(title == "buy milk" && (when ?? now) > now, "dated: \(title)")
+        } else { TestSupport.expect(false, "remind tomorrow") }
+        if case .event(let title, let when) = Agenda.parse("add lunch with Priya tomorrow at 1pm to my calendar", now: now) {
+            TestSupport.expect(title == "Lunch with Priya" && when != nil, "event: \(title)")
+        } else { TestSupport.expect(false, "event") }
+        TestSupport.expect(Agenda.parse("what's on my calendar tomorrow") == .events(days: 1...1), "list")
+        TestSupport.expect(Agenda.parse("show my reminders") == .reminders, "reminders")
+        for said in ["open Calendar", "how do I add an event to my calendar", "add this to my notes", "remember that I like tea"] {
+            TestSupport.expect(Agenda.parse(said) == nil, "not agenda: \(said)")
+        }
     }
 
     private static func testTutorial() {

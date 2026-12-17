@@ -1391,6 +1391,10 @@ enum LocalCommand: Equatable {
         • Tutorials: “how do I change my Gmail signature?”, then “next”, “back”, “repeat” or “show me”
         • “Guide me…” or “how do I…”: you click, OpenClick points. “Show me how to…”: OpenClick does it and explains
 
+        • Calendar: “remind me to call Sam at 5 pm”, “add a meeting tomorrow at 3 to my calendar”, “what’s on my calendar today”
+
+        • Wellbeing: “remind me to drink water every 45 minutes”, “stop reminding me”, “how long have I been on the computer”
+
         With Claude: questions, and tasks that need to look at the screen, like filling a form or finding an email. I ask before anything destructive.
         """
     }
