@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     // Kept in memory only: a task stopped partway, and the lesson last taught.
     private (string Task, List<string> Done)? interrupted;
     private string? lesson;
+    private readonly Messages messages = new();
     private (MessageRequest Request, DateTime At)? pending;   // waiting for the words of a message
 
     public MainWindow()
@@ -66,10 +67,11 @@ public partial class MainWindow : Window
         offline = new(line => _ = voice.Say(line, settings.Talk));
         models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
         foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);
+        foreach (var mail in Enum.GetValues<MailProvider>()) MailApp.Items.Add(mail);
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { pending = null; voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { pending = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -107,6 +109,8 @@ public partial class MainWindow : Window
         CustomUrl.Text = settings.CustomUrl;
         VoiceMode.SelectedItem = settings.Talk;
         Recent.IsChecked = settings.RememberRecent;
+        MailApp.SelectedItem = settings.Mail;
+        MailAccounts.Text = settings.MailAccounts;
         Alerts.IsChecked = settings.Alerts;
         AskFirst.IsChecked = settings.AskFirst;
         AllowControl.IsChecked = settings.AllowControl;
@@ -163,6 +167,8 @@ public partial class MainWindow : Window
         settings.SetupDone = true;
         settings.Talk = VoiceMode.SelectedItem is TalkMode mode ? mode : TalkMode.Normal;
         settings.RememberRecent = Recent.IsChecked == true;
+        settings.Mail = MailApp.SelectedItem as MailProvider? ?? MailProvider.Mail;
+        settings.MailAccounts = MailAccounts.Text;
         settings.Alerts = Alerts.IsChecked == true;
         settings.AskFirst = AskFirst.IsChecked == true;
         settings.AllowControl = AllowControl.IsChecked == true;
@@ -173,6 +179,8 @@ public partial class MainWindow : Window
         Key.Password = "";
         ShowHome();
     }
+
+    private void ForgetContactsClicked(object sender, RoutedEventArgs e) { Messages.ForgetChoices(); messages.Forget(); }
 
     private int page;
 
@@ -260,6 +268,20 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        // A question about which contact, or a WhatsApp draft, waits for your word.
+        if (messages.IsAsking)
+        {
+            Own(task);
+            if (MessageRequest.IsCancel(task)) { messages.Forget(); Answer("Okay, I won't send anything."); }
+            else _ = Deliver(messages.Choose(task));
+            return;
+        }
+        if (messages.HasDraft)
+        {
+            if (ContactChoice.IsSendIt(task)) { Own(task); Hide(); Answer(await messages.Send(settings.AllowControl)); return; }
+            messages.Forget();
+            if (MessageRequest.IsCancel(task)) { Own(task); Answer("Okay, I left it unsent."); return; }
+        }
         // The words for a message asked for a moment ago.
         if (pending is { } ask)
         {
@@ -267,6 +289,7 @@ public partial class MainWindow : Window
             if (DateTime.UtcNow - ask.At < TimeSpan.FromSeconds(90))
             {
                 if (MessageRequest.IsCancel(task)) { Own(task); Answer("Okay, I won't send anything."); return; }
+                if (ask.Request.IsDirect) { Own(task); _ = Deliver(messages.Start(new DirectMessage(ask.Request.To, task))); return; }
                 task = ask.Request.Task(task);
             }
         }
@@ -297,7 +320,10 @@ public partial class MainWindow : Window
         }
         var teaching = Tutorial.IsDemo(task);
         // A lesson or guide comes before every shortcut; so does a resumed task, or they would redo what is done.
-        var messaging = MessageRequest.IsMessaging(task);   // its words must not set off a camera, drawing or tour
+        var messaging = MessageRequest.IsMessaging(task) || task.StartsWith("Open WhatsApp, search for ");   // its words must not set off a camera, drawing or tour
+        var mail = !teaching && !Tutorial.Matches(task) && EmailSettings.IsMailRequest(task);   // goes to the agent
+        messaging |= mail;
+        var email = new EmailSettings(settings.Mail, EmailSettings.ParseAccounts(settings.MailAccounts));
         var plain = !teaching && !messaging && !Tutorial.Matches(task) && note == null;
         // After a question, "ok" is an answer; otherwise there is nothing to do.
         if (Talk.IsAcknowledgment(task) && !asked) return;
@@ -307,7 +333,16 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
-        if (note == null && MessageRequest.Parse(task) is { } message)
+        if (note == null && EmailSettings.ProviderChange(task) is { } chosen)
+        {
+            settings.Mail = chosen;
+            settings.Save();
+            Answer($"Okay, I'll use {chosen} for email.");
+            return;
+        }
+        if (note == null && email.OpenRequest(task) is { } inbox) { OpenMail(EmailSettings.Inbox(inbox.Provider, inbox.Account)); return; }
+        if (note == null && !mail && DirectMessage.Parse(task) is { } direct) { Own(task); _ = Deliver(messages.Start(direct)); return; }
+        if (note == null && !mail && MessageRequest.Parse(task) is { } message)
         {
             power.Cancel();
             pending = (message, DateTime.UtcNow);
@@ -348,7 +383,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; pending = null; watcher.Clear(); File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetChoices(); File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }
@@ -439,7 +474,7 @@ public partial class MainWindow : Window
                 var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative,
                     approve: settings.AskFirst && settings.AllowControl ? Approve : null,
                     teach: teaching ? Teach : null);
-                reply = await Task.Run(() => agent.Run(task + (note ?? "") + facts, context, cancel.Token), cancel.Token);
+                reply = await Task.Run(() => agent.Run(task + (note ?? "") + (mail ? "\n\n" + email.Prompt : "") + facts, context, cancel.Token), cancel.Token);
                 Keep(task, reply);
             }
             if (settings.RememberRecent)
@@ -561,6 +596,26 @@ public partial class MainWindow : Window
     {
         try { Answer(await calendar.Perform(item)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Answer("I couldn't save that: " + e.Message); }
+        ShowHome();
+    }
+
+    private async Task Deliver(Task<Messages.Outcome> step) => await Deliver(await step);
+
+    private Task Deliver(Messages.Outcome outcome)
+    {
+        if (outcome.Task is { } task) return Run(task);
+        Answer(outcome.Say!);
+        return Task.CompletedTask;
+    }
+
+    private void OpenMail(string? url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url ?? "outlookmail:") { UseShellExecute = true });
+            Answer("Opening your email.");
+        }
+        catch (System.ComponentModel.Win32Exception) { Answer("I couldn't open your mail app."); }
         ShowHome();
     }
 

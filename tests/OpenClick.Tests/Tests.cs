@@ -679,3 +679,58 @@ public class MessageRequestTests
         Assert.True(MessageRequest.IsCancel("Never mind."));
     }
 }
+
+public class EmailAndWhatsAppTests
+{
+    private static readonly EmailSettings Mine = new(MailProvider.Mail, EmailSettings.ParseAccounts("work = me@co.com\r\nhome@x.com\nbad line"));
+
+    [Fact]
+    public void Email()
+    {
+        Assert.Equal([new MailAccount("work", "me@co.com"), new MailAccount("", "home@x.com")], Mine.Accounts);
+        Assert.Equal(MailProvider.Gmail, EmailSettings.ProviderChange("use Gmail for my email"));
+        Assert.Equal("me@co.com", Mine.OpenRequest("open my work email")!.Value.Account!.Address);
+        Assert.Equal(MailProvider.Gmail, Mine.OpenRequest("open gmail")!.Value.Provider);
+        Assert.Null(Mine.OpenRequest("open my school email"));
+        Assert.True(EmailSettings.IsMailRequest("find the invoice email from Sam"));
+        Assert.True(EmailSettings.IsMailRequest("email Sam about Friday"));
+        Assert.False(EmailSettings.IsMailRequest("what is email"));
+        Assert.Contains("authuser=me%40co.com", EmailSettings.Inbox(MailProvider.Gmail, Mine.Accounts[0]));
+    }
+
+    [Fact]
+    public void DraftLinksOnly()
+    {
+        Assert.Equal("mailto:a@b.com?subject=Hi", SystemAction.Parse("open_url", new() { ["url"] = "mailto:a@b.com?subject=Hi" }).Target);
+        Assert.Throws<ToolException>(() => SystemAction.Parse("open_url", new() { ["url"] = "mailto:a@b.com?attach=C:/secret" }));
+        Assert.Throws<ToolException>(() => SystemAction.Parse("open_url", new() { ["url"] = "file:///C:/x" }));
+    }
+
+    [Theory]
+    [InlineData("send Murali on WhatsApp a message saying I'm late", "Murali", "I'm late")]
+    [InlineData("send a WhatsApp message to Sam saying see you", "Sam", "see you")]
+    [InlineData("whatsapp Priya saying hello there", "Priya", "hello there")]
+    [InlineData("message Sam on What's App saying on my way", "Sam", "on my way")]
+    public void Direct(string said, string to, string words) => Assert.Equal(new DirectMessage(to, words), DirectMessage.Parse(said));
+
+    [Theory]
+    [InlineData("message Sam saying hi")]
+    [InlineData("send Sam on Slack a message saying hi")]
+    [InlineData("message the person on the screen on WhatsApp saying hi")]
+    public void NotDirect(string said) => Assert.Null(DirectMessage.Parse(said));
+
+    [Fact]
+    public void Choosing()
+    {
+        ContactChoice[] people = [new("Murali Krishna", "", "+91 90000 11234"), new("Murali Rao", "", "+91 90000 15678"), new("Sunita Murali", "", "1")];
+        var found = ContactChoice.Matching("murali", people);
+        Assert.Equal(2, found.Count);
+        Assert.Equal("Murali Rao", ContactChoice.Pick("the second one", found)!.Name);
+        Assert.Equal("Murali Krishna", ContactChoice.Pick("Krishna", found)!.Name);
+        Assert.Null(ContactChoice.Pick("murali", found));
+        Assert.Equal("whatsapp://send?phone=919000011234&text=a%20%26%20b", ContactChoice.WhatsAppUrl(people[0].Address, "a & b"));
+        Assert.Null(ContactChoice.WhatsAppUrl("90000 11234", "hi"));
+        Assert.True(ContactChoice.IsSendIt("Send it."));
+        Assert.False(ContactChoice.IsSendIt("send it to Sam"));
+    }
+}

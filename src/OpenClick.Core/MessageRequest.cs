@@ -36,6 +36,9 @@ public record MessageRequest(string To, string? App)
         return null;
     }
 
+    /// Drafted straight from the contacts on this PC, without the AI.
+    public bool IsDirect => string.Equals(App, "whatsapp", StringComparison.OrdinalIgnoreCase) && ContactChoice.IsName(To);
+
     private bool Pronoun => To.ToLowerInvariant() is "him" or "her" or "them";
 
     public string Question => $"What should I say to {(Pronoun || To.Contains(' ') ? "them" : To)}?";

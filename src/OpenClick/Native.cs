@@ -22,6 +22,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
     [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint size, time; }
     [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
     [DllImport("user32.dll")] public static extern ushort MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);

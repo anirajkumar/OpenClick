@@ -136,6 +136,10 @@ public record SystemAction(string Name, string Target = "", string? App = null)
                 return new(name, Text("name") ?? throw new ToolException("Missing required field: name"));
             case "open_url":
                 var raw = Text("url") ?? throw new ToolException("Missing required field: url");
+                // A new-mail draft is safe: it only opens, and nothing may be attached.
+                if (raw.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
+                    return raw.Contains("attach", StringComparison.OrdinalIgnoreCase)
+                        ? throw new ToolException("Attachments cannot be added from a link.") : new(name, raw);
                 var full = raw.Contains("://") ? raw : "https://" + raw;
                 // http(s) only: anything else could start a program or a settings page.
                 if (!Uri.TryCreate(full, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https") || url.Host.Length == 0)
@@ -164,7 +168,7 @@ public record SystemAction(string Name, string Target = "", string? App = null)
             ("name", "Application name", true));
         yield return Tool("quit_app", "Close a running application by name. Only use when the user asked to quit or close that app.",
             ("name", "Application name", true));
-        yield return Tool("open_url", "Open an http(s) URL in the given browser (default browser if omitted).",
+        yield return Tool("open_url", "Open an http(s) URL in the given browser (default browser if omitted), or a mailto: draft.",
             ("url", "Website address, e.g. https://www.irctc.co.in", true), ("app", "Optional browser name, e.g. Microsoft Edge or Google Chrome", false));
         yield return Tool("list_apps", "List the applications currently running.");
     }
