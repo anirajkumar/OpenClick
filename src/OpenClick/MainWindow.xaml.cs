@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     private readonly Messages messages = new();
     private (DirectMessage Message, DateTime At)? wrongChat;   // waiting for the full name
     private string lastReply = "";
+    private (DateTime? When, DateTime At)? pendingReminder;   // waiting for what to remind about
     private (MessageRequest Request, DateTime At)? pending;   // waiting for the words of a message
 
     public MainWindow()
@@ -73,7 +74,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pendingReminder = null; pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -376,7 +377,22 @@ public partial class MainWindow : Window
         }
         if (plain && Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
         if (plain && Wellbeing.Parse(task) is { } care) { Answer(watcher.Perform(care)); ShowHome(); return; }
-        if (plain && Agenda.Parse(task, DateTime.Now) is { } item) { _ = DoAgenda(item); return; }
+        var item = plain ? Agenda.Parse(task, DateTime.Now) : null;
+        if (pendingReminder is { } asking)
+        {
+            pendingReminder = null;
+            if (item == null && plain && DateTime.UtcNow - asking.At < TimeSpan.FromSeconds(90))
+            {
+                if (MessageRequest.IsCancel(task)) { Answer("Okay, no reminder."); return; }
+                item = Agenda.Answer(task, asking.When, DateTime.Now);
+            }
+        }
+        if (item != null)
+        {
+            if (item.Kind == AgendaKind.AskWhat) pendingReminder = (item.When, DateTime.UtcNow);
+            _ = DoAgenda(item);
+            return;
+        }
         if (plain && UsageQuestion.Parse(task) is { } usage) { AnswerUsage(usage); return; }
         if (PcCommands.Parse(task) is { } system)
         {

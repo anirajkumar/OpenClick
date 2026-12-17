@@ -864,3 +864,33 @@ public class WakeWordAndMarkingTests
         Assert.True(Tutorial.Matches("I want to switch sessions, how do I do that, can you guide me?"));
     }
 }
+
+public class ReminderQuestionTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);
+
+    [Theory]
+    [InlineData("what's my upcoming reminder", -1)]
+    [InlineData("when is my next reminder", -1)]
+    [InlineData("reminders for today", 0)]
+    [InlineData("what are my reminders for today", 0)]
+    public void Questions(string said, int day)
+    {
+        var parsed = Agenda.Parse(said, Now)!;
+        Assert.Equal((AgendaKind.Reminders, day), (parsed.Kind, parsed.From));
+    }
+
+    [Fact]
+    public void Answers()
+    {
+        Assert.Equal(AgendaKind.AskWhat, Agenda.Parse("set a reminder", Now)!.Kind);
+        var made = Agenda.Answer("call Sam at 5pm", null, Now);
+        Assert.Equal(("call Sam", Now.Date.AddHours(17)), (made.Title, made.When!.Value));
+        var list = new AgendaList();
+        list.Add(new() { Title = "later", When = Now.AddDays(2) }, Now);
+        list.Add(new() { Title = "soon", When = Now.AddHours(1) }, Now);
+        list.Add(new() { Title = "missed", When = Now.AddDays(-1) }, Now);
+        Assert.StartsWith("Coming up: soon", list.Reminders(-1, Now, d => "x"));
+        Assert.Equal("1 due today: soon. You also have 1 overdue.", list.Reminders(0, Now, d => "x"));
+    }
+}

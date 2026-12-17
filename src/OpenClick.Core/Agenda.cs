@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace OpenClick.Core;
 
-public enum AgendaKind { Remind, Event, Events, Reminders, Clear }
+public enum AgendaKind { Remind, Event, Events, Reminders, Clear, AskWhat }
 
 /// Days: 0 is today.
 public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, int From = 0, int To = 0)
@@ -19,18 +19,21 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
         bool Has(string pattern) => Regex.IsMatch(low, pattern);
 
         // It has to be about your own day: "meeting notes" or "the events page" are something else.
-        const string mine = @"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$))\b";
-        if (Has(@"^(what|show|read|tell me|do i have)\b") && Has(mine))
-            return Has(@"\btomorrow\b") ? new(AgendaKind.Events, From: 1, To: 1) : new(AgendaKind.Events, To: Has(@"\bweek\b") ? 6 : 0);
+        const string mine = @"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$)|my (next|upcoming) (meeting|event|appointment))\b";
+        if (Has(@"^(what|what's|when|when's|show|read|tell me|do i have)\b") && Has(mine))
+            return Has(@"\btomorrow\b") ? new(AgendaKind.Events, From: 1, To: 1) : new(AgendaKind.Events, To: Has(@"\b(week|next|upcoming)\b") ? 6 : 0);
         if (Has(@"^(clear|delete|remove) (all )?(my )?reminders$")) return new(AgendaKind.Clear);
-        if (Has(@"^(what|show|read|list|tell me)\b.*\breminders\b")) return new(AgendaKind.Reminders);
+        // From: -1 is all of them, 0 today, 1 tomorrow.
+        if (Has(@"^(what|what's|when|when's|which|any|show|read|list|tell me|check|do i have|is there)\b.*\breminders?\b") || Has(@"^(my )?reminders (for )?(today|tomorrow)$"))
+            return new(AgendaKind.Reminders, From: Has(@"\btomorrow\b") ? 1 : Has(@"\btoday\b") ? 0 : -1);
 
         if (Has(@"^(remind me|(set|add|create) a reminder)\b"))
         {
             var (rest, when) = Split(text, now);
             rest = Strip(rest, @"^(remind me|(set|add|create) a reminder)\b");
             rest = Tidy(Strip(rest, @"^\s*(to|about|that|for)\b"));
-            return new(AgendaKind.Remind, rest.Length == 0 ? "Reminder" : rest, when);
+            return rest.ToLowerInvariant() is "" or "reminder" or "something" or "me" or "a"
+                ? new(AgendaKind.AskWhat, When: when) : new(AgendaKind.Remind, rest, when);
         }
         var adds = Has(@"^(add|create|put|schedule|book|set up)\b");
         if (adds && Has(@"\b(to|on|in|into) (my |the )?calendar\b") || Has(@"^(add|create|schedule|book|set up) (an? )?(meeting|event|appointment)\b"))
@@ -43,6 +46,14 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
             return new(AgendaKind.Event, rest.Length == 0 ? "Event" : char.ToUpper(rest[0]) + rest[1..], when);
         }
         return null;
+    }
+
+    /// The answer to "What should I remind you about?".
+    public static Agenda Answer(string said, DateTime? when, DateTime now)
+    {
+        var text = said.Trim().TrimEnd('.', '?', '!', ' ');
+        return Parse("remind me to " + text, now) is { Kind: AgendaKind.Remind } told
+            ? told with { When = told.When ?? when } : new(AgendaKind.Remind, text, when);
     }
 
     private static string Strip(string text, string pattern) => Regex.Replace(text, pattern, "", Any).Trim();
@@ -154,6 +165,25 @@ public class AgendaList
             lines.Add(item.IsEvent ? Soon(item.Title, away) : "Reminder: " + item.Title);
         }
         return lines;
+    }
+
+    /// What to say about the reminders: day -1 is all of them, the next dated ones first.
+    public string Reminders(int day, DateTime now, Func<DateTime, string> say)
+    {
+        var open = Items.Where(i => !i.IsEvent && !i.Told).ToList();
+        if (open.Count == 0) return "You have no open reminders in OpenClick.";
+        string Names(IEnumerable<Item> list) => string.Join(", ", list.Take(8).Select(i => i.Title));
+        if (day < 0)
+        {
+            var next = open.Where(i => i.When > now).OrderBy(i => i.When).Take(3).ToList();
+            return next.Count == 0 ? $"Nothing is coming up. You have {open.Count} open, including: {Names(open)}."
+                : $"Coming up: {string.Join("; ", next.Select(i => $"{i.Title}, {say(i.When!.Value)}"))}. You have {open.Count} open in all.";
+        }
+        var start = now.Date.AddDays(day);
+        var due = open.Where(i => i.When >= start && i.When < start.AddDays(1)).OrderBy(i => i.When).ToList();
+        var overdue = day == 0 ? open.Count(i => i.When < start) : 0;
+        var name = day == 0 ? "today" : "tomorrow";
+        return (due.Count == 0 ? $"Nothing is due {name}." : $"{due.Count} due {name}: {Names(due)}.") + (overdue == 0 ? "" : $" You also have {overdue} overdue.");
     }
 
     public static string Soon(string title, TimeSpan away)

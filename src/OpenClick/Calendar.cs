@@ -68,10 +68,10 @@ internal sealed class Calendar
                 list.Items.RemoveAll(i => !i.IsEvent);
                 Store.Write(Settings.AgendaFile, list);
                 return "I cleared your reminders.";
+            case AgendaKind.AskWhat:
+                return "What should I remind you about, and when?";
             default:
-                var open = list.Items.Where(i => !i.IsEvent && !i.Told).ToList();
-                return open.Count == 0 ? "You have no open reminders in OpenClick."
-                    : $"You have {open.Count}: " + string.Join(", ", open.Take(8).Select(i => i.When is { } w ? $"{i.Title} at {Say(w)}" : i.Title)) + ".";
+                return list.Reminders(request.From, now, Say);
         }
     }
 
