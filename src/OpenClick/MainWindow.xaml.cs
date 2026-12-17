@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { voice.Stop(); tour.Close(); power.Cancel(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { voice.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.TalkStarted += () => Later(TalkStart);
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
@@ -175,6 +175,9 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        // A dialog was just read out: the name of one of its buttons presses it.
+        if (DialogReader.Answer(task) is { } done) { Own(task); Answer(done); return; }
+        if (DialogChoice.IsAsking(task)) { Own(task); _ = ReadDialog(); return; }
         // A yes or no to "Should I shut down?" comes first. Only the user's own words reach here.
         if (power.IsWaiting(DateTime.UtcNow))
         {
@@ -184,7 +187,7 @@ public partial class MainWindow : Window
                 voice.Stop();
                 Note("You: " + task);
                 if (answer == PowerAnswer.No) { power.Cancel(); Answer("Cancelled."); }
-                else if (power.Confirm(DateTime.UtcNow) is { } waiting) _ = DoSystem(waiting);
+                else if (power.Confirm(DateTime.UtcNow) is { } waiting) _ = DoPower(waiting);
                 return;
             }
         }
@@ -201,9 +204,10 @@ public partial class MainWindow : Window
             return;
         }
         power.Cancel();   // anything else withdraws a waiting shut down
-        if (PowerGate.Read(task, null) == PowerAnswer.Yes && task.Contains("confirm", StringComparison.OrdinalIgnoreCase))
+        // A stray "yes go ahead" with nothing asked: no screenshot, no AI.
+        if (!asked && PowerGate.Read(task, null) == PowerAnswer.Yes)
         {
-            Answer("There is nothing to confirm.");
+            Answer("I'm not waiting on anything. Tell me what to do.");
             return;
         }
         if (Talk.SwitchRequest(task) is { } mode)
@@ -328,8 +332,28 @@ public partial class MainWindow : Window
         power.Ask(command, DateTime.UtcNow);
         var what = command == SystemCommand.ShutDown ? "shut down" : command == SystemCommand.Restart ? "restart" : "sign you out";
         // Spoken aloud, but never heard back: the microphone only opens on Right Ctrl, which stops speech first.
-        Answer($"Should I {what}? You have twenty seconds to answer.");
+        Answer($"Should I {what}? You have thirty seconds to answer.");
         ShowHome();
+    }
+
+    private void Own(string said)
+    {
+        voice.Stop();
+        Note("You: " + said);
+    }
+
+    private async Task ReadDialog() => Answer(await DialogReader.Ask() ?? "I don't see a dialog.");
+
+    /// After a shut down, restart or sign out, an app may hold it up with a question: read it out and ask.
+    private async Task DoPower(SystemCommand command)
+    {
+        await DoSystem(command);
+        // ponytail: Windows may close OpenClick first; delaying that needs a session-ending handler.
+        for (var i = 0; i < 5; i++)
+        {
+            await Task.Delay(3000);
+            if (await DialogReader.Ask() is { } question) { Answer(question); return; }
+        }
     }
 
     private async Task DoSystem(SystemCommand command)

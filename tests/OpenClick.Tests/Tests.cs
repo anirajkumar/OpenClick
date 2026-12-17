@@ -347,11 +347,38 @@ public class SystemCommandTests
         var now = DateTime.UtcNow;
         Assert.Null(gate.Confirm(now));
         gate.Ask(SystemCommand.Restart, now);
-        Assert.Equal(SystemCommand.Restart, gate.Confirm(now.AddSeconds(19)));
-        Assert.Null(gate.Confirm(now.AddSeconds(19)));   // once only
+        Assert.Equal(SystemCommand.Restart, gate.Confirm(now.AddSeconds(29)));
+        Assert.Null(gate.Confirm(now.AddSeconds(29)));   // once only
         gate.Ask(SystemCommand.ShutDown, now);
-        Assert.Null(gate.Confirm(now.AddSeconds(21)));
+        Assert.Null(gate.Confirm(now.AddSeconds(31)));
         Assert.True(SystemCommand.SignOut.NeedsConfirmation());
         Assert.False(SystemCommand.Sleep.NeedsConfirmation());
+    }
+}
+
+public class DialogChoiceTests
+{
+    private static readonly string[] Buttons = { "Cancel", "Wait for Claude", "Quit anyway" };
+
+    [Theory]
+    [InlineData("Cancel.", 0)]
+    [InlineData("wait", 1)]
+    [InlineData("click quit anyway", 2)]
+    public void NamesAButton(string said, int expected) => Assert.Equal(expected, DialogChoice.Pick(said, Buttons));
+
+    [Theory]
+    [InlineData("yes")]
+    [InlineData("go ahead")]
+    [InlineData("open Notepad")]
+    [InlineData("qui")]
+    public void PressesNothingWhenUnsure(string said) => Assert.Null(DialogChoice.Pick(said, Buttons));
+
+    [Fact]
+    public void AmbiguousAndAsking()
+    {
+        Assert.Null(DialogChoice.Pick("save", new[] { "Save as", "Save all" }));
+        Assert.True(DialogChoice.IsAsking("What does this dialog say?"));
+        Assert.True(DialogChoice.IsAsking("read the popup"));
+        Assert.False(DialogChoice.IsAsking("what does this page say"));
     }
 }

@@ -34,10 +34,10 @@ public static class PcCommands
     }
 }
 
-/// Holds a shut down, restart or sign out until the user says yes within 20 seconds.
+/// Holds a shut down, restart or sign out until the user says yes within 30 seconds.
 public class PowerGate
 {
-    public static readonly TimeSpan Window = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan Window = TimeSpan.FromSeconds(30);
     private (SystemCommand Command, DateTime At)? pending;
 
     public void Ask(SystemCommand command, DateTime now) => pending = (command, now);
@@ -60,8 +60,8 @@ public class PowerGate
         var named = Regex.Matches(text, "shut ?down|restart|(log|sign) ?out").Select(m =>
             m.Value.StartsWith("shut") ? SystemCommand.ShutDown : m.Value == "restart" ? SystemCommand.Restart : SystemCommand.SignOut).ToList();
         const string extra = "it|that|now|shut ?down|restart|(log|sign) ?out";
-        const string no = "no|nope|cancel|stop|dont|do not|never ?mind|wait";
-        const string yes = "yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|i confirm|go ahead|go on|do it|proceed|please";
+        const string no = "no|nope|cancel|stop|dont|do not|never ?mind|wait|not now";
+        const string yes = "yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|i confirm|go ahead|go on|do it|proceed|please|absolutely|of course";
         bool Only(string words) => Regex.IsMatch(text, $"^(({words}|{extra})( |$))+$");
         bool Has(string words) => Regex.IsMatch(text, $"(^| )({words})( |$)");
         if (Has(no)) return Only($"{no}|{yes}|thanks|thank you|do") ? PowerAnswer.No : PowerAnswer.Other;

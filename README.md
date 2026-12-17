@@ -7,7 +7,7 @@ A port of [OpenClick for Mac](https://github.com/anirajkumar/OpenClick). Also he
 normal and talkative modes; local memory; screen walkthroughs; 3D explanations (the last 20 are saved);
 a small mascot beside the pointer while it uses the mouse;
 camera questions ("what am I holding?"); PC commands that work offline (shut down, restart, sleep,
-sign out, Wi-Fi, Bluetooth and Nearby Sharing settings), and a sad mascot when the internet drops. Not yet here: wake word, instant commands, phone remote.
+sign out, Wi-Fi, Bluetooth and Nearby Sharing settings), and a sad mascot when the internet drops; reading a dialog aloud and pressing the button you name. Not yet here: wake word, instant commands, phone remote.
 
 ## Build
 
