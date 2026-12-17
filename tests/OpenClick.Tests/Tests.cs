@@ -390,6 +390,7 @@ public class UsageTests
     [Theory]
     [InlineData("How much money has the API used today?", UsageKind.Cost, UsagePeriod.Today)]
     [InlineData("tokens used this week", UsageKind.Tokens, UsagePeriod.Week)]
+    [InlineData("How much have you spent today so far", UsageKind.Cost, UsagePeriod.Today)]
     [InlineData("usage report for last month", UsageKind.Breakdown, UsagePeriod.LastMonth)]
     [InlineData("how much have I spent yesterday", UsageKind.Cost, UsagePeriod.Yesterday)]
     [InlineData("how many API requests so far", UsageKind.Requests, UsagePeriod.All)]

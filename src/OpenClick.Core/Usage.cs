@@ -67,7 +67,7 @@ public record UsageQuestion(UsageKind Kind, UsagePeriod Period = UsagePeriod.Tod
         if (Has("(which|what) (ai|model|ai model|provider) (am i|are you|is this) (using|on)|(which|what) (ai )?(model|provider) is (this|being used)"))
             return new(UsageKind.Model);
         // It has to be about the AI: money or tokens in general are ordinary questions.
-        if (!Has("api|tokens?|ai (cost|bill|usage|spend)|(my|openclick|claude) (usage|spend|spending|bill)|usage (report|summary)|(last|that) (request|task|question|command) cost|have i (spent|used) (on (ai|you)|so far|today|yesterday|this week|this month)|have you cost"))
+        if (!Has("api|tokens?|ai (cost|bill|usage|spend)|(my|openclick|claude) (usage|spend|spending|bill)|usage (report|summary)|(last|that) (request|task|question|command) cost|have (i|you) (spent|used) (on (ai|you)|so far|today|yesterday|this week|this month)|have you cost"))
             return null;
         if (!Has("how (much|many)|what|show|tell|usage|report|summary|tokens used")) return null;
         var period = Has("yesterday") ? UsagePeriod.Yesterday : Has("last week") ? UsagePeriod.LastWeek
