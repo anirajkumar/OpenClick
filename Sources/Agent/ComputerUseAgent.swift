@@ -696,6 +696,17 @@ final class ComputerUseAgent: ObservableObject {
         log.append(line)
     }
 
+    /// Only the token counts are kept, never what was asked or answered.
+    nonisolated private static func record(_ reply: Data, body: Data, provider: AIProvider) {
+        let asked = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["model"] as? String
+        let model = provider == .claude ? asked ?? "claude" : "\(provider.rawValue)/\(provider.model)"
+        Task { @MainActor in
+            var log = UsageLog.load()
+            log.add(reply: reply, model: model)
+            log.save()
+        }
+    }
+
     nonisolated private static func send(
         body: Data, apiKey: String, onRetry: @escaping @Sendable (String) -> Void,
         onEarlyTool: (@Sendable (ToolUseRequest) async throws -> Void)? = nil
@@ -742,7 +753,9 @@ final class ComputerUseAgent: ObservableObject {
                             case nil: break
                             }
                         }
-                        return try reply.message()
+                        let message = try reply.message()
+                        record(message, body: body, provider: provider)
+                        return message
                     }
                     var body = Data()
                     for try await byte in bytes { body.append(byte) }
@@ -761,7 +774,9 @@ final class ComputerUseAgent: ObservableObject {
                     attempt += 1
                     continue
                 }
-                return provider == .claude ? data : try ChatCompletions.response(from: data)
+                let message = provider == .claude ? data : try ChatCompletions.response(from: data)
+                record(message, body: body, provider: provider)
+                return message
             } catch let error as URLError where !acted && RetryPolicy.isRetryable(error) && attempt < RetryPolicy.maxAttempts - 1 {
                 let wait = RetryPolicy.delay(attempt: attempt, retryAfter: nil)
                 onRetry("Connection problem, retrying in \(Int(wait.rounded(.up)))s…")

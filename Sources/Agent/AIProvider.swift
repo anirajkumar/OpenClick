@@ -198,6 +198,9 @@ enum ChatCompletions {
         let finish = choice["finish_reason"] as? String
         let stop = finish == "content_filter" || message["refusal"] is String ? "refusal"
             : content.contains { $0["type"] as? String == "tool_use" } ? "tool_use" : "end_turn"
-        return try JSONSerialization.data(withJSONObject: ["content": content, "stop_reason": stop])
+        // The token counts, in Claude's names, for the local usage log.
+        let used = root["usage"] as? [String: Any]
+        let usage: [String: Any] = ["input_tokens": used?["prompt_tokens"] ?? 0, "output_tokens": used?["completion_tokens"] ?? 0]
+        return try JSONSerialization.data(withJSONObject: ["content": content, "stop_reason": stop, "usage": usage])
     }
 }

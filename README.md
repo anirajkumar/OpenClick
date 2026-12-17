@@ -50,6 +50,10 @@ Pick Silent, Normal or Talkative in the window, or say "silent mode", "normal mo
 
 If an app holds up a shut down with a question, OpenClick reads it out and asks which button you want. Any time, say "what does this dialog say?" and then the button's name. It uses no AI.
 
+## AI usage and cost
+
+Ask "how much have I spent today", "tokens used this week", "usage report for this month", "what did the last request cost" or "which model am I using". Only token counts are stored on your Mac, and answering uses no AI. Costs are estimates for OpenClick's own requests, with prices known for Claude and Ollama; usage before this feature was added is not counted.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.

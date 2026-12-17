@@ -498,6 +498,9 @@ struct StreamAssembler {
                                              isComputer: blocks[index]["toolset_name"] as? String == "computer"))
         case "message_delta":
             for (key, value) in event["delta"] as? [String: Any] ?? [:] { root[key] = value }
+            // The final token counts arrive beside the delta.
+            root["usage"] = (root["usage"] as? [String: Any] ?? [:])
+                .merging(event["usage"] as? [String: Any] ?? [:]) { _, new in new }
         case "message_stop":
             isComplete = true
         case "error":
@@ -581,7 +584,7 @@ enum TalkMode: String, CaseIterable, Identifiable {
     /// "OK", "got it": nothing to do, so no model call and nothing said about it.
     static func isAcknowledgment(_ task: String) -> Bool {
         let t = task.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        return ["ok", "okay", "alright", "all right", "cool", "great", "nice", "got it", "hmm", "ok cool", "okay cool"].contains(t)
+        return ["click", "hey click", "hey", "ok", "okay", "alright", "all right", "cool", "great", "nice", "got it", "hmm", "ok cool", "okay cool"].contains(t)
     }
 }
 
@@ -1315,6 +1318,7 @@ enum LocalCommand: Equatable {
     case help, time, date, battery
     case talk(TalkMode)
     case system(SystemCommand)
+    case usage(UsageQuestion)
     case volume(script: String, reply: String)
 
     static func parse(_ raw: String) -> LocalCommand? {
@@ -1330,6 +1334,7 @@ enum LocalCommand: Equatable {
         let modes: [(TalkMode, String)] = [(.silent, "silent|silence"), (.normal, "normal"),
                                            (.talkative, "talkative|talk ?active|talkie|chatty|talking")]
         if let command = SystemCommand.parse(text) { return .system(command) }
+        if let question = UsageQuestion.parse(text) { return .usage(question) }
         for (mode, names) in modes where matches("((switch|change|set|go back|go)( (it|voice|the mode))?( to| into)? |(turn on|enable|activate|use|be) )?(the )?(\(names))( mode)?( on)?")
             && text != "talking" { return .talk(mode) }
         if matches("what( is|s)? the time( now)?|what time is it( now)?|tell me the time") { return .time }
@@ -1371,6 +1376,8 @@ enum LocalCommand: Equatable {
         • Moving around: scroll up or down, top or bottom of page, back, forward, zoom, full screen
         • Mac: shut down, restart, log out (it asks first), sleep, Wi-Fi on or off, AirDrop, Bluetooth, volume, mute, time, date, battery, screenshot, Spotlight, Mission Control, lock screen
         • Voice: “type …”, “repeat that”, Calculator sums, “stop listening”
+
+        • AI use: “how much have I spent today”, “tokens used this week”, “usage report for this month”, “what did the last request cost”, “which model am I using”
 
         With Claude: questions, and tasks that need to look at the screen, like filling a form or finding an email. I ask before anything destructive.
         """

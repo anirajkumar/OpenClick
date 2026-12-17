@@ -18,6 +18,7 @@ enum ComputerUseProtocolTests {
         testTalkModes()
         testCameraRequest()
         testDialogChoice()
+        testUsage()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -588,6 +589,30 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
     }
 
+    private static func testUsage() {
+        var log = UsageLog()
+        let reply = Data(#"{"usage":{"input_tokens":1000000,"output_tokens":100000}}"#.utf8)
+        let now = Date()
+        log.add(reply: reply, model: "claude-sonnet-5-5", date: now)
+        log.add(reply: reply, model: "claude-sonnet-5-5", date: now.addingTimeInterval(-86_400))
+        let today = UsageQuestion(kind: .cost).answer(from: log, provider: "Claude", model: "m", now: now)
+        TestSupport.expect(today.contains("$3.00") && today.contains("1 request "), "today: \(today)")
+        let all = UsageQuestion(kind: .cost, period: .all).answer(from: log, provider: "Claude", model: "m", now: now)
+        TestSupport.expect(all.contains("$6.00"), "all: \(all)")
+        for (said, kind, period) in [("how much have i spent today", UsageQuestion.Kind.cost, UsageQuestion.Period.today),
+                                     ("how much have you spent today so far", .cost, .today),
+                                     ("how much did the api cost yesterday", .cost, .yesterday),
+                                     ("how many tokens have i used this week", .tokens, .week),
+                                     ("tokens used this week", .tokens, .week),
+                                     ("show my usage report for this month", .breakdown, .month),
+                                     ("what did the last request cost", .last, .today), ("which model am i using", .model, .today)] {
+            TestSupport.expect(UsageQuestion.parse(said) == UsageQuestion(kind: kind, period: period), "usage: \(said)")
+        }
+        for said in ["how much does a tesla cost", "open the api docs", "show me the api documentation", "how does the api work", "what is a token", "how much battery is left"] {
+            TestSupport.expect(UsageQuestion.parse(said) == nil, "not usage: \(said)")
+        }
+    }
+
     private static func testDialogChoice() {
         let buttons = ["Cancel", "Wait for Claude", "Quit anyway"]
         TestSupport.expect(DialogChoice.pick("Cancel.", from: buttons) == 0, "cancel")
@@ -611,7 +636,7 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testTalkModes() {
-        TestSupport.expect(TalkMode.isAcknowledgment("OK.") && !TalkMode.isAcknowledgment("ok open Notes"), "bare OK only")
+        TestSupport.expect(TalkMode.isAcknowledgment("OK.") && TalkMode.isAcknowledgment("Click") && !TalkMode.isAcknowledgment("ok open Notes"), "bare OK only")
         TestSupport.expect(LocalCommand.parse("silent mode") == .talk(.silent), "silent")
         TestSupport.expect(LocalCommand.parse("switch to talkative mode") == .talk(.talkative), "talkative")
         TestSupport.expect(LocalCommand.parse("Hey Click, normal mode") == .talk(.normal), "normal")

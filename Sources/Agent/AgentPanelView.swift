@@ -66,6 +66,9 @@ final class AgentWindowController {
     private func present(_ w: NSWindow) {
         ListeningHUD.shared.docked = false
         ListeningHUD.shared.dismissed = false
+        // Opening the window with Hands-free on means it listens again.
+        let voice = VoiceCommandController.shared
+        if voice.handsFree && voice.sleeping { voice.resume() }
         let target = restoreFrame ?? w.frame
         restoreFrame = target
         presenting = true
@@ -95,7 +98,13 @@ final class AgentWindowController {
     /// Tap on the top bar: stop while it listens or works; start listening when it isn't.
     func barTapped() {
         let voice = VoiceCommandController.shared
-        if voice.micOpen || agent.isRunning {
+        if agent.isRunning || voice.awake {
+            // Stops the work and the conversation, not the listening.
+            if agent.isRunning { agent.stop() }
+            ScreenTourOverlay.shared.close()
+            Speaker.shared.stop()
+            voice.endConversation()
+        } else if voice.micOpen {
             stopEverything()
         } else if voice.handsFree {
             voice.resume()
@@ -132,6 +141,14 @@ final class AgentWindowController {
                     }
                 }
             }
+            return
+        case .usage(let question):
+            let provider = AIProvider.current
+            reply = question.answer(from: UsageLog.load(), provider: provider.rawValue.capitalized,
+                                    model: provider == .claude ? ComputerUseAgent.storedModel() : provider.model)
+            show()   // the figures are worth seeing
+            agent.showReply(reply)
+            Speaker.shared.say(reply)
             return
         case .talk(let mode):
             UserDefaults.standard.set(mode.rawValue, forKey: TalkMode.key)

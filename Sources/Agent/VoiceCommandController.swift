@@ -38,6 +38,13 @@ final class VoiceCommandController: ObservableObject {
         sleptAt = Date()
     }
 
+    /// Drop the current conversation but keep the mic on, waiting for "Hey Click".
+    func endConversation() {
+        guard handsFreeActive, awake else { return }
+        resetCommand()
+        beginTask()
+    }
+
     /// Back from `pause()`: open the mic again.
     func resume() {
         sleeping = false
