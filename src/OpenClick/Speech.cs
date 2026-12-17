@@ -29,6 +29,8 @@ internal sealed class Speech : IDisposable
     }
 
     /// The microphone Windows will use and the language it will listen for.
+    private bool fellBack;
+
     public async Task<string> Describe()
     {
         var mic = "unknown";
@@ -39,7 +41,8 @@ internal sealed class Speech : IDisposable
         }
         catch (Exception) { }
         var language = Language.Length > 0 ? Language : SpeechRecognizer.SystemSpeechLanguage?.LanguageTag ?? "none";
-        return $"Microphone: {mic}. Speech language: {language}.";
+        return fellBack ? $"Microphone: {mic}. {language} could not be used (its speech pack may be missing), so Windows' own language was used."
+            : $"Microphone: {mic}. Speech language: {language}.";
     }
 
     public async Task Start()
@@ -48,8 +51,21 @@ internal sealed class Speech : IDisposable
         heard.Clear();
         guess = "";
         Complaint = null;
-        var next = Language.Length > 0 && SpeechRecognizer.SupportedTopicLanguages.FirstOrDefault(l => l.LanguageTag == Language) is { } chosen
-            ? new SpeechRecognizer(chosen) : new SpeechRecognizer();
+        fellBack = false;
+        var chosen = Language;
+        try { await Open(chosen); }
+        // A language can be listed without its speech pack: listen in Windows' own rather than not at all.
+        catch (Exception e) when (chosen.Length > 0 && (uint)e.HResult is not (0x80045509 or 0x80070005))
+        {
+            fellBack = true;
+            await Open("");
+        }
+    }
+
+    private async Task Open(string tag)
+    {
+        var next = SpeechRecognizer.SupportedTopicLanguages.FirstOrDefault(l => l.LanguageTag == tag) is { } language
+            ? new SpeechRecognizer(language) : new SpeechRecognizer();
         recognizer = next;
         // Stopped or restarted while Windows was still loading: that is not an error.
         try { await Listen(next); }

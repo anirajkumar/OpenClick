@@ -963,7 +963,8 @@ public class MicProblemTests
         Assert.StartsWith("No microphone", MicProblem.Explain(0, 0x80070005, "x"));
         Assert.Contains("Online speech", MicProblem.Explain(1, 0x80045509, "x"));
         Assert.Contains("blocking", MicProblem.Explain(null, 0x80070005, "x"));
-        Assert.EndsWith("unavailable: x", MicProblem.Explain(1, 1, "x"));
+        Assert.EndsWith("unavailable: x (error 0x00000001)", MicProblem.Explain(1, 1, "x"));
+        Assert.Contains("speech pack", MicProblem.Explain(1, 0x800455BC, "x"));
     }
 }
 

@@ -404,7 +404,7 @@ public partial class MainWindow : Window
             TestResult.Text = (heard.Length > 0 ? $"✓ It works. I heard: “{heard}”" : "✗ " + MicProblem.NothingHeard(test.Complaint))
                 + "\n" + await test.Describe();
         }
-        catch (Exception error) { TestResult.Text = MicProblem.Explain(await Speech.Microphones(), (uint)error.HResult, error.Message); }
+        catch (Exception error) { TestResult.Text = MicProblem.Explain(await Speech.Microphones(), (uint)error.HResult, error.Message) + "\n" + await test.Describe(); }
         TestVoice.Content = "🎤 Test my voice";
         TestVoice.IsEnabled = true;
     }
