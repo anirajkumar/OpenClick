@@ -632,3 +632,19 @@ public class TriggerTests
         Assert.True(Tutorial.IsStalled(TimeSpan.Zero, 3));
     }
 }
+
+public class ModeWordingTests
+{
+    [Theory]
+    [InlineData("switch the mode to normal")]
+    [InlineData("Can you switch back to normal mode for me?")]
+    [InlineData("could you change your voice mode back to normal please")]
+    [InlineData("put it back in normal mode")]
+    public void Longer(string said) => Assert.Equal(TalkMode.Normal, Talk.SwitchRequest(said));
+
+    [Theory]
+    [InlineData("what is normal mode")]
+    [InlineData("how do I switch to normal mode in Vim")]
+    [InlineData("switch to the normal tab")]
+    public void NotASwitch(string said) => Assert.Null(Talk.SwitchRequest(said));
+}

@@ -261,12 +261,12 @@ public static class Talk
     public static TalkMode? SwitchRequest(string task)
     {
         var text = string.Join(' ', Regex.Split(task.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0));
-        text = Regex.Replace(text, "^((hey click|okay|please|can you|could you) )+", "");
-        text = Regex.Replace(text, " please$", "");
+        text = Regex.Replace(text, "^((hey click|okay|ok|please|can you|could you|would you|i want to|i want you to|i d like you to) )+", "");
+        text = Regex.Replace(text, "( (please|for me|now|again))+$", "");
         if (text == "talking") return null;
         foreach (var (mode, names) in new[] { (TalkMode.Silent, "silent|silence"), (TalkMode.Normal, "normal"),
                                               (TalkMode.Talkative, "talkative|talk ?active|talkie|chatty|talking") })
-            if (Regex.IsMatch(text, "^(?:((switch|change|set|go back|go)( (it|voice|the mode))?( to| into)? |(turn on|enable|activate|use|be) )?(the )?(" + names + ")( mode)?( on)?)$"))
+            if (Regex.IsMatch(text, "^(?:((switch|change|set|go|put|turn)( back)?( (it|yourself|(the |your )?(voice mode|voice|mode)))?( back)?( to| into| in)? |(turn on|enable|activate|use|be) )?(the )?(" + names + ")( mode)?( on)?)$"))
                 return mode;
         return null;
     }
