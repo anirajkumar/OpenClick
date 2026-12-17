@@ -28,7 +28,10 @@ public static class PcCommands
         if (Is($"(turn|switch) on {wifi}|(turn|switch) {wifi} on|enable {wifi}|{wifi} on")) return SystemCommand.WifiOn;
         if (Is("((open|enable|turn on|switch on|start) )?(air ?drop|nearby shar(e|ing))( on)?")) return SystemCommand.NearbySharing;
         if (Is("((open|turn on|turn off|enable|disable|switch on|switch off) )?bluetooth( settings)?( on| off)?")) return SystemCommand.Bluetooth;
-        if (Is("confirm( (shut ?down|restart|(log|sign) ?out))?|yes (shut ?down|restart|(log|sign) ?out)")) return SystemCommand.Confirm;
+        // Natural answers: "yes confirm", "I confirm", "yeah do it". A bare "yes" never counts.
+        const string yes = "(yes|yeah|yep|sure|ok|okay)";
+        const string action = "(shut ?down|restart|(log|sign) ?out)";
+        if (Is($"({yes} )*(i )?confirm(ed)?( (it|that|now|{action}))*|({yes} )+(do it|{action})( now)?")) return SystemCommand.Confirm;
         return null;
     }
 }
@@ -41,6 +44,7 @@ public class PowerGate
 
     public void Ask(SystemCommand command, DateTime now) => pending = (command, now);
     public void Cancel() => pending = null;
+    public bool IsWaiting(DateTime now) => pending is { } p && now - p.At <= Window;
 
     /// The waiting command, once. Null when there is none or it is too late.
     public SystemCommand? Confirm(DateTime now)

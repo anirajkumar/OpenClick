@@ -309,6 +309,13 @@ public class SystemCommandTests
     [InlineData("enable AirDrop", SystemCommand.NearbySharing)]
     [InlineData("open bluetooth settings", SystemCommand.Bluetooth)]
     [InlineData("confirm", SystemCommand.Confirm)]
+    [InlineData("Yes confirm.", SystemCommand.Confirm)]
+    [InlineData("Yes, I confirm", SystemCommand.Confirm)]
+    [InlineData("yeah confirm it", SystemCommand.Confirm)]
+    [InlineData("confirmed", SystemCommand.Confirm)]
+    [InlineData("ok confirm restart now", SystemCommand.Confirm)]
+    [InlineData("yes do it", SystemCommand.Confirm)]
+    [InlineData("Yep, shut down", SystemCommand.Confirm)]
     public void ExactPhrases(string task, SystemCommand expected) => Assert.Equal(expected, PcCommands.Parse(task));
 
     [Theory]
@@ -316,6 +323,10 @@ public class SystemCommandTests
     [InlineData("shut down the server in this terminal")]
     [InlineData("turn off the lights in the app")]
     [InlineData("confirm the order")]
+    [InlineData("yes")]
+    [InlineData("sure")]
+    [InlineData("do it")]
+    [InlineData("yes do it tomorrow")]
     [InlineData("what does shut down mean")]
     public void AnythingElseGoesToTheAssistant(string task) => Assert.Null(PcCommands.Parse(task));
 

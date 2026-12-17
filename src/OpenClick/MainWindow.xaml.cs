@@ -182,7 +182,9 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
-        if (PcCommands.Parse(task) is { } system)
+        // "yeah do it" may be answering the assistant instead: it only confirms while a power question is waiting.
+        if (PcCommands.Parse(task) is { } system
+            && (system != SystemCommand.Confirm || power.IsWaiting(DateTime.UtcNow) || task.Contains("confirm", StringComparison.OrdinalIgnoreCase)))
         {
             _ = RunSystem(system);
             return;
