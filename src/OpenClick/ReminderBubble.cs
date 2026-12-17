@@ -1,4 +1,4 @@
-// A due reminder while the main window is away: the mascot with the words in a speech bubble above it.
+// A due reminder or a running timer while the main window is away: the mascot with the words in a speech bubble above it.
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,6 +13,10 @@ internal sealed class ReminderBubble : Window
 {
     public readonly TextBlock Words = new() { TextWrapping = TextWrapping.Wrap, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Brushes.Black, MaxWidth = 280 };
 
+    private readonly Mascot face = new() { Width = 90, Height = 90, Background = Brushes.Transparent, Cursor = Cursors.SizeAll };
+
+    public void Jump() => face.Jump();
+
     public ReminderBubble(Action clear)
     {
         Title = "OpenClick reminder";
@@ -24,7 +28,6 @@ internal sealed class ReminderBubble : Window
         var bubble = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(16), Padding = new Thickness(14), Child = Words, Cursor = Cursors.Hand, ToolTip = "Click to clear" };
         bubble.MouseLeftButtonUp += (_, _) => clear();
         var tail = new Polygon { Fill = Brushes.White, Points = [new(0, 0), new(18, 0), new(9, 12)], HorizontalAlignment = HorizontalAlignment.Center };
-        var face = new Mascot { Width = 90, Height = 90, Background = Brushes.Transparent, Cursor = Cursors.SizeAll };
         face.Happy();
         // Dragging the mascot takes the bubble with it.
         face.MouseLeftButtonDown += (_, _) => DragMove();

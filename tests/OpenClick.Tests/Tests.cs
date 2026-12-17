@@ -924,3 +924,33 @@ public class OneMoreReminderTests
         Assert.Equal(Now.AddMinutes(5), Agenda.Parse("remind me to stretch in five minutes", Now)!.When);
     }
 }
+
+public class TimerTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);
+
+    [Theory]
+    [InlineData("Set a timer for 2 mins", 120)]
+    [InlineData("OK start a two minute timer", 120)]
+    [InlineData("set a timer for 1 minute 30 seconds", 90)]
+    [InlineData("set a timer for forty five seconds", 45)]
+    [InlineData("timer for half an hour", 1800)]
+    [InlineData("5 second timer", 5)]
+    [InlineData("set a timer", 0)]
+    public void Lengths(string said, int seconds)
+    {
+        var parsed = Agenda.Parse(said, Now)!;
+        Assert.Equal((AgendaKind.Timer, seconds), (parsed.Kind, parsed.From));
+    }
+
+    [Fact]
+    public void ControlAndClock()
+    {
+        Assert.Equal(AgendaKind.CancelTimer, Agenda.Parse("cancel the timer", Now)!.Kind);
+        Assert.Null(Agenda.Parse("how do I set a timer in Clock", Now));
+        Assert.Equal("02:00.000", Agenda.Clock(TimeSpan.FromSeconds(120)));
+        Assert.Equal("1:01:01.500", Agenda.Clock(TimeSpan.FromSeconds(3661.5)));
+        Assert.Equal("00:00.000", Agenda.Clock(TimeSpan.FromSeconds(-1)));
+        Assert.Equal("1 minute, 30 seconds", Agenda.Length(90));
+    }
+}

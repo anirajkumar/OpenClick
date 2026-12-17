@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace OpenClick.Core;
 
-public enum AgendaKind { Remind, Event, Events, Reminders, Clear, AskWhat }
+public enum AgendaKind { Remind, Event, Events, Reminders, Clear, AskWhat, Timer, CancelTimer }
 
 /// Days: 0 is today.
 public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, int From = 0, int To = 0)
@@ -14,9 +14,14 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
 
     public static Agenda? Parse(string raw, DateTime now)
     {
-        var text = Regex.Replace(raw.Trim().TrimEnd('.', '?', '!', '…', ' '), @"^(hey click[, ]+)?((ok|okay|so|now|please|can you|could you)\b[, ]*)*", "", Any);
+        var text = Regex.Replace(raw.Trim().TrimEnd('.', '?', '!', '…', ' '), @"^(hey click[, ]+)?((ok|okay|so|now|alright|all right|and|also|please|can you|could you|i want to|i need to)\b[,. ]*)*", "", Any);
         var low = text.ToLowerInvariant().Replace('’', '\'');
         bool Has(string pattern) => Regex.IsMatch(low, pattern);
+
+        if (Has(@"^(cancel|stop|clear|delete|end) (the |my )?timer$")) return new(AgendaKind.CancelTimer);
+        // From is the length in seconds; 0 means none was said.
+        if (Has(@"^((set|start|put|run|create|give me)\b.*\btimer|timer|[\w-]+[ -](second|sec|minute|min|hour)s? timer)\b"))
+            return new(AgendaKind.Timer, From: Seconds(low));
 
         // It has to be about your own day: "meeting notes" or "the events page" are something else.
         const string mine = @"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$)|my (next|upcoming) (meeting|event|appointment))\b";
@@ -48,6 +53,38 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
         }
         return null;
     }
+
+    private static readonly string[] Ones = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+    private static readonly string[] Tens = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+
+    private static double Count(string said)
+    {
+        if (double.TryParse(said, NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) return n;
+        if (said is "a" or "an") return 1;
+        return said.Split(' ', '-').Sum(w => Array.IndexOf(Ones, w) is >= 0 and var o ? o + 1 : Array.IndexOf(Tens, w) is >= 0 and var t ? (t + 2) * 10 : 0);
+    }
+
+    /// "2 mins", "one minute 30 seconds", "half an hour": the lengths in the sentence, added up.
+    private static int Seconds(string text)
+    {
+        var words = text.Replace("half an ", "0.5 ").Replace("half a ", "0.5 ");
+        var total = Regex.Matches(words, $@"((?:\b(?:{string.Join('|', Tens)})[ -])?(?:[\d.]+|[a-z]+))[ -]?(hour|hr|minute|min|second|sec)s?\b")
+            .Sum(m => Count(m.Groups[1].Value) * (m.Groups[2].Value[0] == 'h' ? 3600 : m.Groups[2].Value[0] == 'm' ? 60 : 1));
+        return (int)Math.Min(total, 1_000_000);
+    }
+
+    /// The countdown, to the millisecond.
+    public static string Clock(TimeSpan left)
+    {
+        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+        var time = $"{left.Minutes:00}:{left.Seconds:00}.{left.Milliseconds:000}";
+        return left.TotalHours >= 1 ? $"{(int)left.TotalHours}:{time}" : time;
+    }
+
+    public static string Length(int seconds) => string.Join(", ",
+        new[] { (seconds / 3600, "hour"), (seconds / 60 % 60, "minute"), (seconds % 60, "second") }
+            .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}{(p.Item1 == 1 ? "" : "s")}"));
 
     /// The answer to "What should I remind you about?".
     public static Agenda Answer(string said, DateTime? when, DateTime now)

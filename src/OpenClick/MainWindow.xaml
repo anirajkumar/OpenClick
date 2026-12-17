@@ -8,6 +8,7 @@
     <DockPanel x:Name="Home">
       <StackPanel DockPanel.Dock="Top">
         <local:Mascot x:Name="Face" Height="120"/>
+        <TextBlock x:Name="TimerText" Visibility="Collapsed" FontFamily="Consolas" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,8,0,0"/>
         <TextBlock x:Name="Reminder" Visibility="Collapsed" TextWrapping="Wrap" TextAlignment="Center" FontSize="18" FontWeight="Bold"
                    Margin="0,8,0,8" Cursor="Hand" ToolTip="Click to clear" MouseLeftButtonUp="ReminderClicked"/>
         <TextBlock Text="OpenClick" FontSize="30" FontWeight="Black" HorizontalAlignment="Center"/>

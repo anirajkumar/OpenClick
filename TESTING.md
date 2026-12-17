@@ -69,7 +69,8 @@
 52. [ ] Camera: hold up some writing. It reads correctly in the preview, and "what does this say?" reads it.
 53. [ ] "Remind me to drink water in 1 minute". When due: leave the window open: it stays on top without taking your typing, the mascot smiles, the whole text shows, a tone plays and it is spoken. Click it to clear. Repeat in Silent mode (no sound).
 54. [ ] Repeat 53 with the window minimised, then closed to the tray: a mascot with a speech bubble appears bottom right, the whole text shows, the window stays away. Drag the mascot (bubble moves with it); click the bubble to close.
-55. [ ] Uninstall from Settings > Apps removes it.
+55. [ ] "Set a timer for 20 seconds": mm:ss.mmm counts down under the mascot; minimise and it moves to the bubble; restore and it moves back. At zero the mascot jumps, a tone plays and it says time's up. Then "set a timer" (answer "1 minute") and "stop the timer".
+56. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

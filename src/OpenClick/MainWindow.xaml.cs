@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         };
         tour = new(voice);
         reminderClock.Tick += (_, _) => ClearReminder();
+        ticker.Tick += (_, _) => Render();
         calendar = new(Remind);
         calendar.Alerts(Settings.Load().Alerts);
         watcher = new(Remind);
@@ -76,7 +77,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pendingReminder = null; pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pendingReminder = null; askedTimer = null; pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -97,6 +98,11 @@ public partial class MainWindow : Window
     }
 
     private ReminderBubble? bubble;
+    private string? due;
+    private DateTime? timerEnd;
+    private int timerSeconds;
+    private DateTime? askedTimer;   // waiting for how long
+    private readonly DispatcherTimer ticker = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly DispatcherTimer reminderClock = new() { Interval = TimeSpan.FromSeconds(60) };
 
     /// A due reminder: said by this window's mascot, or in a bubble if the window is minimised or closed.
@@ -104,24 +110,17 @@ public partial class MainWindow : Window
     {
         // Not over the screen a task is working on.
         while (running != null) await Task.Delay(3000);
-        var away = bubble != null || !IsVisible || WindowState == WindowState.Minimized;
-        var before = bubble != null ? bubble.Words.Text : Reminder.Visibility == Visibility.Visible ? Reminder.Text : null;
-        var words = (before == null ? "Hey Boss! " : before + "\n") + text;
-        if (away)
+        due = (due == null ? "Hey Boss! " : due + "\n") + text;
+        if (IsVisible && WindowState != WindowState.Minimized)
         {
-            bubble ??= new ReminderBubble(ClearReminder);
-            bubble.Words.Text = words;
-            bubble.Show();
-        }
-        else
-        {
-            Reminder.Text = words;
-            Reminder.Visibility = Visibility.Visible;
             Setup.Visibility = Visibility.Collapsed;
             Home.Visibility = Visibility.Visible;
-            Face.Happy();
             Topmost = true;
         }
+        Face.Happy();
+        Render();
+        Face.Jump();
+        bubble?.Jump();
         reminderClock.Stop();
         reminderClock.Start();
         if (settings.Talk == TalkMode.Silent) return;
@@ -135,11 +134,49 @@ public partial class MainWindow : Window
     private void ClearReminder()
     {
         reminderClock.Stop();
-        Reminder.Visibility = Visibility.Collapsed;
-        bubble?.Close();
-        bubble = null;
+        due = null;
         Topmost = false;
         Face.Calm();
+        Render();
+    }
+
+    private void StartTimer(int seconds)
+    {
+        timerSeconds = seconds;
+        timerEnd = DateTime.UtcNow.AddSeconds(seconds);
+        Render();
+    }
+
+    /// The countdown and a due reminder sit under this window's mascot, or in the bubble while the window is away.
+    private void Render()
+    {
+        var left = timerEnd - DateTime.UtcNow;
+        if (left <= TimeSpan.Zero)
+        {
+            timerEnd = null;
+            left = null;
+            Remind($"Time's up! Your {Agenda.Length(timerSeconds)} timer is done.");
+        }
+        var clock = left is { } l ? Agenda.Clock(l) : null;
+        var away = !IsVisible || WindowState == WindowState.Minimized;
+        TimerText.Text = clock ?? "";
+        TimerText.Visibility = clock == null ? Visibility.Collapsed : Visibility.Visible;
+        Reminder.Text = due ?? "";
+        Reminder.Visibility = due == null ? Visibility.Collapsed : Visibility.Visible;
+        var words = string.Join("\n", new[] { due, clock }.Where(t => t != null));
+        if (away && words.Length > 0)
+        {
+            bubble ??= new ReminderBubble(ClearReminder);
+            bubble.Words.Text = words;
+            if (!bubble.IsVisible) bubble.Show();
+        }
+        else
+        {
+            bubble?.Close();
+            bubble = null;
+        }
+        // Keeps drawing, and catches the window being minimised or brought back.
+        ticker.IsEnabled = due != null || timerEnd != null;
     }
 
     public void ShowHome()
@@ -434,6 +471,26 @@ public partial class MainWindow : Window
                 if (MessageRequest.IsCancel(task)) { Answer("Okay, no reminder."); return; }
                 item = Agenda.Answer(task, asking.When, DateTime.Now);
             }
+        }
+        if (askedTimer is { } when)
+        {
+            askedTimer = null;
+            if (item == null && plain && DateTime.UtcNow - when < TimeSpan.FromSeconds(90)
+                && Agenda.Parse("set a timer for " + task, DateTime.Now) is { From: > 0 } length) item = length;
+        }
+        if (item?.Kind == AgendaKind.CancelTimer)
+        {
+            Answer(timerEnd == null ? "No timer is running." : "Timer cancelled.");
+            timerEnd = null;
+            Render();
+            return;
+        }
+        if (item?.Kind == AgendaKind.Timer)
+        {
+            if (item.From is < 1 or > 86_400) { askedTimer = DateTime.UtcNow; Answer("For how long? Say, 2 minutes."); }
+            else { StartTimer(item.From); Answer("Timer started."); }
+            ShowHome();
+            return;
         }
         if (item != null)
         {
