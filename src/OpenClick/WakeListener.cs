@@ -22,6 +22,13 @@ internal sealed class WakeListener : IDisposable
         // "Hey Click" is English, whatever the PC's own speech language is.
         var english = SpeechRecognizer.SupportedGrammarLanguages.FirstOrDefault(l => l.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
         var next = recognizer = new SpeechRecognizer(english ?? SpeechRecognizer.SystemSpeechLanguage);
+        // Switched off while Windows was still loading: that is not an error.
+        try { await Listen(next, heard); }
+        catch (Exception) when (recognizer != next) { }
+    }
+
+    private async Task Listen(SpeechRecognizer next, Action<string> heard)
+    {
         next.Constraints.Add(new SpeechRecognitionListConstraint(Conversation.WakePhrases.Append("stop listening")));
         var compiled = await next.CompileConstraintsAsync();
         if (compiled.Status != SpeechRecognitionResultStatus.Success)
@@ -32,7 +39,6 @@ internal sealed class WakeListener : IDisposable
             if (e.Result.Confidence is SpeechRecognitionConfidence.High or SpeechRecognitionConfidence.Medium) heard(e.Result.Text);
         };
         next.ContinuousRecognitionSession.Completed += (_, _) => Ended = true;
-        // Stopped again while this was loading.
         if (recognizer == next) await next.ContinuousRecognitionSession.StartAsync();
     }
 
