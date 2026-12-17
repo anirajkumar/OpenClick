@@ -13,6 +13,8 @@ internal sealed class Speech : IDisposable
     private string guess = "";
 
     public event Action<string>? Heard;
+    /// Windows ended listening by itself, after a long silence.
+    public event Action? Ended;
 
     public async Task Start()
     {
@@ -31,6 +33,7 @@ internal sealed class Speech : IDisposable
             guess = "";
             Heard?.Invoke(heard.ToString().Trim());
         };
+        next.ContinuousRecognitionSession.Completed += (_, _) => { if (recognizer == next) Ended?.Invoke(); };
         await next.ContinuousRecognitionSession.StartAsync();
     }
 

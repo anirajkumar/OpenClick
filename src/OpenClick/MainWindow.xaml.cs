@@ -54,13 +54,23 @@ public partial class MainWindow : Window
         var area = SystemParameters.WorkArea;
         MinHeight = Math.Min(MinHeight, area.Height);
         Height = Math.Min(Height, area.Height);
-        // A short window shrinks the mascot, then hides it; the activity list keeps the rest.
+        // A short window shrinks the mascot, then hides it and the chips; the activity list keeps the rest.
         SizeChanged += (_, e) =>
         {
-            var size = Math.Min(120, e.NewSize.Height - 430);
-            Face.Visibility = size < 50 ? Visibility.Collapsed : Visibility.Visible;
-            if (size >= 50) Face.Height = size;
+            var height = e.NewSize.Height;
+            var size = height >= 700 ? 150 : height >= 620 ? 110 : height >= 560 ? 80 : 0;
+            Hero.Visibility = size == 0 ? Visibility.Collapsed : Visibility.Visible;
+            Face.Width = Face.Height = size;
+            Hero.Height = size + 20;
+            Chips.Visibility = Wave.Visibility = height >= 640 ? Visibility.Visible : Visibility.Collapsed;
         };
+        for (var i = 0; i < 13; i++)
+            Wave.Children.Add(new System.Windows.Shapes.Rectangle { Width = 3, Height = 4, RadiusX = 1.5, RadiusY = 1.5, Margin = new(2, 0, 2, 0), Fill = (Brush)FindResource("Brand") });
+        look.Tick += (_, _) => Look();
+        IsVisibleChanged += (_, _) => { look.IsEnabled = IsVisible; Later(Render); };
+        StateChanged += (_, _) => Later(Render);
+        Face.Use(settings.Mascot3D);
+        ShowMode();
         tour = new(voice);
         reminderClock.Tick += (_, _) => ClearReminder();
         ticker.Tick += (_, _) => Render();
@@ -77,7 +87,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pendingReminder = null; askedTimer = null; _ = TalkEnd(false); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { talk.End(); CameraShot.Close(); pendingReminder = null; askedTimer = null; _ = TalkEnd(false); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -94,6 +104,9 @@ public partial class MainWindow : Window
             quiet.Start();
         });
         quiet.Tick += (_, _) => _ = TalkEnd(true);
+        speech.Ended += () => Later(() => _ = TalkEnd(true));
+        handsFree.Tick += (_, _) => Reconcile();
+        if (settings.HandsFree) SetHandsFree(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
 
         if (!settings.SetupDone) ShowSettings();
@@ -127,7 +140,6 @@ public partial class MainWindow : Window
             Home.Visibility = Visibility.Visible;
             Topmost = true;
         }
-        Face.Happy();
         Render();
         Face.Jump();
         bubble?.Jump();
@@ -146,7 +158,6 @@ public partial class MainWindow : Window
         reminderClock.Stop();
         due = null;
         Topmost = false;
-        Face.Calm();
         Render();
     }
 
@@ -174,9 +185,9 @@ public partial class MainWindow : Window
         Reminder.Text = due ?? "";
         Reminder.Visibility = due == null ? Visibility.Collapsed : Visibility.Visible;
         var words = string.Join("\n", new[] { due, clock }.Where(t => t != null));
-        if (away && words.Length > 0)
+        if (away && (words.Length > 0 || settings.Floating && running == null))
         {
-            bubble ??= new ReminderBubble(ClearReminder);
+            bubble ??= new ReminderBubble(ClearReminder, ShowHome, settings.Mascot3D);
             bubble.Words.Text = words;
             if (!bubble.IsVisible) bubble.Show();
         }
@@ -213,6 +224,8 @@ public partial class MainWindow : Window
         Alerts.IsChecked = settings.Alerts;
         AskFirst.IsChecked = settings.AskFirst;
         AllowControl.IsChecked = settings.AllowControl;
+        (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
+        FloatingBox.IsChecked = settings.Floating;
         Countdown.ItemsSource = new[] { 3, 5, 10, 15, 20, 30 };
         Countdown.SelectedItem = settings.Countdown;
         PointerChoice.ItemsSource = new[] { "sensitive", "standard", "assistive" };
@@ -269,11 +282,17 @@ public partial class MainWindow : Window
         settings.Mail = MailApp.SelectedItem as MailProvider? ?? MailProvider.Mail;
         settings.MailAccounts = MailAccounts.Text;
         settings.Alerts = Alerts.IsChecked == true;
+        settings.Mascot3D = Mascot3DChoice.IsChecked == true;
+        settings.Floating = FloatingBox.IsChecked == true;
+        Face.Use(settings.Mascot3D);
+        bubble?.Close();
+        bubble = null;
         settings.AskFirst = AskFirst.IsChecked == true;
         settings.AllowControl = AllowControl.IsChecked == true;
         settings.Countdown = Countdown.SelectedItem as int? ?? 10;
         settings.Pointer = PointerChoice.SelectedItem as string ?? "standard";
         settings.Save();
+        ShowMode();
         calendar.Alerts(settings.Alerts);
         Key.Password = "";
         ShowHome();
@@ -352,6 +371,7 @@ public partial class MainWindow : Window
     private void GoClicked(object sender, RoutedEventArgs e)
     {
         if (Setup.Visibility == Visibility.Visible) return;
+        if (running != null) { Stop("Stopped."); return; }
         var task = Command.Text.Trim();
         if (task.Length == 0) return;
         Command.Clear();
@@ -359,10 +379,78 @@ public partial class MainWindow : Window
         _ = Run(task);
     }
 
+    private const string MicGlyph = "\uE720", SendGlyph = "\uE74A", StopGlyph = "\uE71A";
+    private readonly DispatcherTimer look = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private string phase = "Ready";
+
+    /// The status pill, the mascot's mood, the rings and the waveform follow what is going on.
+    private void Look()
+    {
+        var listens = talkStart != default;
+        var busy = running != null;
+        var (text, colour) = busy ? ("Working… Esc to stop", Colors.Orange)
+            : listens ? ("Listening", Color.FromRgb(0xFF, 0x59, 0x80))
+            : waking ? ("Listening for “Hey Click”", Colors.MediumPurple)
+            : phase == "Finished" ? (phase, Colors.LimeGreen) : phase == "Stopped" ? (phase, Colors.Gold) : (phase, Colors.Gray);
+        Status.Text = text;
+        Dot.Fill = new SolidColorBrush(colour);
+        Face.Mood = due != null ? "happy" : busy ? "working" : listens ? "listening" : phase == "Finished" ? "happy" : phase == "Stopped" ? "sad" : "idle";
+        var t = Environment.TickCount64 / 1000.0;
+        foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
+        {
+            var p = (t * .7 + offset) % 1;
+            var size = Face.Width * (.8 + p * .6);
+            ring.Width = ring.Height = size;
+            ring.Opacity = busy || listens ? (1 - p) * .6 : 0;
+        }
+        Wave.Opacity = listens ? 1 : .25;
+        for (var i = 0; i < Wave.Children.Count; i++)
+            ((FrameworkElement)Wave.Children[i]).Height = listens ? 5 + Math.Abs(Math.Sin(t * 7 + i * .8)) * 12 : 4;
+    }
+
+    private void ShowMode()
+    {
+        SilentMode.IsChecked = settings.Talk == TalkMode.Silent;
+        NormalMode.IsChecked = settings.Talk == TalkMode.Normal;
+        TalkativeMode.IsChecked = settings.Talk == TalkMode.Talkative;
+    }
+
+    private void ModeClicked(object sender, RoutedEventArgs e)
+    {
+        settings.Talk = sender == SilentMode ? TalkMode.Silent : sender == TalkativeMode ? TalkMode.Talkative : TalkMode.Normal;
+        settings.Save();
+        if (settings.Talk == TalkMode.Silent) voice.Stop();
+    }
+
+    private void ChipClicked(object sender, RoutedEventArgs e) => _ = Run((string)((Button)sender).Content);
+
+    private void CommandChanged(object sender, TextChangedEventArgs e) =>
+        Placeholder.Visibility = Command.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
     private void Note(string line)
     {
-        Log.AppendText(line + Environment.NewLine);
-        Log.ScrollToEnd();
+        var (icon, colour) = line.StartsWith("Task:") || line.StartsWith("You:") ? ("\uE77B", Color.FromRgb(0xFF, 0x8C, 0x33))
+            : line.StartsWith("Step") ? ("\uE8B0", Color.FromRgb(0x4D, 0xA3, 0xFF))
+            : line.StartsWith("Done") ? ("\uE73E", Color.FromRgb(0x4C, 0xD9, 0x64))
+            : line.StartsWith("Error") ? ("\uE7BA", Color.FromRgb(0xFF, 0x6B, 0x6B))
+            : ("\uE734", Color.FromRgb(0xFF, 0x59, 0x80));
+        var row = new DockPanel { Margin = new(0, 0, 0, 8) };
+        row.Children.Add(new Border
+        {
+            Width = 20, Height = 20, CornerRadius = new(10), Margin = new(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top,
+            Background = new SolidColorBrush(Color.FromArgb(0x30, colour.R, colour.G, colour.B)),
+            Child = new TextBlock
+            {
+                Text = icon, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10,
+                Foreground = new SolidColorBrush(colour), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        });
+        // Read-only boxes, so a line can still be selected and copied.
+        row.Children.Add(new TextBox { Text = line, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontSize = 12, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(0) });
+        Log.Children.Add(row);
+        if (Log.Children.Count > 200) Log.Children.RemoveAt(0);
+        EmptyLog.Visibility = Visibility.Collapsed;
+        LogScroll.ScrollToEnd();
     }
 
     private async Task Run(string task)
@@ -524,6 +612,7 @@ public partial class MainWindow : Window
         if (Talk.SwitchRequest(task) is { } mode)
         {
             settings.Talk = mode;
+            ShowMode();
             settings.Save();
             Answer($"{mode} mode.");
             return;
@@ -564,7 +653,8 @@ public partial class MainWindow : Window
         CompactMemory(current);
 
         var cancel = running = new CancellationTokenSource();
-        Go.IsEnabled = false;
+        Note("Task: " + task);
+        Go.Content = StopGlyph;
         string reply;
         var speak = true;
         var acting = false;
@@ -674,8 +764,11 @@ public partial class MainWindow : Window
         follower.Hide();
         mouseStops = false;
         running = null;
+        var stopped = cancel.IsCancellationRequested;
         cancel.Dispose();
-        Go.IsEnabled = true;
+        Go.Content = SendGlyph;
+        phase = stopped ? "Stopped" : "Finished";
+        Render();
         lastReply = reply;
         Answer(reply, speak);
     }
@@ -921,7 +1014,7 @@ public partial class MainWindow : Window
         hint ??= Hint.Text;
         if (running != null) { Hint.Text = "I'm busy. Press Esc to stop first."; return; }
         byButton = true;
-        MicButton.Content = "■ Send";
+        MicButton.Content = SendGlyph;
         Hint.Text = "Listening… say it, then pause or click Send.";
         TalkStart();
         // Report a missing microphone now, not after you have spoken into nothing.
@@ -931,9 +1024,10 @@ public partial class MainWindow : Window
 
     private void TalkStart()
     {
-        if (talkStart != default || running != null || Setup.Visibility == Visibility.Visible) return;
+        if (talkStart != default || running != null || (IsVisible && Setup.Visibility == Visibility.Visible)) return;
+        StopWake();
         voice.Stop();   // or the microphone would hear it
-        tour.Close();
+        if (!conversing) tour.Close();   // a conversation must not close what you are looking at
         talkStart = DateTime.Now;
         hud.Say("Listening…");
         listening = speech.Start();
@@ -945,15 +1039,30 @@ public partial class MainWindow : Window
         var held = DateTime.Now - talkStart;
         talkStart = default;
         quiet.Stop();
-        byButton = false;
-        MicButton.Content = "🎤 Talk";
+        var hands = conversing;
+        conversing = byButton = false;
+        MicButton.Content = MicGlyph;
         if (hint != null) Hint.Text = hint;
         hint ??= Hint.Text;
         try
         {
-            await listening;
-            var text = await speech.Stop();
+            ending = true;   // or a new recording would throw this one away
+            string text;
+            try
+            {
+                await listening;
+                text = await speech.Stop();
+            }
+            finally { ending = false; }
             if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Hide(); return; }
+            if (hands)
+            {
+                if (text.Length == 0) return;
+                talk.Touch(DateTime.UtcNow);
+                if (Conversation.IsStop(text)) { talk.End(); Answer("Okay, going quiet."); return; }
+                text = Conversation.Command(text);
+                if (text.Length == 0) return;
+            }
             if (text.Length == 0)
             {
                 Hint.Text = "I didn't catch that. Click Talk and try again.";

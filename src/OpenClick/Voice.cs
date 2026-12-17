@@ -17,6 +17,8 @@ internal sealed class Voice
     private TaskCompletionSource? done;
     private int turn;
 
+    public bool Speaking => done is { Task.IsCompleted: false };
+
     /// Completes when the line has been spoken or stopped. A missing voice is silent, not an error.
     public async Task Say(string text, TalkMode mode, bool force = false)
     {

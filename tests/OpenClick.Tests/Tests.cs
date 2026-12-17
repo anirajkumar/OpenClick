@@ -966,3 +966,34 @@ public class MicProblemTests
         Assert.EndsWith("unavailable: x", MicProblem.Explain(1, 1, "x"));
     }
 }
+
+public class ConversationTests
+{
+    [Fact]
+    public void WakesAndSleeps()
+    {
+        var talk = new Conversation();
+        var now = new DateTime(2026, 12, 17, 12, 0, 0);
+        talk.Wake(now);
+        Assert.False(talk.Idle(now.AddSeconds(60)));
+        Assert.True(talk.Idle(now.AddSeconds(61)));
+        talk.End();
+        Assert.False(talk.Idle(now.AddSeconds(61)));
+    }
+
+    [Theory]
+    [InlineData("Hey Click, open Notepad", "open Notepad")]
+    [InlineData("Click what time is it", "what time is it")]
+    [InlineData("click Send", "click Send")]
+    [InlineData("Hey click.", "")]
+    public void Commands(string said, string command) => Assert.Equal(command, Conversation.Command(said));
+
+    [Fact]
+    public void Stops()
+    {
+        Assert.True(Conversation.IsStop("Stop listening."));
+        Assert.True(Conversation.IsStop("that's all"));
+        Assert.False(Conversation.IsStop("stop the timer"));
+        Assert.Contains("speech language", MicProblem.Explain(1, 0x8004503A, "x"));
+    }
+}

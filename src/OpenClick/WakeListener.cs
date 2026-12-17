@@ -1,0 +1,44 @@
+// Waits for "Hey Click". A fixed list of phrases is recognised by Windows on this PC, so nothing is sent anywhere.
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using OpenClick.Core;
+using Windows.Globalization;
+using Windows.Media.SpeechRecognition;
+
+namespace OpenClick;
+
+internal sealed class WakeListener : IDisposable
+{
+    private SpeechRecognizer? recognizer;
+
+    /// True once Windows has ended the session by itself; start a new one.
+    public bool Ended { get; private set; }
+
+    public async Task Start(Action<string> heard)
+    {
+        Dispose();
+        Ended = false;
+        // "Hey Click" is English, whatever the PC's own speech language is.
+        var english = SpeechRecognizer.SupportedGrammarLanguages.FirstOrDefault(l => l.LanguageTag.StartsWith("en", StringComparison.OrdinalIgnoreCase));
+        var next = recognizer = new SpeechRecognizer(english ?? SpeechRecognizer.SystemSpeechLanguage);
+        next.Constraints.Add(new SpeechRecognitionListConstraint(Conversation.WakePhrases.Append("stop listening")));
+        var compiled = await next.CompileConstraintsAsync();
+        if (compiled.Status != SpeechRecognitionResultStatus.Success)
+            throw new InvalidOperationException($"Windows could not load the wake phrase ({compiled.Status}).");
+        next.ContinuousRecognitionSession.AutoStopSilenceTimeout = TimeSpan.FromHours(1);
+        next.ContinuousRecognitionSession.ResultGenerated += (_, e) =>
+        {
+            if (e.Result.Confidence is SpeechRecognitionConfidence.High or SpeechRecognitionConfidence.Medium) heard(e.Result.Text);
+        };
+        next.ContinuousRecognitionSession.Completed += (_, _) => Ended = true;
+        // Stopped again while this was loading.
+        if (recognizer == next) await next.ContinuousRecognitionSession.StartAsync();
+    }
+
+    public void Dispose()
+    {
+        recognizer?.Dispose();
+        recognizer = null;
+    }
+}

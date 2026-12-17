@@ -71,7 +71,9 @@
 54. [ ] Repeat 53 with the window minimised, then closed to the tray: a mascot with a speech bubble appears bottom right, the whole text shows, the window stays away. Drag the mascot (bubble moves with it); click the bubble to close.
 55. [ ] "Set a timer for 20 seconds": mm:ss.mmm counts down under the mascot; minimise and it moves to the bubble; restore and it moves back. At zero the mascot jumps, a tone plays and it says time's up. Then "set a timer" (answer "1 minute") and "stop the timer".
 56. [ ] Click Talk, say "what time is it", pause: it sends by itself. Again, click Send instead. Press Esc while listening: nothing is sent. Disable the microphone, click Talk: it says no microphone was found. Turn Online speech recognition off: it says to turn it on.
-57. [ ] Uninstall from Settings > Apps removes it.
+57. [ ] New look: check the window at its usual size and shrunk small; the status pill, mascot rings, activity list, chips and Silent/Normal/Talkative all work. Settings > second page: switch 3D and 2D, and tick the floating mascot, then minimise (drag it; click it to reopen).
+58. [ ] Turn Hands-free on. Say "Hey Click", wait for the sound, say "what time is it". Say another command without the wake words. Say "stop listening" (quiet), then "stop listening" again (microphone off). Leave it a minute after waking: it goes back to waiting for "Hey Click". Note any false wake-ups.
+59. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -19,6 +19,9 @@ internal sealed class Settings
     public TalkMode Talk { get; set; } = TalkMode.Normal;
     public bool RememberRecent { get; set; }
     public bool Alerts { get; set; }
+    public bool HandsFree { get; set; }
+    public bool Mascot3D { get; set; } = true;
+    public bool Floating { get; set; }
     public bool KeepLog { get; set; }
     public MailProvider Mail { get; set; }
     public string MailAccounts { get; set; } = "";
