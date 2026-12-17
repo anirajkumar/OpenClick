@@ -21,6 +21,8 @@ final class TutorialGuide: ObservableObject {
     private var monitors: [Any] = []
     private var looks = 0
     private var finished = false
+    private var lastStep = Date()
+    private var misses = 0   // looks that gave nothing new
     /// Set by the app: what to do next, judged from the screen.
     var follow: ((String) async -> Tutorial.Progress?)?
     /// Set by the app: OpenClick does the guide's task itself, explaining.
@@ -53,12 +55,18 @@ final class TutorialGuide: ObservableObject {
     func perform(_ command: Tutorial.Command) {
         guard let tutorial else { if command == .close { window?.close() }; return }
         switch command {
-        case .next where following && step == tutorial.steps.count - 1: look(after: 0)
+        case .next where following && step == tutorial.steps.count - 1:
+            lastStep = Date()
+            misses = 0
+            look(after: 0)
         case .next where step < tutorial.steps.count - 1: step += 1; speak()
         case .next: Speaker.shared.say("That was the last step. Did it work?")
         case .back: step = max(0, step - 1); speak()
         case .again: speak()
-        case .show: if following { look(after: 0) } else { following = true }
+        case .show:
+            lastStep = Date()
+            misses = 0
+            if following { look(after: 0) } else { following = true }
         case .youDoIt: let topic = tutorial.title; perform(.close); takeOver?(topic)
         case .close: closed(); window?.close()
         }
@@ -84,6 +92,8 @@ final class TutorialGuide: ObservableObject {
         step = 0
         looks = 0
         finished = false
+        lastStep = Date()
+        misses = 0
         // Only that a click or Return happened is noticed, never what is typed.
         // These don't see OpenClick's own windows.
         monitors = [NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
@@ -104,6 +114,12 @@ final class TutorialGuide: ObservableObject {
 
     private func acted() {
         guard isOpen, following, !finished else { return }
+        guard !Tutorial.isStalled(sinceStep: Date().timeIntervalSince(lastStep), misses: misses) else {
+            search?.cancel()
+            ScreenTourOverlay.shared.close()
+            status = "Paused, so I'm not watching. Say “show me” to carry on."
+            return
+        }
         look(after: 1.2)   // let the app react, and let a quick second click replace this look
     }
 
@@ -133,6 +149,7 @@ final class TutorialGuide: ObservableObject {
                 var steps = self.tutorial?.steps ?? []
                 let repeated = steps.last?.title == next.title
                 if repeated { steps[steps.count - 1] = next } else { steps.append(next) }
+                if repeated { self.misses += 1 } else { self.misses = 0; self.lastStep = Date() }
                 self.tutorial = Tutorial(title: outline.title, steps: steps)
                 self.step = steps.count - 1
                 if let circle { ScreenTourOverlay.shared.show(circle, quiet: true) }

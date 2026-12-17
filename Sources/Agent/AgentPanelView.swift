@@ -117,6 +117,8 @@ final class AgentWindowController {
         if let w = window, w.isVisible { hideToBar() } else { show() }
     }
 
+    private var pendingMessage: (MessageRequest, Date)?
+
     private func say(_ reply: String) {
         agent.showReply(reply)
         Speaker.shared.say(reply)
@@ -255,6 +257,21 @@ final class AgentWindowController {
                 self.say(WellbeingControl.shared.perform(request))
                 return
             }
+            // The words for a message asked for a moment ago.
+            var text = text
+            if let (message, asked) = self.pendingMessage {
+                self.pendingMessage = nil
+                if Date().timeIntervalSince(asked) < 90 {
+                    if MessageRequest.isCancel(text) { self.say("Okay, I won't send anything."); return }
+                    text = message.task(saying: text)
+                }
+            }
+            if let message = MessageRequest.parse(text) {
+                SystemControl.forget()
+                self.pendingMessage = (message, Date())
+                self.say(message.question)
+                return
+            }
             // Calendar and reminders stay on the Mac: no key, no AI.
             if let request = Agenda.parse(text) {
                 SystemControl.forget()
@@ -318,7 +335,7 @@ final class AgentWindowController {
             guard let self else { return }
             switch phase {
             case .running: self.hideToBar()
-            case .finished: if self.agent.speakFinal || TalkMode.current() == .talkative { Speaker.shared.say(self.agent.finalReply.isEmpty ? "Done." : self.agent.finalReply) }
+            case .finished: if !self.agent.spokenByCaller, self.agent.speakFinal || TalkMode.current() == .talkative { Speaker.shared.say(self.agent.finalReply.isEmpty ? "Done." : self.agent.finalReply) }
             case .stopped(let reason): Speaker.shared.say(reason)
             case .failed(let message): Speaker.shared.say("Sorry, that didn't work. " + message)
             case .idle: break

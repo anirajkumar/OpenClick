@@ -30,6 +30,8 @@ final class ComputerUseAgent: ObservableObject {
     @Published private(set) var finalReply = ""
     /// False for instant commands: the bar shows the result, but nothing is said aloud (it only slows you down).
     private(set) var speakFinal = true
+    /// The reply shown by `showReply` is spoken by whoever called it.
+    private(set) var spokenByCaller = false
 
     var isRunning: Bool { phase == .running }
 
@@ -140,7 +142,9 @@ final class ComputerUseAgent: ObservableObject {
         guard !isRunning else { return }
         speakFinal = false
         finalReply = reply
+        spokenByCaller = true
         phase = .finished
+        spokenByCaller = false
     }
 
     private func finish(_ newPhase: Phase) {

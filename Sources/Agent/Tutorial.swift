@@ -26,6 +26,11 @@ struct Tutorial: Equatable {
 
     private static let opening = #"^(hey click[, ]+)?(please |can you |could you )?"#
 
+    private static let onComputer = #"\b(mac|macbook|computer|laptop|screen|screenshot|desktop|app|apps|settings?|preferences|menu|window|tab|files?|folders?|finder|dock|keyboard|mouse|trackpad|wifi|wi-fi|bluetooth|airdrop|volume|sound|brightness|display|resolution|wallpaper|notifications?|printer|print|downloads?|install|uninstall|update|password|account|log ?in|sign ?in|sign ?up|email|e-mail|gmail|outlook|inbox|signature|calendar|reminder|browser|safari|chrome|website|domain|online|google|youtube|instagram|facebook|whatsapp|slack|zoom|teams|claude|godaddy|wordpress|icloud|apple id|drive|documents?|spreadsheet|excel|word|pdf|photos?|usage|subscription)\b"#
+
+    /// A guide stops looking when clicks keep leading nowhere, or long after the last new step.
+    static func isStalled(sinceStep: TimeInterval, misses: Int) -> Bool { sinceStep > 120 || misses >= 3 }
+
     private static func lead(_ task: String) -> String {
         task.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             .replacingOccurrences(of: ",", with: "").replacingOccurrences(of: ":", with: "")
@@ -41,7 +46,10 @@ struct Tutorial: Equatable {
     static func matches(_ task: String) -> Bool {
         let t = lead(task)
         let asks = opening + #"(guide me|how (to|do (i|you|we)|can (i|we)|should i)|where (do|can) (i|we)|where to (check|find|change|see)|show me where|(give me )?(a )?(tutorial|step by step)|walk me through how|what are the steps)\b"#
+        // "How do I cook rice" wants an answer, not a guide over your screen.
+        let asked = t.range(of: opening + #"(guide me|show me where|walk me through how)\b"#, options: .regularExpression) != nil
         return !isDemo(task) && t.range(of: asks, options: .regularExpression) != nil
+            && (asked || t.range(of: onComputer, options: .regularExpression) != nil)
             && t.range(of: #"\bhow (to|do (i|you)) (say|pronounce|spell)\b"#, options: .regularExpression) == nil
     }
 

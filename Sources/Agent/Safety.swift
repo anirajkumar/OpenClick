@@ -25,7 +25,9 @@ enum Safety {
         case .key(let key):
             let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
             return SafetyRules.isConsequential(key: key, app: app) ? "Press \(key) in \(app)?" : nil
-        case .type:
+        case .type(let text):
+            let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
+            if SafetyRules.isConsequential(typing: text, app: app) { return "Send this message in \(app)?" }
             let focused: AXUIElement? = value(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)
             let subrole: String? = focused.flatMap { value($0, kAXSubroleAttribute) }
             return subrole == "AXSecureTextField" ? "Type into a password field?" : nil

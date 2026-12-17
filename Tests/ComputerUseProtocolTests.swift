@@ -24,6 +24,9 @@ enum ComputerUseProtocolTests {
         testAgenda()
         testWellbeing()
         testConnectionNotice()
+        testMisfires()
+        testMessageRequest()
+        testModeWordings()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -592,6 +595,50 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(SystemCommand.answer(said) == nil, "not an answer: \(said)")
         }
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
+    }
+
+    private static func testModeWordings() {
+        for said in ["Switch to Normal Mode.", "switch the mode to normal", "can you switch back to normal mode for me",
+                     "switch your mode to normal", "I want you to go to normal mode now", "set OpenClick to normal mode"] {
+            TestSupport.expect(LocalCommand.parse(said) == .talk(.normal), "mode: \(said)")
+        }
+        for said in ["do you mean you can't switch the modes on open click app", "what is normal mode", "open the normal folder"] {
+            TestSupport.expect(LocalCommand.parse(said) == nil, "not a switch: \(said)")
+        }
+    }
+
+    private static func testMessageRequest() {
+        for (said, to, app) in [("Send a message to Priya on WhatsApp.", "Priya", "WhatsApp"),
+                                ("message the person on the screen on whatsapp", "the person on the screen", "whatsapp"),
+                                ("can you send Sam a whatsapp message", "Sam", "WhatsApp"),
+                                ("reply to him", "him", nil)] as [(String, String, String?)] {
+            TestSupport.expect(MessageRequest.parse(said) == MessageRequest(to: to, app: app),
+                               "message: \(said) \(String(describing: MessageRequest.parse(said)))")
+        }
+        for said in ["message Sam saying I'm late", "text Sam how is the app doing", "how is the app doing",
+                     "send a message to Sam that I'm late", "open messages"] {
+            TestSupport.expect(MessageRequest.parse(said) == nil, "has words or not a message: \(said)")
+        }
+        TestSupport.expect(!QuestionHeuristic.isQuestion("Can you message Sam how are you?"), "messaging isn't chat")
+        let full = MessageRequest(to: "him", app: "WhatsApp").task(saying: "How is the app doing")
+        TestSupport.expect(full.contains("on the screen") && full.hasSuffix("How is the app doing")
+            && MessageRequest.parse(full) == nil && !QuestionHeuristic.isQuestion(full), "completed task")
+    }
+
+    private static func testMisfires() {
+        TestSupport.expect(Wellbeing.parse("how long does it take to download an app") == nil, "not screen time")
+        for said in ["show me my meeting notes", "read the events page", "what is a calendar"] {
+            TestSupport.expect(Agenda.parse(said) == nil, "not my calendar: \(said)")
+        }
+        for said in ["show my meetings", "what meetings do I have", "do I have any appointments today"] {
+            TestSupport.expect(Agenda.parse(said) != nil, "my calendar: \(said)")
+        }
+        TestSupport.expect(!Tutorial.matches("How do I cook rice?") && Tutorial.matches("guide me to cook rice"), "guides")
+        TestSupport.expect(!Tutorial.isStalled(sinceStep: 30, misses: 1) && Tutorial.isStalled(sinceStep: 200, misses: 0)
+            && Tutorial.isStalled(sinceStep: 5, misses: 3), "stalled")
+        TestSupport.expect(SafetyRules.isConsequential(typing: "hi\n", app: "Slack"), "chat line break")
+        TestSupport.expect(!SafetyRules.isConsequential(typing: "hi", app: "Slack")
+            && !SafetyRules.isConsequential(typing: "a\nb", app: "TextEdit"), "harmless typing")
     }
 
     private static func testConnectionNotice() {

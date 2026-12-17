@@ -793,7 +793,7 @@ enum QuestionHeuristic {
     static func isQuestion(_ raw: String) -> Bool {
         let t = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard !t.isEmpty else { return false }
-        if screenCues.contains(where: { t.contains($0) }) { return false }
+        if screenCues.contains(where: { t.contains($0) }) || MessageRequest.isMessaging(t) { return false }
         return starters.contains { t.hasPrefix($0) } || raw.contains("?") && !t.hasPrefix("open ")
     }
 
@@ -805,7 +805,7 @@ enum QuestionHeuristic {
         If you do not know something or it needs live data you do not have, say so briefly. \
         You are part of OpenClick, which can do more than chat, so never say you cannot: it draws labelled 3D models \
         (the user says "explain a jet engine in 3D"), circles and explains things on the screen ("explain this page"), looks through the camera when asked ("what am I holding?"), controls the Mac to open apps, click and type, and remembers facts \
-        when told "remember that …". You see only the recent messages of this conversation and the facts listed with them. \
+        when told "remember that …", and has Silent, Normal and Talkative voice modes (the user says "switch to normal mode"; you cannot switch it yourself, so tell them to say that). You see only the recent messages of this conversation and the facts listed with them. \
         The current date and time is \(now.formatted(date: .complete, time: .shortened)).
         """
     }
@@ -1346,6 +1346,14 @@ enum LocalCommand: Equatable {
         if let question = UsageQuestion.parse(text) { return .usage(question) }
         for (mode, names) in modes where matches("((switch|change|set|go back|go)( (it|voice|the mode))?( to| into)? |(turn on|enable|activate|use|be) )?(the )?(\(names))( mode)?( on)?")
             && text != "talking" { return .talk(mode) }
+        // Longer ways of saying it: "can you switch your mode back to normal for me".
+        if text.split(separator: " ").count <= 14, !matches("(how|what|why|do you|does|is|are|did)\\b.*"),
+           text.range(of: "\\b(switch|change|set|go|turn|put|enable|activate|use|back)\\b", options: .regularExpression) != nil {
+            for (mode, names) in modes
+            where text.range(of: "\\b(\(names)) mode\\b|\\bmode (back )?(to|into) (\(names))\\b", options: .regularExpression) != nil {
+                return .talk(mode)
+            }
+        }
         if matches("what( is|s)? the time( now)?|what time is it( now)?|tell me the time") { return .time }
         if matches("what( is|s)? (the date|todays date|the day)( today)?|what day is (it|today)( today)?") { return .date }
         if matches("(how much |what is the |whats the )?battery( level| percentage| status)?( is left| do i have( left)?)?|how much charge (is left|do i have)") { return .battery }
@@ -1543,8 +1551,16 @@ enum SafetyRules {
         let command = parts.contains { ["cmd", "command", "super", "meta"].contains($0) }
         let enter = ["return", "enter", "kp_enter"].contains(last)
         if command && (enter || ["delete", "backspace"].contains(last)) { return true }
-        let chats = ["messages", "slack", "whatsapp", "telegram", "discord", "signal", "microsoft teams"]
-        return enter && !parts.contains("shift") && chats.contains(app.lowercased())
+        return enter && !parts.contains("shift") && isChat(app)
+    }
+
+    private static func isChat(_ app: String) -> Bool {
+        ["messages", "slack", "whatsapp", "telegram", "discord", "signal", "microsoft teams"].contains(app.lowercased())
+    }
+
+    /// In a chat app a line break in typed text sends the message.
+    static func isConsequential(typing text: String, app: String) -> Bool {
+        text.contains(where: \.isNewline) && isChat(app)
     }
 }
 
@@ -1557,5 +1573,59 @@ struct ConnectionNotice {
         guard online == announcedOffline else { return false }
         announcedOffline = !online
         return true
+    }
+}
+
+/// "Message Priya on WhatsApp" with nothing to say yet: ask for the words, and keep who they're for.
+struct MessageRequest: Equatable {
+    var to: String
+    var app: String?
+
+    private static let lead = #"^(hey click[, ]+)?(please |can you |could you |i want (you )?to )?"#
+
+    /// Any request to message someone, with or without the words. Never a chat question.
+    static func isMessaging(_ raw: String) -> Bool {
+        raw.lowercased().range(of: lead + #"(send\b.*\b(message|text|whatsapp)\b|message |text |whatsapp |reply to )"#,
+                               options: .regularExpression) != nil
+    }
+
+    /// Only when the words to send are missing.
+    static func parse(_ raw: String) -> MessageRequest? {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let stop = #"(?!(?:saying|that|how|what|why|when|where|i|is|are|a|an|to|on|hi|hello|hey)\b)"#
+        let name = #"(him|her|them|(?:this|that|the) (?:person|contact|chat)(?: on (?:the |my )?screen)?|"# + stop + #"[\p{L}\d'.]+(?: "# + stop + #"[\p{L}\d'.]+){0,2})"#
+        let app = #"(?: on (whatsapp|slack|messages|telegram|discord|signal|teams))?"#
+        let noun = #"(?:(?:a )?(?:new )?(?:whatsapp )?(?:message|text))"#
+        let forms = ["send " + noun + app + " to " + name + app,
+                     "send " + name + " " + noun + app,
+                     "(?:message|text|whatsapp|reply to) " + name + app]
+        for form in forms {
+            guard let regex = try? NSRegularExpression(pattern: lead + form + "(?: please)?$", options: .caseInsensitive),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { continue }
+            // The first two groups belong to the opening words.
+            let found = (3..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
+            let apps = ["whatsapp", "slack", "messages", "telegram", "discord", "signal", "teams"]
+            guard let to = found.first(where: { !apps.contains($0.lowercased()) }) else { continue }
+            let used = found.first { apps.contains($0.lowercased()) }
+                ?? (text.lowercased().contains("whatsapp") ? "WhatsApp" : nil)
+            return MessageRequest(to: to, app: used)
+        }
+        return nil
+    }
+
+    var question: String {
+        let who = to.lowercased().contains(" ") || ["him", "her", "them"].contains(to.lowercased()) ? "them" : to
+        return "What should I say to \(who)?"
+    }
+
+    static func isCancel(_ answer: String) -> Bool {
+        ["cancel", "never mind", "nevermind", "stop", "no", "forget it"]
+            .contains(answer.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)))
+    }
+
+    func task(saying words: String) -> String {
+        let chat = ["him", "her", "them"].contains(to.lowercased()) || to.lowercased().contains(" person") || to.lowercased().contains(" chat")
+            ? "the person whose chat is on the screen" : to
+        return "Send a message\(app.map { " on \($0)" } ?? "") to \(chat). The message is exactly: \(words)"
     }
 }

@@ -13,7 +13,9 @@ enum Agenda: Equatable {
         let low = text.lowercased().replacingOccurrences(of: "’", with: "'")
         func has(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
 
-        if has(#"^(what('s| is| do i have)|show( me)?|read|tell me|do i have)\b.*\b(calendar|schedule|agenda|meetings?|events?|appointments?)\b"#) {
+        // It has to be about your own day: "meeting notes" or "the events page" are something else.
+        let mine = #"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$))\b"#
+        if has(#"^(what|show|read|tell me|do i have)\b"#) && has(mine) {
             return .events(days: has(#"\btomorrow\b"#) ? 1...1 : has(#"\bweek\b"#) ? 0...6 : 0...0)
         }
         if has(#"^(what|show|read|list|tell me)\b.*\breminders\b"#) { return .reminders }

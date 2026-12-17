@@ -28,7 +28,7 @@ enum Wellbeing: Equatable {
         if groups(#"^stop (all )?(the |my )?(reminders|nudges|reminding me)$"#) != nil { return .stop(title: nil) }
         if let found = groups(#"^stop reminding me (?:to |about )?(.+)$"#) { return .stop(title: found[0]) }
         if groups(#"^(what|show|list).*\b(nudges|repeating reminders|regular reminders)\b"#) != nil { return .list }
-        if groups(#"^(how (much time|long)\b.*\b(computer|mac|screen|apps?)\b|how much screen time\b|(what|show).*\b(screen time|computer usage|apps? (did )?i use))"#) != nil { return .screenTime }
+        if groups(#"^(how (much time|long) (have i|did i|i have|i've)\b.*\b(computer|mac|screen|apps?)\b|how much screen time\b|(what|show).*\b(screen time|computer usage|apps? (did )?i use))"#) != nil { return .screenTime }
         if groups(#"^how many (videos|reels|shorts)\b"#) != nil { return .videos }
         return nil
     }

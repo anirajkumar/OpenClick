@@ -60,7 +60,7 @@ Before it clicks something named like Send, Delete or Pay, presses a sending sho
 
 ## Tutorials
 
-Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-step guide in a small window and reads each step. It follows along: it circles the one thing to click, and after your click or Return it looks again and gives the next step, up to 25 looks a guide. Each look sends a screenshot to your AI provider; untick "Follow my screen" for a written guide with no screenshots. Say "next", "back", "repeat" or "close the guide"; "show me" looks again. Guides come from the model's knowledge, so menus may differ.
+Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-step guide in a small window and reads each step. It follows along: it circles the one thing to click, and after your click or Return it looks again and gives the next step, up to 25 looks a guide. It pauses after two minutes without a new step, or three clicks that lead nowhere, until you say "show me". A "how do I" question opens a guide only when it is about the computer or a website. Each look sends a screenshot to your AI provider; untick "Follow my screen" for a written guide with no screenshots. Say "next", "back", "repeat" or "close the guide"; "show me" looks again. Guides come from the model's knowledge, so menus may differ.
 
 Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task stops because you touched the mouse, say "resume" to carry on (until OpenClick is quit).
 

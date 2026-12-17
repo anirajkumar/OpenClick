@@ -48,8 +48,9 @@ final class Speaker {
                     self?.lastCloudError = nil
                     self?.player = p
                     p.play()
-                } catch is CancellationError {
                 } catch {
+                    // Replaced by a newer line: URLSession reports that as its own error.
+                    if Task.isCancelled { return }
                     // Fall back to the system voice so a reply is never silent.
                     self?.lastCloudError = "\(provider.title) failed (\((error as NSError).code)); used the system voice. \(error.localizedDescription)"
                     self?.speakSystem(line)
