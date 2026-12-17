@@ -272,6 +272,8 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        task = WakeWord.Strip(task);
+        if (task.Length == 0) return;
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
         if (messages.Checking is { } toCheck)
@@ -480,7 +482,7 @@ public partial class MainWindow : Window
             else if (photo == null && plain && ScreenTour.Matches(task))
             {
                 var shot = new Desktop().Capture();
-                var text = Protocol.ParseResponse(await Send(ScreenTour.RequestBody(task + facts, shot.Base64Jpeg))).Text;
+                var text = Protocol.ParseResponse(await Send(ScreenTour.RequestBody(task + (context.Length > 0 ? "\n\nJust talked about: " + context : "") + facts, shot.Base64Jpeg))).Text;
                 cancel.Token.ThrowIfCancellationRequested();
                 var marks = ScreenTour.Parse(text, shot.Scaling) ?? throw new ApiException("I couldn't work out what to mark. Please try again.");
                 tour.Show(marks, settings.Talk);

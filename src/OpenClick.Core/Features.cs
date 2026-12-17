@@ -238,6 +238,8 @@ public record ScreenTour(string Summary, List<Mark> Marks)
         var t = Loose.Words(task);
         if (t.StartsWith(" open ") || new[] { " 3d ", " three d ", " 3 d " }.Any(t.Contains)) return false;
         if (t.Contains(" show me where ") || t.Contains(" point out ")) return true;
+        // "Mark and show me", "show me by circling it".
+        if (Regex.IsMatch(t, @"\b(mark|circle)( it| that| them| those)? and show me\b|\bshow me by (marking|circling|highlighting)\b|\b(mark|circle) (it|that|them) for me\b")) return true;
         var verbs = new[] { "explain", "walk me through", "describe", "annotate", "circle", "highlight", "mark" };
         if (!verbs.Any(v => new[] { " ", " please ", " can you " }.Any(s => t.StartsWith(s + v + " ")))) return false;
         if (t.Contains(" screen ") || t.Contains(" on this page ")) return true;

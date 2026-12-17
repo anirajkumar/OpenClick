@@ -84,6 +84,8 @@ public record Tutorial(string Title, List<Step> Steps)
     public static bool Matches(string task)
     {
         var t = Plain(task);
+        // "How do I switch sessions, can you guide me": the ask comes last.
+        if (Regex.IsMatch(t.TrimEnd('.', '!', '?', ' '), @"\b(can|could) you guide me( through (it|that|this))?$")) return !IsDemo(task);
         // "How do I cook rice" wants an answer, not a guide over your screen.
         return !IsDemo(task)
             && (Regex.IsMatch(t, Opening + @"(guide me|show me where|walk me through how)\b") || Regex.IsMatch(t, OnComputer))

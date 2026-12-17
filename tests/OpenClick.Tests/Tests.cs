@@ -846,3 +846,21 @@ public class ResumeAndSummaryTests
         Assert.Null(memory.Summary);
     }
 }
+
+public class WakeWordAndMarkingTests
+{
+    [Theory]
+    [InlineData("Click resume", "resume")]
+    [InlineData("Click can you guide me", "can you guide me")]
+    [InlineData("Hey Click, open notes", "open notes")]
+    [InlineData("click Send", "click Send")]
+    public void Wake(string said, string left) => Assert.Equal(left, WakeWord.Strip(said));
+
+    [Fact]
+    public void MarkingAndGuide()
+    {
+        Assert.True(ScreenTour.Matches("Can you mark and show me?"));
+        Assert.True(ScreenTour.Matches("show me by circling it"));
+        Assert.True(Tutorial.Matches("I want to switch sessions, how do I do that, can you guide me?"));
+    }
+}
