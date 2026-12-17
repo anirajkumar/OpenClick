@@ -397,7 +397,7 @@ final class AgentWindowController {
             case .running: self.hideToBar()
             case .finished: if !self.agent.spokenByCaller, self.agent.speakFinal || TalkMode.current() == .talkative { Speaker.shared.say(self.agent.finalReply.isEmpty ? "Done." : self.agent.finalReply) }
             case .stopped(let reason): Speaker.shared.say(reason)
-            case .failed(let message): Speaker.shared.say("Sorry, that didn't work. " + message)
+            case .failed(let message): Speaker.shared.say(OfflineVoice.failure(message))
             case .idle: break
             }
         }
@@ -1053,7 +1053,7 @@ struct SettingsView: View {
                 .labelsHidden()
             }
             HStack {
-                Button("Test voice") { save(); Speaker.shared.say("Hi, I'm OpenClick. How does this sound?", force: true)
+                Button("Test voice") { save(); Speaker.shared.saveOfflineClips(); Speaker.shared.say("Hi, I'm OpenClick. How does this sound?", force: true)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { status = Speaker.shared.lastCloudError ?? "" } }
                 Text(status).font(.caption).foregroundStyle(.orange)
             }

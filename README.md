@@ -82,6 +82,8 @@ In Settings, under Email and messages, choose Mail, Gmail or Outlook and list yo
 
 "Send Murali on WhatsApp a message saying I'm on the way" opens the chat with the message typed (the number in Contacts needs its country code; otherwise the agent searches in WhatsApp). If several contacts match, OpenClick asks which and remembers your pick.
 
+With a cloud voice chosen, OpenClick saves a few fixed phrases ("We're offline", "We're back online") in that voice so they sound the same without a network. Replies are never saved.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.

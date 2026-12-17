@@ -1770,3 +1770,20 @@ struct ContactChoice: Equatable {
         return words.addingPercentEncoding(withAllowedCharacters: safe)
     }
 }
+
+/// Fixed phrases whose audio is saved ahead of time, so your chosen voice still speaks them with no network.
+/// Only these: replies can hold your words and are never written to disk.
+enum OfflineVoice {
+    static let lines = ["We're offline.", "We're back online.", "Sorry, we're offline.",
+                        "Wi-Fi is on.", "Wi-Fi is off.", "I couldn't change Wi-Fi."]
+
+    static func fileName(provider: String, voice: String, line: String) -> String? {
+        guard let index = lines.firstIndex(of: line) else { return nil }
+        return "\(provider)-\(voice.filter { $0.isLetter || $0.isNumber || $0 == "-" })-\(index).audio"
+    }
+
+    /// What to say about a failed request.
+    static func failure(_ message: String) -> String {
+        message.lowercased().contains("offline") ? "Sorry, we're offline." : "Sorry, that didn't work. " + message
+    }
+}

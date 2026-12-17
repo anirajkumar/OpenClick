@@ -25,6 +25,7 @@ enum ComputerUseProtocolTests {
         testWellbeing()
         testConnectionNotice()
         testMisfires()
+        testOfflineVoice()
         testWhatsAppAndEmail()
         testMailAndMessages()
         testMessageRequest()
@@ -679,6 +680,12 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(EmailSettings.inbox(.gmail, account: settings.accounts[1])?.absoluteString.contains("authuser=b@example.com") == true, "inbox")
         TestSupport.expect(EmailSettings.providerChange("use Gmail for my email") == .gmail && EmailSettings.providerChange("open gmail") == nil, "provider")
         TestSupport.expect(settings.prompt.contains("Gmail in the browser") && settings.prompt.contains("work: b@example.com"), "prompt")
+    }
+
+    private static func testOfflineVoice() {
+        TestSupport.expect(OfflineVoice.fileName(provider: "cartesia", voice: "a/../b", line: "We're offline.") == "cartesia-ab-0.audio", "clip name")
+        TestSupport.expect(OfflineVoice.fileName(provider: "cartesia", voice: "a", line: "Your message is ready.") == nil, "replies are never saved")
+        TestSupport.expect(OfflineVoice.failure("The Internet connection appears to be offline.") == "Sorry, we're offline.", "offline failure")
     }
 
     private static func testMisfires() {

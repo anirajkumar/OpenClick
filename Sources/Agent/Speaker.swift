@@ -33,6 +33,12 @@ final class Speaker {
         lastSpoken = line
         stop()
         // Other languages go to the Mac's own voices; the cloud voices used here aren't set up for them.
+        if language(of: line) == nil, let (provider, voice, _) = cloud, let clip = Self.clip(provider, voice, line),
+           let saved = try? AVAudioPlayer(contentsOf: clip) {
+            player = saved
+            saved.play()
+            return
+        }
         if language(of: line) == nil, let (provider, voice, key) = cloud, let req = provider.request(text: line, voiceID: voice, apiKey: key) {
             fetching = true
             fetchTask = Task { [weak self] in
@@ -59,6 +65,27 @@ final class Speaker {
             return
         }
         speakSystem(line)
+    }
+
+    private static func clip(_ provider: TTSProvider, _ voice: String, _ line: String) -> URL? {
+        OfflineVoice.fileName(provider: provider.rawValue, voice: voice, line: line).map {
+            Memory.defaultFile.deletingLastPathComponent().appendingPathComponent("voice", isDirectory: true).appendingPathComponent($0)
+        }
+    }
+
+    /// Fetches any missing offline phrase in the chosen cloud voice. Only the fixed phrases are sent.
+    func saveOfflineClips() {
+        guard let (provider, voice, key) = cloud else { return }
+        Task {
+            for line in OfflineVoice.lines {
+                guard let file = Self.clip(provider, voice, line), !FileManager.default.fileExists(atPath: file.path),
+                      let request = provider.request(text: line, voiceID: voice, apiKey: key) else { continue }
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      (response as? HTTPURLResponse)?.statusCode == 200, (try? AVAudioPlayer(data: data)) != nil else { return }
+                try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: file, options: .atomic)
+            }
+        }
     }
 
     /// Plays a short sample in a voice from Settings. Returns a message if it could not.

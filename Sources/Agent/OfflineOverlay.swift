@@ -25,7 +25,10 @@ final class OfflineOverlay {
         change = Task {
             // Ignore blinks while switching networks.
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled, notice.isNews(online: online) else { return }
+            guard !Task.isCancelled else { return }
+            // Also runs once at launch: keep the offline phrases ready while there's a network.
+            if online { Speaker.shared.saveOfflineClips() }
+            guard notice.isNews(online: online) else { return }
             show(online: online)
             guard online, let shown = panel else { return }
             Task {
