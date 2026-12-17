@@ -34,6 +34,7 @@ internal sealed class Settings
     private static string Path_ => InFolder("settings.json");
     public static string ChoicesFile => InFolder("whatsapp-choices.json");
     public static string LogFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClick", "openclick.log");
+    public static string UnfinishedFile => InFolder("unfinished.json");
     public static string CareFile => InFolder("wellbeing.json");
     public static string DayFile => InFolder("today.json");
     public static string AgendaFile => InFolder("agenda.json");

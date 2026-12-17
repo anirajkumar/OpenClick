@@ -332,11 +332,12 @@ public partial class MainWindow : Window
         var done_ = new List<string>();
         string? note = null;
         if (lesson != null && Tutorial.IsLetMeTry(task)) { task = "Guide me: " + lesson; lesson = null; }
-        else if (interrupted is { } left && Tutorial.IsResume(task))
+        else if (Tutorial.IsResume(task) && (interrupted ?? Saved()) is { } left)
         {
             (task, done_, interrupted) = (left.Task, left.Done, null);
             note = Tutorial.ResumeNote(done_);
         }
+        else if (Tutorial.IsResume(task)) { Own(task); Answer("There's nothing to resume."); return; }
         var teaching = Tutorial.IsDemo(task);
         // A lesson or guide comes before every shortcut; so does a resumed task, or they would redo what is done.
         var messaging = MessageRequest.IsMessaging(task) || task.StartsWith("Find a chat in WhatsApp.");   // its words must not set off a camera, drawing or tour
@@ -405,7 +406,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { Unfinished.Clear(Settings.UnfinishedFile); interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }
@@ -427,6 +428,8 @@ public partial class MainWindow : Window
             catch (System.ComponentModel.Win32Exception) { Answer("I couldn't open WhatsApp."); return; }
         }
 
+        CompactMemory(current);
+
         var cancel = running = new CancellationTokenSource();
         Go.IsEnabled = false;
         string reply;
@@ -438,7 +441,7 @@ public partial class MainWindow : Window
             hud.Say("Working… press Esc to stop");
             await Task.Delay(350, cancel.Token);
             var client = new ModelClient(current) { Used = Count };
-            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) done_.Add(line); Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
+            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) { done_.Add(line); if (acting) new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile); } Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
             var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(5) ? earlier : "";
             var facts = memory.Context(settings.RememberRecent);
@@ -503,6 +506,7 @@ public partial class MainWindow : Window
                 guide.Close();   // the screen agent must not work around it
                 models.Close();   // it floats on top and would be in the way of clicks
                 (interrupted, lesson, acting) = (null, teaching ? task : null, true);
+                new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile);
                 hooks.ResetMouse();
                 mouseStops = true;
                 hooks.Tolerance = SafetyRules.Tolerance(settings.Pointer) * VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -516,7 +520,8 @@ public partial class MainWindow : Window
             }
             if (settings.RememberRecent)
             {
-                memory.Record(task, reply);
+                memory = Store.Read<Memory>(Settings.MemoryFile) ?? new();   // the daily summary may have changed it
+                memory.Record(task, reply, UsageLog.Day(DateTime.Now));
                 Store.Write(Settings.MemoryFile, memory);
             }
         }
@@ -531,6 +536,7 @@ public partial class MainWindow : Window
             }
         }
         catch (Exception e) { reply = e.Message; }
+        if (acting && !cancel.IsCancellationRequested) Unfinished.Clear(Settings.UnfinishedFile);
         Chirp.Stop();
         follower.Hide();
         mouseStops = false;
@@ -645,6 +651,32 @@ public partial class MainWindow : Window
             return;
         }
         await Deliver(messages.Start(new DirectMessage(send.To, ""), file));
+    }
+
+    private static (string Task, List<string> Done)? Saved() =>
+        Unfinished.Load(Settings.UnfinishedFile, DateTime.Now) is { } saved ? (saved.Task, saved.Done) : null;
+
+    private bool compacting;
+
+    /// Once a day, on the first request: fold earlier days into a short summary. A failure just tries again later.
+    private async void CompactMemory(ModelSettings current)
+    {
+        var today = UsageLog.Day(DateTime.Now);
+        if (compacting || !settings.RememberRecent || Store.Read<Memory>(Settings.MemoryFile)?.ToCompact(today) is not { } history) return;
+        compacting = true;
+        try
+        {
+            var client = new ModelClient(current) { Used = Count };
+            var notes = Protocol.ParseResponse(await client.Send(Memory.CompactRequest(history), _ => { }, CancellationToken.None)).Text;
+            // Forgotten or switched off meanwhile: leave it alone.
+            if (notes.Length > 0 && settings.RememberRecent && Store.Read<Memory>(Settings.MemoryFile) is { } memory && memory.ToCompact(today) == history)
+            {
+                memory.Compacted(notes, today);
+                Store.Write(Settings.MemoryFile, memory);
+            }
+        }
+        catch (Exception) { }
+        finally { compacting = false; }
     }
 
     private Task Deliver(Messages.Outcome outcome)

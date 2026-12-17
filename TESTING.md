@@ -65,7 +65,9 @@
 48. [ ] Settings > Safety: tick the log, say a few things (include the word password), "Show log", "Delete log".
 49. [ ] Test chat only: "send my latest screenshot to <name> on WhatsApp", answer "yes". Check the file arrived and your clipboard is what it was. Also "read my unread WhatsApp messages".
 50. [ ] "Can you see me?" opens a preview that stays. "What am I holding?", "watch me, what am I doing?", then "close the camera". Open again and close with the button, then with Esc.
-51. [ ] Uninstall from Settings > Apps removes it.
+51. [ ] Start a long task, quit OpenClick (and once, restart the PC) partway, reopen: "resume" carries on. With nothing left, "resume" says so. With "Remember recent tasks" on, check the next day that it still knows what you did.
+52. [ ] Camera: hold up some writing. It reads correctly in the preview, and "what does this say?" reads it.
+53. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

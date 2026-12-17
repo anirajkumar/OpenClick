@@ -814,3 +814,35 @@ public class FileAndCameraTests
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(Camera.RequestBody("q", "AAAA", "BBBB"), "\"type\":\"image\"").Count);
     }
 }
+
+public class ResumeAndSummaryTests
+{
+    [Fact]
+    public void SurvivesRestartForTwelveHours()
+    {
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        var at = new DateTime(2026, 12, 17, 9, 0, 0);
+        new Unfinished("tidy", ["Step 1: click"], at).Save(file);
+        Assert.Equal("tidy", Unfinished.Load(file, at.AddHours(11))!.Task);
+        Assert.Null(Unfinished.Load(file, at.AddHours(13)));
+        Unfinished.Clear(file);
+        Assert.Null(Unfinished.Load(file, at));
+    }
+
+    [Fact]
+    public void DailySummary()
+    {
+        var memory = new Memory();
+        memory.Record("my password is abc", "ok", "2026-12-16");
+        memory.Record("open notes", "Done.", "2026-12-17");
+        var history = memory.ToCompact("2026-12-17")!;
+        Assert.DoesNotContain("abc", history);
+        Assert.DoesNotContain("open notes", history);
+        memory.Compacted("Uses notes.", "2026-12-17");
+        Assert.Null(memory.ToCompact("2026-12-17"));
+        Assert.Contains("Uses notes.", memory.Context(true));
+        Assert.DoesNotContain("Uses notes.", memory.Context(false));
+        memory.Command("forget everything");
+        Assert.Null(memory.Summary);
+    }
+}

@@ -1,0 +1,32 @@
+// A task stopped partway, or cut off by a restart, kept on this PC so that "resume" can finish it.
+using System.Text.Json;
+
+namespace OpenClick.Core;
+
+public record Unfinished(string Task, List<string> Done, DateTime At)
+{
+    public static Unfinished? Load(string file, DateTime now)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Unfinished>(File.ReadAllText(file)) is { } saved && now - saved.At < TimeSpan.FromHours(12) ? saved : null;
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void Save(string file)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, JsonSerializer.Serialize(this));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // saving must not stop the task
+    }
+
+    public static void Clear(string file)
+    {
+        try { File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}
