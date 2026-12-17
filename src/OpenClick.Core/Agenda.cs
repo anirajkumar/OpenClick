@@ -27,10 +27,10 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
         if (Has(@"^(what|what's|when|when's|which|any|show|read|list|tell me|check|do i have|is there)\b.*\breminders?\b") || Has(@"^(my )?reminders (for )?(today|tomorrow)$"))
             return new(AgendaKind.Reminders, From: Has(@"\btomorrow\b") ? 1 : Has(@"\btoday\b") ? 0 : -1);
 
-        if (Has(@"^(remind me|(set|add|create|make) (a |another )?(new )?reminder)\b"))
+        if (Has(@"^(remind me|(set|add|create|make) ((a|another|one more) )?(new )?reminder)\b"))
         {
             var (rest, when) = Split(text, now);
-            rest = Strip(rest, @"^(remind me|(set|add|create|make) (a |another )?(new )?reminder)\b");
+            rest = Strip(rest, @"^(remind me|(set|add|create|make) ((a|another|one more) )?(new )?reminder)\b");
             rest = Tidy(Strip(rest, @"^\s*(to|about|that|for|of)\b"));
             rest = Strip(rest, @"(^|\s+)of$");
             return rest.ToLowerInvariant() is "" or "reminder" or "something" or "me" or "a"
@@ -76,9 +76,14 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
             return m;
         }
 
-        if (Take(@"\bin (\d{1,4}|an?|one) (minute|hour|day)s?\b") is { } later)
+        if (Take(@"\bin (\d{1,4}|an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty) (minute|hour|day)s?\b") is { } later)
         {
-            var count = int.TryParse(later.Groups[1].Value, out var n) ? n : 1;
+            var said = later.Groups[1].Value.ToLowerInvariant();
+            var count = int.TryParse(said, out var n) ? n : said switch
+            {
+                "two" => 2, "three" => 3, "four" => 4, "five" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9,
+                "ten" => 10, "fifteen" => 15, "twenty" => 20, "thirty" => 30, _ => 1,
+            };
             var unit = later.Groups[2].Value.ToLowerInvariant();
             return (rest, unit == "minute" ? now.AddMinutes(count) : unit == "hour" ? now.AddHours(count) : now.AddDays(count));
         }

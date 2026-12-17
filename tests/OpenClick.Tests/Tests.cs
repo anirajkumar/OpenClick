@@ -909,3 +909,18 @@ public class NewReminderWordingTests
     public void Subject() => Assert.Equal((AgendaKind.Remind, "the rent"),
         Agenda.Parse("ok add a new reminder of the rent", Now) is { } made ? (made.Kind, made.Title) : default);
 }
+
+public class OneMoreReminderTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);
+
+    [Fact]
+    public void SavedDirectly()
+    {
+        var first = Agenda.Parse("Add another reminder about work on Sanjeev project in one minute", Now)!;
+        Assert.Equal((AgendaKind.Remind, "work on Sanjeev project", Now.AddMinutes(1)), (first.Kind, first.Title, first.When!.Value));
+        var second = Agenda.Parse("add one more reminder to call Sam", Now)!;
+        Assert.Equal((AgendaKind.Remind, "call Sam"), (second.Kind, second.Title));
+        Assert.Equal(Now.AddMinutes(5), Agenda.Parse("remind me to stretch in five minutes", Now)!.When);
+    }
+}
