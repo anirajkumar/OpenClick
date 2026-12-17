@@ -58,6 +58,12 @@ Ask "how much have I spent today", "tokens used this week", "usage report for th
 
 Before it clicks something named like Send, Delete or Pay, presses a sending shortcut, or types into a password field, OpenClick shows a card: choose Now, or it is not done when the countdown ends. Settings, under Safety, sets the countdown, turns mouse and keyboard control off, and sets how far the pointer may move before a task stops. Esc twice always stops.
 
+## Tutorials
+
+Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-step guide in a small window and reads each step, circling on your screen the thing to click when it is visible (each look sends a screenshot to your AI provider; untick "Point on my screen" to stop). Say "next", "back", "repeat" or "close the guide"; "show me" looks again. Guides come from the model's knowledge, so menus may differ.
+
+Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task stops because you touched the mouse, say "resume" to carry on (until OpenClick is quit).
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.

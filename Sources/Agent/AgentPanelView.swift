@@ -208,6 +208,11 @@ final class AgentWindowController {
     func startVoice() {
         let voice = VoiceCommandController.shared
         voice.isBusy = { [weak self] in (self?.agent.isRunning ?? false) || Speaker.shared.isSpeaking }
+        TutorialGuide.shared.takeOver = { [weak self] topic in
+            self?.agent.start(task: "Show me how to do this: " + topic, apiKey: ComputerUseAgent.storedAPIKey(),
+                              model: ComputerUseAgent.storedModel())
+        }
+        TutorialGuide.shared.locate = { [weak self] step in await self?.agent.locate(step) }
         voice.onCommand = { [weak self] text in
             guard let self else { return }
             if RepeatRequest.matches(text) {
@@ -218,6 +223,22 @@ final class AgentWindowController {
             // A dialog was just read out: the name of one of its buttons presses it.
             if let done = DialogReader.answer(text) { self.say(done); return }
             if DialogChoice.isAsking(text) { self.say(DialogReader.ask() ?? "I don't see a dialog."); return }
+            // Partway through a lesson: "let me try" turns it into a guide.
+            if let lesson = self.agent.lesson, ["let me try", "let me do it", "hey click let me try"]
+                .contains(text.lowercased().trimmingCharacters(in: .punctuationCharacters)) {
+                self.agent.stop(reason: "Your turn.")
+                self.agent.start(task: "Guide me: " + lesson, apiKey: ComputerUseAgent.storedAPIKey(), model: ComputerUseAgent.storedModel())
+                return
+            }
+            // While a guide is open: "next", "back", "show me".
+            if TutorialGuide.shared.isOpen, !SystemControl.isWaiting, let step = Tutorial.command(text) {
+                TutorialGuide.shared.perform(step)
+                return
+            }
+            if self.agent.interrupted != nil, !self.agent.isRunning, Tutorial.isResume(text) {
+                self.agent.resume(apiKey: ComputerUseAgent.storedAPIKey(), model: ComputerUseAgent.storedModel())
+                return
+            }
             // While "Should I shut down?" waits, "yes", "go ahead" or "no" answer it.
             if SystemControl.isWaiting, let yes = SystemCommand.answer(text) {
                 if yes { self.run(.system(.confirm)); return }

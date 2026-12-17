@@ -213,6 +213,12 @@ enum ComputerUseProtocol {
         """
     }
 
+    static let teachingPrompt = """
+     You are teaching the user while you do it, and this replaces any instruction to be brief or to batch actions: \
+    make exactly one tool call per reply, and before it write one short plain sentence saying what you are about to do \
+    and why, as you would to someone watching over your shoulder.
+    """
+
     /// Coordinates are in the pixels of the screenshots we send, so no display size is declared.
     static func toolDefinition() -> [String: Any] {
         let off = ["zoom", "left_mouse_down", "left_mouse_up", "hold_key"]   // not implemented
@@ -224,7 +230,8 @@ enum ComputerUseProtocol {
 
     static func requestBody(
         model: String,
-        messages: [[String: Any]]
+        messages: [[String: Any]],
+        teaching: Bool = false
     ) throws -> Data {
         // Prompt caching: the tools+system prefix and the conversation so far are re-read every
         // step, so mark them cacheable (faster and cheaper).
@@ -241,7 +248,7 @@ enum ComputerUseProtocol {
             "thinking": ["type": "disabled"],
             "output_config": ["effort": "low"],
             "stream": true,
-            "system": [["type": "text", "text": systemPrompt(), "cache_control": ["type": "ephemeral"]]],
+            "system": [["type": "text", "text": systemPrompt() + (teaching ? teachingPrompt : ""), "cache_control": ["type": "ephemeral"]]],
             "tools": [toolDefinition()] + SystemActionParser.toolDefinitions(),
             "messages": cachedMessages,
         ]
@@ -1322,6 +1329,8 @@ enum LocalCommand: Equatable {
     case volume(script: String, reply: String)
 
     static func parse(_ raw: String) -> LocalCommand? {
+        // "Show me how to check my usage" is a lesson, not a usage question.
+        if Tutorial.isDemo(raw) || Tutorial.matches(raw) { return nil }
         var text = String(raw.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }).split(separator: " ").joined(separator: " ")
         for filler in ["hey click ", "okay ", "please ", "can you ", "could you "] where text.hasPrefix(filler) {
             text = String(text.dropFirst(filler.count))
@@ -1378,6 +1387,9 @@ enum LocalCommand: Equatable {
         • Voice: “type …”, “repeat that”, Calculator sums, “stop listening”
 
         • AI use: “how much have I spent today”, “tokens used this week”, “usage report for this month”, “what did the last request cost”, “which model am I using”
+
+        • Tutorials: “how do I change my Gmail signature?”, then “next”, “back”, “repeat” or “show me”
+        • “Guide me…” or “how do I…”: you click, OpenClick points. “Show me how to…”: OpenClick does it and explains
 
         With Claude: questions, and tasks that need to look at the screen, like filling a form or finding an email. I ask before anything destructive.
         """

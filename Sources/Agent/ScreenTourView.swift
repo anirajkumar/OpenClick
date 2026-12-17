@@ -10,7 +10,8 @@ final class ScreenTourOverlay: ObservableObject {
     private var run: Task<Void, Never>?
     private var monitors: [Any] = []
 
-    func show(_ tour: ScreenTour) {
+    /// `quiet` draws without speaking or "Esc to close" timing, for a tutorial step that speaks for itself.
+    func show(_ tour: ScreenTour, quiet: Bool = false) {
         close()
         guard let screen = NSScreen.screens.first else { return }   // the one that was captured
         let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -33,6 +34,11 @@ final class ScreenTourOverlay: ObservableObject {
                     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { escape($0); return $0 }].compactMap { $0 }
 
         run = Task { [weak self] in
+            if quiet {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                if !Task.isCancelled { self?.close() }
+                return
+            }
             for (index, mark) in tour.marks.enumerated() {
                 self?.step = index
                 Speaker.shared.say(mark.explanation)

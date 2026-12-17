@@ -157,7 +157,9 @@ final class ComputerUseAgent: ObservableObject {
                 memory.record(task: currentTask, result: finalReply)
                 memory.save()
             }
-        case .stopped(let reason): append(reason)
+        case .stopped(let reason):
+            if !currentTask.isEmpty { interrupted = (currentTask, log.filter { $0.hasPrefix("Step ") }) }
+            append(reason)
         case .failed(let message): append("Error: \(message)")
         default: break
         }
@@ -168,6 +170,14 @@ final class ComputerUseAgent: ObservableObject {
     private func runLoop(task: String, apiKey: String, model: String) async {
         do {
             if CameraRequest.matches(task) { await runCamera(task, apiKey: apiKey); return }
+            // Teaching comes before every shortcut: a lesson must never be done silently.
+            teaching = Tutorial.isDemo(task)
+            lesson = teaching ? task : nil
+            if Tutorial.matches(task), !DiagramRequest.matches(task) { await runTutorial(task, apiKey: apiKey); return }
+            let note = resumeNote
+            resumeNote = nil
+            interrupted = nil
+            if !teaching, note == nil {   // shortcuts would redo what is already done
             if let plan = WindowPlan.parse(task) { await runWindows(plan); return }
         let onX = TrendingCommand.isOnX("\(FrontmostContext.summary())")
         if let page = TrendingCommand.destination(task, onX: onX), await openOnX(page, sameTab: onX) { return }
@@ -186,22 +196,25 @@ final class ComputerUseAgent: ObservableObject {
             if ScreenTour.matches(task) { await runTour(task, apiKey: apiKey); return }
             if DiagramRequest.matches(task) { await runDiagram(task, apiKey: apiKey); return }
             if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
+            }
             var capture = try executor.captureScreen()
-            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + remembered(), imageBase64: capture.base64JPEG)]
+            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + (note ?? "") + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + remembered(), imageBase64: capture.base64JPEG)]
 
             var repeatGuard = RepeatGuard()
 
             for _ in 0..<ComputerUseConfig.maxSteps {
                 try Task.checkCancellation()
 
-                let body = try ComputerUseProtocol.requestBody(model: model, messages: messages)
+                let body = try ComputerUseProtocol.requestBody(model: model, messages: messages, teaching: teaching)
                 early = [:]
                 let shot = capture.scaling
+                var onEarlyTool: (@Sendable (ToolUseRequest) async throws -> Void)?
+                if !teaching {   // a lesson says each step before doing it
+                    onEarlyTool = { [weak self] toolUse in try await self?.runEarly(toolUse, scaling: shot) }
+                }
                 let data = try await Self.send(body: body, apiKey: apiKey, onRetry: { [weak self] message in
                     Task { @MainActor in self?.append(message) }
-                }, onEarlyTool: { [weak self] toolUse in
-                    try await self?.runEarly(toolUse, scaling: shot)
-                })
+                }, onEarlyTool: onEarlyTool)
                 let turn = try ComputerUseProtocol.parseResponse(data)
                 messages.append(["role": "assistant", "content": turn.assistantContent])
 
@@ -238,6 +251,13 @@ final class ComputerUseAgent: ObservableObject {
                         block = ["type": "tool_result", "tool_use_id": toolUse.id, "is_error": true,
                                  "content": "Not executed: an earlier computer action in this turn failed."]
                     } else {
+                        if teaching {
+                            try await narrate(index == 0 ? turn.text : "", before: toolUse, scaling: capture.scaling)
+                            if userTookOver() {
+                                finish(.stopped("You moved the mouse, so the agent stopped."))
+                                return
+                            }
+                        }
                         let result = await runTool(toolUse, scaling: capture.scaling, withScreenshot: isLast)
                         if let newCapture = result.capture { capture = newCapture }
                         block = result.block
@@ -265,6 +285,39 @@ final class ComputerUseAgent: ObservableObject {
         let text = Memory.load().context(includeRecent: UserDefaults.standard.bool(forKey: Memory.recentKey))
         return text.isEmpty ? "" : "\n\n" + text
     }
+    /// A task stopped partway, so that "resume" can finish it. Kept in memory only.
+    private(set) var interrupted: (task: String, done: [String])?
+    private var resumeNote: String?
+
+    func resume(apiKey: String, model: String) {
+        guard let left = interrupted, !isRunning else { return }
+        resumeNote = "\n\nYou were stopped partway through this task. Already done:\n"
+            + (left.done.isEmpty ? "nothing yet" : left.done.suffix(15).joined(separator: "\n"))
+            + "\nLook at the screen and carry on from there. Do not repeat what is already done."
+        start(task: left.task, apiKey: apiKey, model: model)
+    }
+
+    private var teaching = false
+    /// The "show me how" request last taught, so "let me try" can hand it over.
+    private(set) var lesson: String?
+
+    /// Says the step and circles its target, then waits until it has been heard or read.
+    private func narrate(_ sentence: String, before toolUse: ToolUseRequest, scaling: ScreenScaling) async throws {
+        let line = sentence.isEmpty ? "Now the next action." : String(sentence.prefix(300))
+        let input = ComputerUseProtocol.decodeInput(toolUse.inputJSON)
+        if let box = input["coordinate"] as? [NSNumber], box.count == 2 {
+            let at = scaling.screenPoint(fromImage: CGPoint(x: box[0].doubleValue, y: box[1].doubleValue))
+            let mark = ScreenTour.Mark(rect: CGRect(x: at.x - 24, y: at.y - 24, width: 48, height: 48),
+                                       label: "Showing you", explanation: line)
+            ScreenTourOverlay.shared.show(ScreenTour(summary: "", marks: [mark]), quiet: true)
+        }
+        defer { ScreenTourOverlay.shared.close() }   // never in the next screenshot
+        Speaker.shared.say(line)
+        let words = Double(line.split(separator: " ").count)
+        try await Task.sleep(nanoseconds: UInt64(max(1.5, words * 0.3) * 1_000_000_000))
+        while Speaker.shared.isSpeaking { try await Task.sleep(nanoseconds: 150_000_000) }
+    }
+
     /// Results of actions run while the reply was still arriving, by tool call.
     private var early: [String: (block: [String: Any], failed: Bool)] = [:]
 
@@ -371,6 +424,51 @@ final class ComputerUseAgent: ObservableObject {
         } catch {
             finish(.failed(error.localizedDescription))
         }
+    }
+
+    /// "How do I…": a step-by-step guide. Nothing on the screen is read or touched.
+    private func runTutorial(_ question: String, apiKey: String) async {
+        do {
+            append("Step 1: write the guide")
+            ThinkingSound.start()
+            defer { ThinkingSound.stop() }
+            let body = try Tutorial.requestBody(question: question + remembered())
+            let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
+                Task { @MainActor in self?.append(message) }
+            }
+            try Task.checkCancellation()
+            guard let tutorial = Tutorial.parse(try ComputerUseProtocol.parseResponse(data).text) else {
+                finish(.failed("I couldn't write that guide. Please try again."))
+                return
+            }
+            stepCount = 1
+            speakFinal = false   // the guide speaks each step
+            finalReply = tutorial.title + "\n" + tutorial.steps.enumerated()
+                .map { "\($0.offset + 1). \($0.element.title)" }.joined(separator: "\n")
+            chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(question),
+                                                ["role": "assistant", "content": [["type": "text", "text": finalReply]]]]).suffix(8))
+            TutorialGuide.shared.show(tutorial)
+            finish(.finished)
+        } catch is CancellationError {
+        } catch {
+            finish(.failed(error.localizedDescription))
+        }
+    }
+
+    /// Where on screen this tutorial step happens, or nil when it isn't visible.
+    func locate(_ step: String) async -> ScreenTour? {
+        let key = Self.storedAPIKey()
+        ScreenTourOverlay.shared.close()   // not part of the picture
+        guard !key.isEmpty, let capture = try? executor.captureScreen() else { return nil }
+        let question = """
+        Mark only the one thing to click or type in for this step: \(step)
+        If it is not visible right now, reply {"summary":"","marks":[]}. Never mark the "OpenClick guide" window.
+        """
+        guard let body = try? ScreenTour.requestBody(question: question, imageBase64: capture.base64JPEG),
+              let data = try? await Self.send(body: body, apiKey: key, onRetry: { _ in }),
+              let text = try? ComputerUseProtocol.parseResponse(data).text,
+              let tour = ScreenTour.parse(text, scaling: capture.scaling), !Task.isCancelled else { return nil }
+        return ScreenTour(summary: tour.summary, marks: Array(tour.marks.prefix(1)))
     }
 
     /// Explains something with a labelled 3D drawing. A failure is reported, never

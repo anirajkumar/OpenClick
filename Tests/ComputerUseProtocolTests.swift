@@ -20,6 +20,7 @@ enum ComputerUseProtocolTests {
         testDialogChoice()
         testUsage()
         testSafetyRules()
+        testTutorial()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -588,6 +589,30 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(SystemCommand.answer(said) == nil, "not an answer: \(said)")
         }
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
+    }
+
+    private static func testTutorial() {
+        for said in ["How to login to GoDaddy account?", "How to send an email from my Gmail.", "how to edit the signature on my gmail",
+                     "How to increase volume on my Mac?", "How to change my display resolution on Mac?", "how do I take a screenshot"] {
+            TestSupport.expect(Tutorial.matches(said) && LocalCommand.parse(said) == nil, "tutorial: \(said)")
+        }
+        for said in ["open Gmail", "how are you", "how much have i spent today", "how do you say hello in French", "increase the volume"] {
+            TestSupport.expect(!Tutorial.matches(said), "not a tutorial: \(said)")
+        }
+        for said in ["Show me how to check my Claude usage", "teach me to change my wallpaper"] {
+            TestSupport.expect(Tutorial.isDemo(said) && !Tutorial.matches(said) && LocalCommand.parse(said) == nil, "demo: \(said)")
+        }
+        for said in ["Guide me: check my Claude usage", "Show me, where to check usage of my Claude desktop", "where do I find my downloads"] {
+            TestSupport.expect(Tutorial.matches(said) && !Tutorial.isDemo(said) && LocalCommand.parse(said) == nil, "guide: \(said)")
+        }
+        TestSupport.expect(!Tutorial.isDemo("show me how a jet engine works") && !Tutorial.matches("where is Paris"), "plain questions")
+        TestSupport.expect(Tutorial.isResume("Resume.") && Tutorial.isResume("hey click, carry on"), "resume")
+        TestSupport.expect(!Tutorial.isResume("resume my download"), "a request, not resume")
+        TestSupport.expect(Tutorial.command("you do it") == .youDoIt, "take over")
+        TestSupport.expect(Tutorial.command("Next step.") == .next && Tutorial.command("show me") == .show, "commands")
+        TestSupport.expect(Tutorial.command("open the next email") == nil, "a request, not a command")
+        let guide = Tutorial.parse(#"ok {"title":"T","steps":[{"title":"One","detail":"Click it."},{"title":""}]}"#)
+        TestSupport.expect(guide?.steps.count == 1 && Tutorial.parse("no") == nil, "parse")
     }
 
     private static func testSafetyRules() {
