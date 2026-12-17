@@ -476,3 +476,30 @@ public class TutorialTests
         Assert.Null(Tutorial.Command("close Notepad"));
     }
 }
+
+public class TeachingTests
+{
+    [Theory]
+    [InlineData("Show me how to check my Claude usage")]
+    [InlineData("teach me to change my wallpaper")]
+    [InlineData("Show me how to do this: Change the wallpaper")]
+    public void Lessons(string said) => Assert.True(Tutorial.IsDemo(said) && !Tutorial.Matches(said));
+
+    [Theory]
+    [InlineData("Guide me: check my Claude usage")]
+    [InlineData("Show me, where to check usage of my Claude desktop")]
+    [InlineData("where do I find my downloads")]
+    public void Guides(string said) => Assert.True(Tutorial.Matches(said) && !Tutorial.IsDemo(said));
+
+    [Fact]
+    public void ResumeAndHandOver()
+    {
+        Assert.False(Tutorial.IsDemo("show me how a jet engine works") || Tutorial.Matches("where is Paris"));
+        Assert.True(Tutorial.IsResume("Resume.") && Tutorial.IsResume("hey click, carry on") && !Tutorial.IsResume("resume my download"));
+        Assert.Equal(GuideCommand.YouDoIt, Tutorial.Command("you do it"));
+        Assert.True(Tutorial.IsLetMeTry("Let me try."));
+        Assert.Contains("Step 2: click", Tutorial.ResumeNote(["Step 1: look", "Step 2: click"]));
+        Assert.Contains("teaching the user", Protocol.RequestBody("m", [], teaching: true));
+        Assert.DoesNotContain("teaching the user", Protocol.RequestBody("m", []));
+    }
+}

@@ -13,7 +13,7 @@ namespace OpenClick;
 
 /// locate finds a step on screen; point circles it; clear removes the circle and stops looking.
 internal sealed class GuideWindow(Func<string, CancellationToken, Task<ScreenTour?>> locate, Action<ScreenTour> point, Action clear,
-    Action<string> say, Action hush, Func<bool> pointing, Action<bool> setPointing)
+    Action<string> say, Action<string> takeOver, Action hush, Func<bool> pointing, Action<bool> setPointing)
 {
     private Window? window;
     private Tutorial? tutorial;
@@ -36,7 +36,7 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<ScreenTou
         };
         toggle.Click += (_, _) => { setPointing(toggle.IsChecked == true); Stop(); if (pointing()) Point(false); };
         var buttons = new WrapPanel();
-        foreach (var (name, command) in new[] { ("Back", GuideCommand.Back), ("Repeat", GuideCommand.Again), ("Show me", GuideCommand.Show), ("Next", GuideCommand.Next) })
+        foreach (var (name, command) in new[] { ("Back", GuideCommand.Back), ("Repeat", GuideCommand.Again), ("Show me", GuideCommand.Show), ("You do it", GuideCommand.YouDoIt), ("Next", GuideCommand.Next) })
         {
             var button = new Button { Content = name, Margin = new(0, 0, 6, 6), Padding = new(12, 6, 12, 6), Focusable = false };
             button.Click += (_, _) => Perform(command);
@@ -48,7 +48,7 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<ScreenTou
         bottom.Children.Add(buttons);
         bottom.Children.Add(new TextBlock
         {
-            Text = "Or say or type “next”, “back”, “repeat”, “show me” or “close the guide”. Menus can differ from this.",
+            Text = "Or say or type “next”, “back”, “repeat”, “show me”, “you do it” or “close the guide”. Menus can differ from this.",
             FontSize = 11, Opacity = 0.6, TextWrapping = TextWrapping.Wrap,
         });
         var heading = new TextBlock { Text = next.Title, FontSize = 16, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 8) };
@@ -88,6 +88,7 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<ScreenTou
             case GuideCommand.Back: step = Math.Max(0, step - 1); Speak(); break;
             case GuideCommand.Again: Speak(); break;
             case GuideCommand.Show: Point(true); break;
+            case GuideCommand.YouDoIt: var topic = tutorial.Title; window.Close(); takeOver(topic); break;
             case GuideCommand.Close: window.Close(); break;
         }
     }

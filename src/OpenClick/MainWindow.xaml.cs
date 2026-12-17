@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -33,6 +34,9 @@ public partial class MainWindow : Window
     private readonly PowerGate power = new();
     private readonly OfflineOverlay offline;
     private readonly GuideWindow guide;
+    // Kept in memory only: a task stopped partway, and the lesson last taught.
+    private (string Task, List<string> Done)? interrupted;
+    private string? lesson;
 
     public MainWindow()
     {
@@ -51,7 +55,7 @@ public partial class MainWindow : Window
         };
         tour = new(voice);
         guide = new(Locate, marks => tour.Show(marks, settings.Talk, quiet: true), () => tour.Close(),
-            line => _ = voice.Say(line, settings.Talk), voice.Stop,
+            line => _ = voice.Say(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
         offline = new(line => _ = voice.Say(line, settings.Talk));
         models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
@@ -212,6 +216,17 @@ public partial class MainWindow : Window
             }
         }
         if (guide.IsOpen && Tutorial.Command(task) is { } move) { Own(task); guide.Perform(move); return; }
+        var done_ = new List<string>();
+        string? note = null;
+        if (lesson != null && Tutorial.IsLetMeTry(task)) { task = "Guide me: " + lesson; lesson = null; }
+        else if (interrupted is { } left && Tutorial.IsResume(task))
+        {
+            (task, done_, interrupted) = (left.Task, left.Done, null);
+            note = Tutorial.ResumeNote(done_);
+        }
+        var teaching = Tutorial.IsDemo(task);
+        // A lesson or guide comes before every shortcut; so does a resumed task, or they would redo what is done.
+        var plain = !teaching && !Tutorial.Matches(task) && note == null;
         // After a question, "ok" is an answer; otherwise there is nothing to do.
         if (Talk.IsAcknowledgment(task) && !asked) return;
         voice.Stop();
@@ -220,8 +235,8 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
-        if (Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
-        if (UsageQuestion.Parse(task) is { } usage) { AnswerUsage(usage); return; }
+        if (plain && Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
+        if (plain && UsageQuestion.Parse(task) is { } usage) { AnswerUsage(usage); return; }
         if (PcCommands.Parse(task) is { } system)
         {
             _ = RunSystem(system);
@@ -241,7 +256,7 @@ public partial class MainWindow : Window
             Answer($"{mode} mode.");
             return;
         }
-        if (!Camera.Matches(task) && new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)
+        if (plain && !Camera.Matches(task) && new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)
         {
             models.Show(saved);
             Keep(task, $"I showed the saved 3D model of {saved.Title}. {saved.Summary}");
@@ -252,7 +267,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }
@@ -265,13 +280,14 @@ public partial class MainWindow : Window
         Go.IsEnabled = false;
         string reply;
         var speak = true;
+        var acting = false;
         try
         {
             Hide();   // give focus back to the app you were in
             hud.Say("Working… press Esc to stop");
             await Task.Delay(350, cancel.Token);
             var client = new ModelClient(current) { Used = Count };
-            void Progress(string line) => Later(() => { Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
+            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) done_.Add(line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
             var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(5) ? earlier : "";
             var facts = memory.Context(settings.RememberRecent);
@@ -293,7 +309,19 @@ public partial class MainWindow : Window
                 if (reply.Length == 0) throw new ApiException("I couldn't make out the photo. Please try again.");
                 Keep(task, reply);   // the words are kept for follow-ups; the photo is not
             }
-            else if (photo == null && ScreenTour.Matches(task))
+            else if (photo == null && Tutorial.Matches(task) && !Diagram.Matches(task))
+            {
+                Chirp.Start(settings.Talk);
+                var text = Protocol.ParseResponse(await Send(Tutorial.RequestBody(task + facts))).Text;
+                cancel.Token.ThrowIfCancellationRequested();
+                var written = Tutorial.Parse(text) ?? throw new ApiException("I couldn't write that guide. Please try again.");
+                reply = written.Title + "\n" + string.Join("\n", written.Steps.Select((s, i) => $"{i + 1}. {s.Title}"));
+                Keep(task, reply);
+                speak = false;   // the guide speaks each step
+                Chirp.Stop();
+                guide.Show(written);
+            }
+            else if (photo == null && plain && ScreenTour.Matches(task))
             {
                 var shot = new Desktop().Capture();
                 var text = Protocol.ParseResponse(await Send(ScreenTour.RequestBody(task + facts, shot.Base64Jpeg))).Text;
@@ -303,7 +331,7 @@ public partial class MainWindow : Window
                 reply = marks.Summary;
                 speak = false;   // each mark is spoken as it appears
             }
-            else if (Diagram.Matches(task))
+            else if (!teaching && note == null && Diagram.Matches(task))
             {
                 // A failure is reported, never handed to the screen agent, which would search the web instead.
                 Chirp.Start(settings.Talk);
@@ -317,30 +345,20 @@ public partial class MainWindow : Window
                 Keep(task, $"I drew a 3D model of {diagram.Title} with these parts: {string.Join(", ", diagram.Parts.Select(p => p.Name))}.");
                 reply = diagram.Summary;
             }
-            else if (photo == null && Tutorial.Matches(task))
-            {
-                Chirp.Start(settings.Talk);
-                var text = Protocol.ParseResponse(await Send(Tutorial.RequestBody(task + facts))).Text;
-                cancel.Token.ThrowIfCancellationRequested();
-                var written = Tutorial.Parse(text) ?? throw new ApiException("I couldn't write that guide. Please try again.");
-                reply = written.Title + "\n" + string.Join("\n", written.Steps.Select((s, i) => $"{i + 1}. {s.Title}"));
-                Keep(task, reply);
-                speak = false;   // the guide speaks each step
-                Chirp.Stop();
-                guide.Show(written);
-            }
             else
             {
                 guide.Close();   // the screen agent must not work around it
                 models.Close();   // it floats on top and would be in the way of clicks
+                (interrupted, lesson, acting) = (null, teaching ? task : null, true);
                 hooks.ResetMouse();
                 mouseStops = true;
                 hooks.Tolerance = SafetyRules.Tolerance(settings.Pointer) * VisualTreeHelper.GetDpi(this).DpiScaleX;
                 var desktop = new Desktop { AllowControl = settings.AllowControl };
                 desktop.Pointer += clicked => Later(() => { if (running == cancel && !cancel.IsCancellationRequested) follower.Ride(clicked); });
                 var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative,
-                    approve: settings.AskFirst && settings.AllowControl ? Approve : null);
-                reply = await Task.Run(() => agent.Run(task + facts, context, cancel.Token), cancel.Token);
+                    approve: settings.AskFirst && settings.AllowControl ? Approve : null,
+                    teach: teaching ? Teach : null);
+                reply = await Task.Run(() => agent.Run(task + (note ?? "") + facts, context, cancel.Token), cancel.Token);
                 Keep(task, reply);
             }
             if (settings.RememberRecent)
@@ -349,7 +367,16 @@ public partial class MainWindow : Window
                 Store.Write(Settings.MemoryFile, memory);
             }
         }
-        catch (OperationCanceledException) { reply = stopReason; speak = false; }
+        catch (OperationCanceledException)
+        {
+            reply = stopReason;
+            speak = false;
+            if (acting)
+            {
+                interrupted = (task, done_);
+                reply += " Say or type “resume” to carry on.";
+            }
+        }
         catch (Exception e) { reply = e.Message; }
         Chirp.Stop();
         follower.Hide();
@@ -374,6 +401,21 @@ public partial class MainWindow : Window
         var found = ScreenTour.Parse(Protocol.ParseResponse(reply).Text, shot.Scaling);
         return found == null ? null : found with { Marks = found.Marks.Take(1).ToList() };
     }
+
+    /// Says a lesson's step and circles its target, then waits until it has been heard or read.
+    private Task Teach(string sentence, (int X, int Y)? at, CancellationToken cancel) => Dispatcher.InvokeAsync(async () =>
+    {
+        var line = sentence.Length == 0 ? "Now the next action." : sentence.Length > 300 ? sentence[..300] : sentence;
+        if (at is { } p) tour.Show(new ScreenTour("", [new Mark(p.X - 24, p.Y - 24, 48, 48, "Showing you", line)]), settings.Talk, quiet: true);
+        try
+        {
+            hud.Say(line + "  ·  Esc to stop");
+            var speaking = voice.Say(line, settings.Talk);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Max(1.5, line.Split(' ').Length * 0.3)), cancel);
+            await speaking.WaitAsync(cancel);
+        }
+        finally { tour.Close(); }
+    }).Task.Unwrap();
 
     private async Task<bool> Approve(ComputerAction action, Scaling scaling, CancellationToken cancel)
     {

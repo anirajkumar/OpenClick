@@ -213,9 +213,15 @@ public static class Protocol
         "Never type passwords or secrets. If the user moves the mouse or interrupts, stop. " +
         "When the task is done, reply with one short sentence and no further tool calls.";
 
-    public static string RequestBody(string model, JsonArray messages, bool talkative = false)
+    public const string TeachingPrompt =
+        " You are teaching the user while you do it, and this replaces any instruction to be brief or to batch actions: " +
+        "make exactly one tool call per reply, and before it write one short plain sentence saying what you are about to do " +
+        "and why, as you would to someone watching over your shoulder.";
+
+    public static string RequestBody(string model, JsonArray messages, bool talkative = false, bool teaching = false)
     {
-        var system = SystemPrompt + (talkative ? " When only chatting or answering, use three to six warm, chatty sentences." : "");
+        var system = SystemPrompt + (talkative ? " When only chatting or answering, use three to six warm, chatty sentences." : "")
+            + (teaching ? TeachingPrompt : "");
         var cached = (JsonArray)messages.DeepClone();
         // Prompt caching: the conversation so far is re-read every step.
         if (cached.Count > 0 && cached[^1]?["content"] is JsonArray { Count: > 0 } blocks)

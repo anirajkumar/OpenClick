@@ -16,7 +16,9 @@ public interface IDesktop
 }
 
 public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string>> send, string model, Action<string> log, int settleMs = 150, bool talkative = false,
-    Func<ComputerAction, Scaling, CancellationToken, Task<bool>>? approve = null)
+    Func<ComputerAction, Scaling, CancellationToken, Task<bool>>? approve = null,
+    // Set for a lesson: says the sentence and circles the point (screen pixels) before each action.
+    Func<string, (int X, int Y)?, CancellationToken, Task>? teach = null)
 {
     /// Returns the closing sentence. Throws OperationCanceledException when stopped.
     public async Task<string> Run(string task, string earlier, CancellationToken cancel)
@@ -30,7 +32,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
         while (true)
         {
             cancel.ThrowIfCancellationRequested();
-            var turn = Protocol.ParseResponse(await send(Protocol.RequestBody(model, messages, talkative), cancel));
+            var turn = Protocol.ParseResponse(await send(Protocol.RequestBody(model, messages, talkative, teach != null), cancel));
             cancel.ThrowIfCancellationRequested();   // a reply that arrives after Esc must not act
             messages.Add((JsonNode)new JsonObject { ["role"] = "assistant", ["content"] = turn.Content });
             if (turn.StopReason == "refusal") return "The model declined this request.";
@@ -59,6 +61,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                     if (SystemAction.Names.Contains(use.Name))
                     {
                         var action = SystemAction.Parse(use.Name, use.Input);
+                        if (teach != null) await teach(i == 0 ? turn.Text : "", null, cancel);
                         log($"Step {step}: {use.Name.Replace('_', ' ')} {action.Target}".TrimEnd());
                         note = await desktop.Perform(action, cancel);
                         if (look) await Task.Delay(settleMs * 3, cancel);
@@ -66,6 +69,8 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                     else if (use.IsComputer)
                     {
                         var action = ComputerAction.Parse(use.Name, use.Input);
+                        if (teach != null && action.Name is not ("screenshot" or "wait" or "cursor_position"))
+                            await teach(i == 0 ? turn.Text : "", action.At is { } p ? capture.Scaling.ToScreen(p.X, p.Y) : null, cancel);
                         log($"Step {step}: {Describe(action)}");
                         note = "";
                         if (approve != null && !await approve(action, capture.Scaling, cancel)) throw new ToolException(SafetyRules.Refused);

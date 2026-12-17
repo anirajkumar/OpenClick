@@ -52,7 +52,9 @@
 36. [ ] Ask it to send a test email to yourself or delete a throwaway file: a card asks first. Wait: not done. Again, "Now": done, and typing still goes to the app. "Don't": not done.
 37. [ ] Settings > Safety: turn control off (it can look but not click); try each pointer tolerance; Esc still stops while the card shows.
 38. [ ] Type "how do I change my wallpaper": a guide opens at the side, speaks step 1 and circles it when visible. Try next, back, repeat, show me, close the guide; the app you are in keeps the keyboard. Untick pointing: no circle. Check the circle lands right at 150% scaling.
-39. [ ] Uninstall from Settings > Apps removes it.
+39. [ ] "Show me how to change my wallpaper": it says each step and circles the spot before doing it. Move the mouse to stop, then "let me try": a guide opens. In the guide, "you do it" starts a lesson.
+40. [ ] Start a longer task, move the mouse, then type or say "resume": it carries on without repeating finished steps.
+41. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
