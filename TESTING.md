@@ -77,7 +77,8 @@
 60. [ ] Minimise or close the window: the top bar slides in. Click it to talk; watch it show your words, each step and the reply. Start a task that clicks near the top of the screen: the bar must not block it. Ask "what's on my screen": the AI must not mention the mascot or bar.
 61. [ ] First run (delete %APPDATA%\OpenClick first): welcome, AI, privacy, voice, ready; Back and Skip work; after Done it does not appear again.
 62. [ ] Install the next version over this one, and also uninstall (answer No) then install: the key and settings are still there. %APPDATA%\OpenClick\settings.json contains no readable API key.
-63. [ ] Uninstall from Settings > Apps removes it.
+63. [ ] Setup: after upgrading it appears once with your AI already filled in. Go through all five steps; "Test my voice" shows your words, or says what is wrong. Run it again from the tray menu.
+64. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

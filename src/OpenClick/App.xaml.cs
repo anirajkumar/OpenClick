@@ -30,6 +30,7 @@ public partial class App : Application
         var floating = new Forms.ToolStripMenuItem("Floating mascot", null, (_, _) => window.ToggleFloating());
         menu.Items.Add(floating);
         menu.Opening += (_, _) => floating.Checked = window.Floating;
+        menu.Items.Add("Run setup again", null, (_, _) => window.RunSetup());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
         tray = new Forms.NotifyIcon
         {

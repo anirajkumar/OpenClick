@@ -112,7 +112,8 @@ public partial class MainWindow : Window
         if (settings.HandsFree) SetHandsFree(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
 
-        if (!settings.SetupDone) { ShowSettings(); ShowStep(0); }
+        // Also once after upgrading to the step-by-step setup; everything saved is filled in.
+        if (!settings.SetupDone || settings.SetupSeen < 2) RunSetup();
     }
 
     private void Later(Action action) => Dispatcher.BeginInvoke(action);
@@ -242,7 +243,7 @@ public partial class MainWindow : Window
         Fill();
         FillCare();
         step = null;
-        StepWelcome.Visibility = StepPrivacy.Visibility = StepVoice.Visibility = StepReady.Visibility = Visibility.Collapsed;
+        StepTitle.Visibility = StepWelcome.Visibility = StepPrivacy.Visibility = StepMic.Visibility = StepVoice.Visibility = StepReady.Visibility = Visibility.Collapsed;
         NextButton.Content = "Save and continue";
         ShowPage(0);
         Home.Visibility = Visibility.Collapsed;
@@ -340,18 +341,55 @@ public partial class MainWindow : Window
 
     private int? step;   // the first-run setup, while it is showing
 
+    public void RunSetup()
+    {
+        ShowSettings();
+        SetupHandsFree.IsChecked = settings.HandsFree;
+        SetupFloating.IsChecked = settings.Floating;
+        ShowStep(0);
+    }
+
+    private void RunSetupClicked(object sender, RoutedEventArgs e) => RunSetup();
+
     private void ShowStep(int next)
     {
         step = next;
         StepWelcome.Visibility = next == 0 ? Visibility.Visible : Visibility.Collapsed;
         PageAI.Visibility = next == 1 ? Visibility.Visible : Visibility.Collapsed;
         StepPrivacy.Visibility = next == 2 ? Visibility.Visible : Visibility.Collapsed;
-        StepVoice.Visibility = next == 3 ? Visibility.Visible : Visibility.Collapsed;
-        StepReady.Visibility = next == 4 ? Visibility.Visible : Visibility.Collapsed;
+        StepMic.Visibility = next == 3 ? Visibility.Visible : Visibility.Collapsed;
+        StepVoice.Visibility = next == 4 ? Visibility.Visible : Visibility.Collapsed;
+        StepReady.Visibility = next == 5 ? Visibility.Visible : Visibility.Collapsed;
         PageMore.Visibility = PageSafety.Visibility = PageCare.Visibility = Visibility.Collapsed;
-        NextButton.Content = next == 0 ? "Get started" : next == 2 ? "I understand" : next == 4 ? "Done" : "Continue";
+        NextButton.Content = next == 0 ? "Get started" : next == 2 ? "I understand" : next == 5 ? "Done" : "Continue";
+        StepTitle.Visibility = next == 0 ? Visibility.Collapsed : Visibility.Visible;
+        StepTitle.Text = $"Step {next} of 5";
         PageButton.Content = next == 0 ? "Skip setup" : next == 1 ? "Skip: add a key later" : "‹ Back";
         if (next == 3) _ = CheckMicrophone();
+    }
+
+    private void CheckMicClicked(object sender, RoutedEventArgs e) => _ = CheckMicrophone();
+
+    private void MicSettingsClicked(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true });
+
+    /// Listens for a few seconds and shows what arrived, so voice is proven to work before you rely on it.
+    private async void TestVoiceClicked(object sender, RoutedEventArgs e)
+    {
+        TestVoice.IsEnabled = false;
+        TestVoice.Content = "Listening… say something";
+        using var test = new Speech();
+        test.Heard += text => Later(() => TestResult.Text = "Hearing: " + text);
+        try
+        {
+            await test.Start();
+            await Task.Delay(6000);
+            var heard = await test.Stop();
+            TestResult.Text = heard.Length > 0 ? $"✓ It works. I heard: “{heard}”" : "I heard nothing. Check the microphone step, then try again.";
+        }
+        catch (Exception error) { TestResult.Text = MicProblem.Explain(await Speech.Microphones(), (uint)error.HResult, error.Message); }
+        TestVoice.Content = "🎤 Test my voice";
+        TestVoice.IsEnabled = true;
     }
 
     private async Task CheckMicrophone() =>
@@ -362,16 +400,17 @@ public partial class MainWindow : Window
     private void NextStep(int at)
     {
         if (at == 1 && !SaveAI()) return;
-        if (at < 4) { ShowStep(at + 1); return; }
+        if (at < 5) { ShowStep(at + 1); return; }
         FinishSetup();
     }
 
     private void FinishSetup()
     {
         step = null;
-        StepReady.Visibility = StepWelcome.Visibility = StepPrivacy.Visibility = StepVoice.Visibility = Visibility.Collapsed;
+        StepTitle.Visibility = StepReady.Visibility = StepWelcome.Visibility = StepPrivacy.Visibility = StepMic.Visibility = StepVoice.Visibility = Visibility.Collapsed;
         NextButton.Content = "Save and continue";
         settings.SetupDone = true;
+        settings.SetupSeen = 2;
         settings.HandsFree = SetupHandsFree.IsChecked == true;
         settings.Floating = SetupFloating.IsChecked == true;
         settings.Save();

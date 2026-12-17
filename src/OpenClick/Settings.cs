@@ -17,6 +17,7 @@ internal sealed class Settings
     public Dictionary<ProviderKind, string> Keys { get; set; } = [];
     public string CustomUrl { get; set; } = "";
     public bool SetupDone { get; set; }
+    public int SetupSeen { get; set; }
     public TalkMode Talk { get; set; } = TalkMode.Normal;
     public bool RememberRecent { get; set; }
     public bool Alerts { get; set; }
