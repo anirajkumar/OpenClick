@@ -75,11 +75,18 @@ public record Tutorial(string Title, List<Step> Steps)
     public static bool IsDemo(string task) =>
         Regex.IsMatch(Plain(task), Opening + "(show me how (to|i |we )|teach me (how )?to |teach me how i )");
 
+    private const string OnComputer = @"\b(pc|windows|computer|laptop|screen|screenshot|desktop|taskbar|start menu|app|apps|settings?|control panel|menu|window|tab|files?|folders?|explorer|recycle bin|keyboard|mouse|touchpad|wifi|wi-fi|bluetooth|nearby sharing|volume|sound|brightness|display|resolution|wallpaper|notifications?|printer|print|downloads?|install|uninstall|update|password|account|log ?in|sign ?in|sign ?up|email|e-mail|gmail|outlook|inbox|signature|calendar|reminder|browser|edge|chrome|firefox|website|domain|online|google|youtube|instagram|facebook|whatsapp|slack|zoom|teams|claude|godaddy|wordpress|onedrive|microsoft|drive|documents?|spreadsheet|excel|word|pdf|photos?|usage|subscription)\b";
+
+    /// A following guide stops looking when clicks keep leading nowhere, or long after the last new step.
+    public static bool IsStalled(TimeSpan sinceStep, int misses) => sinceStep > TimeSpan.FromMinutes(2) || misses >= 3;
+
     /// "Guide me…", "how do I…": you do it, OpenClick points.
     public static bool Matches(string task)
     {
         var t = Plain(task);
+        // "How do I cook rice" wants an answer, not a guide over your screen.
         return !IsDemo(task)
+            && (Regex.IsMatch(t, Opening + @"(guide me|show me where|walk me through how)\b") || Regex.IsMatch(t, OnComputer))
             && Regex.IsMatch(t, Opening + @"(guide me|how (to|do (i|you|we)|can (i|we)|should i)|where (do|can) (i|we)|where to (check|find|change|see)|show me where|(give me )?(a )?(tutorial|step by step)|walk me through how|what are the steps)\b")
             && !Regex.IsMatch(t, @"\bhow (to|do (i|you)) (say|pronounce|spell)\b");
     }

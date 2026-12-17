@@ -18,7 +18,9 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
         var low = text.ToLowerInvariant().Replace('’', '\'');
         bool Has(string pattern) => Regex.IsMatch(low, pattern);
 
-        if (Has(@"^(what('s| is| do i have)|show( me)?|read|tell me|do i have)\b.*\b(calendar|schedule|agenda|meetings?|events?|appointments?)\b"))
+        // It has to be about your own day: "meeting notes" or "the events page" are something else.
+        const string mine = @"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$))\b";
+        if (Has(@"^(what|show|read|tell me|do i have)\b") && Has(mine))
             return Has(@"\btomorrow\b") ? new(AgendaKind.Events, From: 1, To: 1) : new(AgendaKind.Events, To: Has(@"\bweek\b") ? 6 : 0);
         if (Has(@"^(clear|delete|remove) (all )?(my )?reminders$")) return new(AgendaKind.Clear);
         if (Has(@"^(what|show|read|list|tell me)\b.*\breminders\b")) return new(AgendaKind.Reminders);

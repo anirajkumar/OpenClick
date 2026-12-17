@@ -52,6 +52,7 @@
 36. [ ] Ask it to send a test email to yourself or delete a throwaway file: a card asks first. Wait: not done. Again, "Now": done, and typing still goes to the app. "Don't": not done.
 37. [ ] Settings > Safety: turn control off (it can look but not click); try each pointer tolerance; Esc still stops while the card shows.
 38. [ ] Type "how do I change my wallpaper": a guide opens and circles the first action. Click it: after a moment the next step is spoken and circled, through to "you did it". Try a wrong click, back, repeat, show me, next, close. Clicking inside the guide does not trigger a new look. Untick "Follow my screen": the full written guide, no circles. Check circles at 150% scaling.
+    A following guide left 2 minutes, then a click: it says it is paused; "show me" carries on.
 39. [ ] "Show me how to change my wallpaper": it says each step and circles the spot before doing it. Move the mouse to stop, then "let me try": a guide opens. In the guide, "you do it" starts a lesson.
 40. [ ] Start a longer task, move the mouse, then type or say "resume": it carries on without repeating finished steps.
 41. [ ] Tick "Remind me about events and reminders". "Remind me to stretch in 2 minutes": a card appears and is spoken, once. "Show my reminders", "clear my reminders".

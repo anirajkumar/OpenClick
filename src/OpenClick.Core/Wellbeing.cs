@@ -46,7 +46,7 @@ public record Wellbeing(WellbeingKind Kind, string? Title = null, int Minutes = 
         if (M(@"^stop (all )?(the |my )?(reminders|nudges|reminding me)$").Success) return new(WellbeingKind.Stop);
         if (M("^stop reminding me (?:to |about )?(.+)$") is { Success: true } stop) return new(WellbeingKind.Stop, stop.Groups[1].Value);
         if (M(@"^(what|show|list).*\b(nudges|repeating reminders|regular reminders)\b").Success) return new(WellbeingKind.List);
-        if (M(@"^(how much (screen|computer) time\b|how (much time|long)\b.*\b(computer|pc|screen|apps?)\b|(what|show).*\b(screen time|computer usage|apps? (did )?i use))").Success)
+        if (M(@"^(how much (screen|computer) time\b|how (much time|long) (have i|did i|i have|i've)\b.*\b(computer|pc|screen|apps?)\b|(what|show).*\b(screen time|computer usage|apps? (did )?i use))").Success)
             return new(WellbeingKind.ScreenTime);
         return M(@"^how many (videos|reels|shorts)\b").Success ? new(WellbeingKind.Videos) : null;
     }

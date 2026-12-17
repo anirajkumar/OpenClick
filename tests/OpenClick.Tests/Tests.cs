@@ -606,3 +606,29 @@ public class WellbeingTests
         Assert.DoesNotContain("a", day.Videos);
     }
 }
+
+public class TriggerTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);
+
+    [Fact]
+    public void OrdinaryWordsDoNotTrigger()
+    {
+        Assert.Null(Wellbeing.Parse("how long does it take to download an app"));
+        Assert.Equal(WellbeingKind.ScreenTime, Wellbeing.Parse("how long have I been on the computer")!.Kind);
+        Assert.Null(Agenda.Parse("show me my meeting notes", Now));
+        Assert.Null(Agenda.Parse("show me the events page", Now));
+        Assert.Equal(AgendaKind.Events, Agenda.Parse("do I have any meetings tomorrow", Now)!.Kind);
+        Assert.False(Tutorial.Matches("how do I cook rice"));
+        Assert.True(Tutorial.Matches("how do I change my wallpaper"));
+        Assert.True(Tutorial.Matches("guide me through cooking rice"));
+    }
+
+    [Fact]
+    public void GuidePauses()
+    {
+        Assert.False(Tutorial.IsStalled(TimeSpan.FromSeconds(119), 2));
+        Assert.True(Tutorial.IsStalled(TimeSpan.FromSeconds(121), 0));
+        Assert.True(Tutorial.IsStalled(TimeSpan.Zero, 3));
+    }
+}

@@ -19,6 +19,8 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<Progress?
     private Tutorial? outline, tutorial;
     private int step, looks;
     private bool finished;
+    private DateTime lastStep;
+    private int misses;   // looks that gave nothing new
     private CancellationTokenSource? search;
     private StackPanel list = new();
     private TextBlock status = new();
@@ -84,14 +86,14 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<Progress?
         if (tutorial == null || window == null) return;
         switch (command)
         {
-            case GuideCommand.Next when following() && step >= tutorial.Steps.Count - 1: Look(TimeSpan.Zero); break;
+            case GuideCommand.Next when following() && step >= tutorial.Steps.Count - 1: Wake(); Look(TimeSpan.Zero); break;
             case GuideCommand.Next when step < tutorial.Steps.Count - 1: step++; Speak(); break;
             case GuideCommand.Next: say("That was the last step. Did it work?"); break;
             case GuideCommand.Back: step = Math.Max(0, step - 1); Speak(); break;
             case GuideCommand.Again: Speak(); break;
             case GuideCommand.Show:
                 if (!following()) { setFollowing(true); Show(outline!); }
-                else Look(TimeSpan.Zero);
+                else { Wake(); Look(TimeSpan.Zero); }
                 break;
             case GuideCommand.YouDoIt: var topic = tutorial.Title; window.Close(); takeOver(topic); break;
             case GuideCommand.Close: window.Close(); break;
@@ -102,8 +104,17 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<Progress?
     public void Acted()
     {
         // The pause lets the app react, and a quick second click replaces this look.
-        if (window != null && following()) Look(TimeSpan.FromSeconds(1.2));
+        if (window == null || !following() || finished) return;
+        if (Tutorial.IsStalled(DateTime.UtcNow - lastStep, misses))
+        {
+            Stop();
+            status.Text = "Paused, so I'm not watching. Say “show me” to carry on.";
+            return;
+        }
+        Look(TimeSpan.FromSeconds(1.2));
     }
+
+    private void Wake() => (lastStep, misses) = (DateTime.UtcNow, 0);
 
     /// Removes the circle and drops any look, keeping the guide open.
     public void Stop()
@@ -121,6 +132,7 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<Progress?
     {
         Stop();
         (step, looks, finished) = (0, 0, false);
+        Wake();
         tutorial = following() ? outline! with { Steps = [] } : outline;
         Speak();
         if (following()) Look(TimeSpan.Zero);
@@ -151,13 +163,15 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<Progress?
                 var repeated = tutorial.Steps.LastOrDefault()?.Title == next.Title;
                 if (repeated) tutorial.Steps[^1] = next; else tutorial.Steps.Add(next);
                 step = tutorial.Steps.Count - 1;
+                if (repeated) misses++; else Wake();
                 if (progress.Circle is { } circle) point(circle);
                 if (repeated) Draw(); else Speak();
             }
-            else status.Text = "I couldn't work out the next step. Say show me to try again.";
+            else { misses++; status.Text = "I couldn't work out the next step. Say show me to try again."; }
         }
         catch (Exception)   // cancelled by a newer click, or the service failed
         {
+            if (!mine.IsCancellationRequested) misses++;
             if (!mine.IsCancellationRequested) status.Text = "I couldn't work out the next step. Say show me to try again.";
         }
     }
