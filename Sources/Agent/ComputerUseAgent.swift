@@ -455,20 +455,15 @@ final class ComputerUseAgent: ObservableObject {
         }
     }
 
-    /// Where on screen this tutorial step happens, or nil when it isn't visible.
-    func locate(_ step: String) async -> ScreenTour? {
+    /// One look at the screen for a guide that is following along. Nothing is clicked.
+    func follow(_ question: String) async -> Tutorial.Progress? {
         let key = Self.storedAPIKey()
         ScreenTourOverlay.shared.close()   // not part of the picture
-        guard !key.isEmpty, let capture = try? executor.captureScreen() else { return nil }
-        let question = """
-        Mark only the one thing to click or type in for this step: \(step)
-        If it is not visible right now, reply {"summary":"","marks":[]}. Never mark the "OpenClick guide" window.
-        """
-        guard let body = try? ScreenTour.requestBody(question: question, imageBase64: capture.base64JPEG),
+        guard !key.isEmpty, let capture = try? executor.captureScreen(),
+              let body = try? Tutorial.followBody(question, imageBase64: capture.base64JPEG),
               let data = try? await Self.send(body: body, apiKey: key, onRetry: { _ in }),
-              let text = try? ComputerUseProtocol.parseResponse(data).text,
-              let tour = ScreenTour.parse(text, scaling: capture.scaling), !Task.isCancelled else { return nil }
-        return ScreenTour(summary: tour.summary, marks: Array(tour.marks.prefix(1)))
+              let text = try? ComputerUseProtocol.parseResponse(data).text, !Task.isCancelled else { return nil }
+        return Tutorial.progress(text, scaling: capture.scaling)
     }
 
     /// Explains something with a labelled 3D drawing. A failure is reported, never

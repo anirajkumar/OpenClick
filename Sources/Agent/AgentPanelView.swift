@@ -212,7 +212,7 @@ final class AgentWindowController {
             self?.agent.start(task: "Show me how to do this: " + topic, apiKey: ComputerUseAgent.storedAPIKey(),
                               model: ComputerUseAgent.storedModel())
         }
-        TutorialGuide.shared.locate = { [weak self] step in await self?.agent.locate(step) }
+        TutorialGuide.shared.follow = { [weak self] question in await self?.agent.follow(question) }
         voice.onCommand = { [weak self] text in
             guard let self else { return }
             if RepeatRequest.matches(text) {

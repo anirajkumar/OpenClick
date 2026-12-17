@@ -1,30 +1,36 @@
 import AppKit
 import SwiftUI
 
-/// The guide: a small window at the side that stays on top without taking focus,
-/// so you can follow along in the app it is about.
+/// The guide: a small window at the side that stays on top without taking focus. While following
+/// along it watches for your click or Return, looks at the screen again and gives the next step.
 @MainActor
 final class TutorialGuide: ObservableObject {
     static let shared = TutorialGuide()
     @Published private(set) var tutorial: Tutorial?
     @Published private(set) var step = 0
-    private var window: NSPanel?
-    /// Set by the app: finds the current step on screen.
-    var locate: ((String) async -> ScreenTour?)?
-    @Published var pointing = UserDefaults.standard.object(forKey: "OpenClickTutorialPoints") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(pointing, forKey: "OpenClickTutorialPoints") }
-    }
     @Published private(set) var status = ""
+    @Published var following = UserDefaults.standard.object(forKey: "OpenClickTutorialPoints") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(following, forKey: "OpenClickTutorialPoints")
+            if following { start() } else { stopFollowing(); written() }
+        }
+    }
+    private var outline: Tutorial?
+    private var window: NSPanel?
     private var search: Task<Void, Never>?
-
+    private var monitors: [Any] = []
+    private var looks = 0
+    private var finished = false
+    /// Set by the app: what to do next, judged from the screen.
+    var follow: ((String) async -> Tutorial.Progress?)?
     /// Set by the app: OpenClick does the guide's task itself, explaining.
     var takeOver: ((String) -> Void)?
 
     var isOpen: Bool { window?.isVisible == true }
 
     func show(_ new: Tutorial) {
-        tutorial = new
-        step = 0
+        stopFollowing()
+        outline = new
         if window == nil {
             let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 460),
                                 styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -41,51 +47,105 @@ final class TutorialGuide: ObservableObject {
             window = panel
         }
         window?.orderFrontRegardless()
-        speak()
+        if following { start() } else { written() }
     }
 
     func perform(_ command: Tutorial.Command) {
-        guard let tutorial else { return }
+        guard let tutorial else { if command == .close { window?.close() }; return }
         switch command {
+        case .next where following && step == tutorial.steps.count - 1: look(after: 0)
         case .next where step < tutorial.steps.count - 1: step += 1; speak()
         case .next: Speaker.shared.say("That was the last step. Did it work?")
         case .back: step = max(0, step - 1); speak()
         case .again: speak()
-        case .show: point(asked: true)
-        case .youDoIt: perform(.close); takeOver?(tutorial.title)
-        case .close: Speaker.shared.stop(); clear(); window?.close()
+        case .show: if following { look(after: 0) } else { following = true }
+        case .youDoIt: let topic = tutorial.title; perform(.close); takeOver?(topic)
+        case .close: closed(); window?.close()
         }
     }
 
-    private func speak() {
-        guard let tutorial else { return }
-        Speaker.shared.say("Step \(step + 1). \(tutorial.steps[step].detail)")
-        if pointing { point(asked: false) } else { clear() }
+    /// The window is going away, however it was closed.
+    func closed() {
+        Speaker.shared.stop()
+        stopFollowing()
     }
 
-    private func clear() {
+    /// The guide as written in advance, with no looking at the screen.
+    private func written() {
+        tutorial = outline
+        step = 0
+        speak()
+    }
+
+    private func start() {
+        guard let outline, isOpen else { return }
+        stopFollowing()
+        tutorial = Tutorial(title: outline.title, steps: [])
+        step = 0
+        looks = 0
+        finished = false
+        // Only that a click or Return happened is noticed, never what is typed.
+        // These don't see OpenClick's own windows.
+        monitors = [NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            Task { @MainActor in self?.acted() }
+        }, NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if [36, 76].contains(event.keyCode) { Task { @MainActor in self?.acted() } }
+        }].compactMap { $0 }
+        look(after: 0)
+    }
+
+    private func stopFollowing() {
         search?.cancel()
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
         status = ""
         ScreenTourOverlay.shared.close()
     }
 
-    /// Circles the thing this step is about. A newer step drops the older search.
-    private func point(asked: Bool) {
-        guard let tutorial, let locate else { return }
-        clear()
-        let text = tutorial.steps[step].title + ". " + tutorial.steps[step].detail
-        status = "Looking for it on your screen…"
+    private func acted() {
+        guard isOpen, following, !finished else { return }
+        look(after: 1.2)   // let the app react, and let a quick second click replace this look
+    }
+
+    private func look(after delay: TimeInterval) {
+        guard let outline, let follow, !finished else { return }
+        search?.cancel()
+        ScreenTourOverlay.shared.close()
         search = Task { [weak self] in
-            let found = await locate(text)
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard let self, !Task.isCancelled, self.isOpen else { return }
-            if let found {
-                self.status = ""
-                ScreenTourOverlay.shared.show(found, quiet: true)
-            } else {
-                self.status = "Not on screen yet. Get there, then press Show me."
-                if asked { Speaker.shared.say("I can't see it yet. Open that screen, then say show me.") }
+            guard self.looks < Tutorial.maxLooks else {
+                self.status = "That's a lot of steps, so I stopped looking. Close and ask again."
+                return
+            }
+            self.looks += 1
+            self.status = "Looking at your screen…"
+            let given = self.tutorial?.steps ?? []
+            let progress = await follow(Tutorial.followPrompt(goal: outline.title, outline: outline.steps, given: given))
+            guard !Task.isCancelled, self.isOpen else { return }
+            self.status = ""
+            switch progress {
+            case .done:
+                self.finished = true
+                self.status = "Done. You did it."
+                Speaker.shared.say("That's it, you did it.")
+            case .step(let next, let circle):
+                var steps = self.tutorial?.steps ?? []
+                let repeated = steps.last?.title == next.title
+                if repeated { steps[steps.count - 1] = next } else { steps.append(next) }
+                self.tutorial = Tutorial(title: outline.title, steps: steps)
+                self.step = steps.count - 1
+                if let circle { ScreenTourOverlay.shared.show(circle, quiet: true) }
+                if !repeated { self.speak() }
+            case nil:
+                self.status = "I couldn't work out the next step. Say show me to try again."
             }
         }
+    }
+
+    private func speak() {
+        guard let tutorial, tutorial.steps.indices.contains(step) else { return }
+        Speaker.shared.say("Step \(step + 1). \(tutorial.steps[step].detail)")
     }
 }
 
@@ -118,7 +178,7 @@ private struct TutorialView: View {
                     }
                     .onChange(of: guide.step) { step in withAnimation { list.scrollTo(step) } }
                 }
-                Toggle("Point on my screen", isOn: $guide.pointing).font(.system(size: 11)).toggleStyle(.checkbox)
+                Toggle("Follow my screen and circle each step", isOn: $guide.following).font(.system(size: 11)).toggleStyle(.checkbox)
                 if !guide.status.isEmpty { Text(guide.status).font(.system(size: 11)).foregroundStyle(.secondary) }
                 HStack {
                     Button("Back") { guide.perform(.back) }.disabled(guide.step == 0)
@@ -133,7 +193,7 @@ private struct TutorialView: View {
             .padding(14)
             .frame(minWidth: 320, minHeight: 300)
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
-                if (note.object as? NSWindow)?.title == "OpenClick guide" { ScreenTourOverlay.shared.close(); Speaker.shared.stop() }
+                if (note.object as? NSWindow)?.title == "OpenClick guide" { guide.closed() }
             }
         }
     }

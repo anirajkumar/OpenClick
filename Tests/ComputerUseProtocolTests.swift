@@ -606,6 +606,15 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(Tutorial.matches(said) && !Tutorial.isDemo(said) && LocalCommand.parse(said) == nil, "guide: \(said)")
         }
         TestSupport.expect(!Tutorial.isDemo("show me how a jet engine works") && !Tutorial.matches("where is Paris"), "plain questions")
+        let scaling = ScreenScaling(pointSize: CGSize(width: 1000, height: 800), imageSize: CGSize(width: 1000, height: 800))
+        TestSupport.expect(Tutorial.progress(#"{"done":true}"#, scaling: scaling) == .done, "done")
+        if case .step(let next, let circle) = Tutorial.progress(#"{"title":"Open","detail":"Click it.","box":[10,10,60,40]}"#, scaling: scaling) {
+            TestSupport.expect(next.title == "Open" && circle?.marks.count == 1, "circled step")
+        } else { TestSupport.expect(false, "step") }
+        if case .step(_, let circle) = Tutorial.progress(#"{"title":"Scroll","detail":"Scroll down.","box":null}"#, scaling: scaling) {
+            TestSupport.expect(circle == nil, "not visible, no circle")
+        } else { TestSupport.expect(false, "step without box") }
+        TestSupport.expect(Tutorial.progress("sorry", scaling: scaling) == nil, "junk")
         TestSupport.expect(Tutorial.isResume("Resume.") && Tutorial.isResume("hey click, carry on"), "resume")
         TestSupport.expect(!Tutorial.isResume("resume my download"), "a request, not resume")
         TestSupport.expect(Tutorial.command("you do it") == .youDoIt, "take over")
