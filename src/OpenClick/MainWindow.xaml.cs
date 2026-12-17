@@ -77,13 +77,23 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pendingReminder = null; askedTimer = null; pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { CameraShot.Close(); pendingReminder = null; askedTimer = null; _ = TalkEnd(false); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
         hooks.TalkCancelled += () => Later(() => _ = TalkEnd(false));
-        speech.Heard += text => Later(() => { if (running == null) hud.Say("Listening… " + text); });
+        speech.Heard += text => Later(() =>
+        {
+            if (running != null || talkStart == default) return;
+            hud.Say("Listening… " + text);
+            if (!byButton) return;
+            Hint.Text = "Listening… " + text;
+            // Like the Mac's tap to talk: a pause after you speak sends it.
+            quiet.Stop();
+            quiet.Start();
+        });
+        quiet.Tick += (_, _) => _ = TalkEnd(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
 
         if (!settings.SetupDone) ShowSettings();
@@ -901,9 +911,27 @@ public partial class MainWindow : Window
         hud.Say(reason, 5);
     }
 
+    private readonly DispatcherTimer quiet = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool byButton;
+    private string? hint;   // the text under the box when not listening
+
+    private async void MicClicked(object sender, RoutedEventArgs e)
+    {
+        if (talkStart != default) { await TalkEnd(true); return; }
+        hint ??= Hint.Text;
+        if (running != null) { Hint.Text = "I'm busy. Press Esc to stop first."; return; }
+        byButton = true;
+        MicButton.Content = "■ Send";
+        Hint.Text = "Listening… say it, then pause or click Send.";
+        TalkStart();
+        // Report a missing microphone now, not after you have spoken into nothing.
+        try { await listening; }
+        catch (Exception) { await TalkEnd(true); }
+    }
+
     private void TalkStart()
     {
-        if (running != null || Setup.Visibility == Visibility.Visible) return;
+        if (talkStart != default || running != null || Setup.Visibility == Visibility.Visible) return;
         voice.Stop();   // or the microphone would hear it
         tour.Close();
         talkStart = DateTime.Now;
@@ -916,21 +944,30 @@ public partial class MainWindow : Window
         if (talkStart == default) return;
         var held = DateTime.Now - talkStart;
         talkStart = default;
+        quiet.Stop();
+        byButton = false;
+        MicButton.Content = "🎤 Talk";
+        if (hint != null) Hint.Text = hint;
+        hint ??= Hint.Text;
         try
         {
             await listening;
             var text = await speech.Stop();
             if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Hide(); return; }
-            if (text.Length == 0) { hud.Say("I didn't catch that. Hold Right Ctrl while you speak.", 4); return; }
+            if (text.Length == 0)
+            {
+                Hint.Text = "I didn't catch that. Click Talk and try again.";
+                hud.Say(Hint.Text, 4);
+                return;
+            }
             Trace("heard", text);
             await Run(text);
         }
         catch (Exception e)
         {
             speech.Dispose();
-            var off = (uint)e.HResult == 0x80045509;
-            var message = off ? "Turn on Online speech recognition in Windows Settings (OpenClick Settings has a button)."
-                              : "Speech did not work: " + e.Message;
+            var message = MicProblem.Explain(await Speech.Microphones(), (uint)e.HResult, e.Message);
+            Hint.Text = message;
             Note(message);
             hud.Say(message, 8);
         }

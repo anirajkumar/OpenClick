@@ -38,10 +38,18 @@ internal sealed class Speech : IDisposable
     public async Task<string> Stop()
     {
         if (recognizer == null) return "";
-        await recognizer.ContinuousRecognitionSession.StopAsync();   // flushes the last phrase
+        // Windows ends the session itself after a long silence; stopping it again then throws.
+        try { await recognizer.ContinuousRecognitionSession.StopAsync(); }   // flushes the last phrase
+        catch (InvalidOperationException) { }
         var text = (heard.ToString() + guess).Trim();
         Dispose();
         return text;
+    }
+
+    public static async Task<int?> Microphones()
+    {
+        try { return (await Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(Windows.Devices.Enumeration.DeviceClass.AudioCapture)).Count; }
+        catch (Exception) { return null; }
     }
 
     public void Dispose()

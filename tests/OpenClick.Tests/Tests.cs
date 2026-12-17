@@ -954,3 +954,15 @@ public class TimerTests
         Assert.Equal("1 minute, 30 seconds", Agenda.Length(90));
     }
 }
+
+public class MicProblemTests
+{
+    [Fact]
+    public void SaysWhy()
+    {
+        Assert.StartsWith("No microphone", MicProblem.Explain(0, 0x80070005, "x"));
+        Assert.Contains("Online speech", MicProblem.Explain(1, 0x80045509, "x"));
+        Assert.Contains("blocking", MicProblem.Explain(null, 0x80070005, "x"));
+        Assert.EndsWith("unavailable: x", MicProblem.Explain(1, 1, "x"));
+    }
+}
