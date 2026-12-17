@@ -114,6 +114,9 @@ final class AgentWindowController {
         }
     }
 
+    /// False when minimised or closed to the top bar.
+    var isOnScreen: Bool { window?.isVisible == true }
+
     func toggle() {
         if let w = window, w.isVisible { hideToBar() } else { show() }
     }
@@ -506,6 +509,7 @@ final class AgentWindowController {
 }
 
 struct AgentPanelView: View {
+    @ObservedObject private var agenda = AgendaControl.shared
     @ObservedObject var agent: ComputerUseAgent
     @ObservedObject private var voice = VoiceCommandController.shared
     @State private var task: String = ""
@@ -627,6 +631,7 @@ struct AgentPanelView: View {
     }
 
     private var mascotMood: String {
+        if agenda.announcement != nil { return "happy" }
         if agent.isRunning { return "working" }
         if voice.micOpen { return "listening" }
         switch agent.phase {
@@ -650,10 +655,12 @@ struct AgentPanelView: View {
             }
             WaveformBars(level: voice.level)
                 .opacity(voice.micOpen ? 1 : 0.25)
-            Text(voiceHint)
-                .font(.system(size: 14, weight: .medium, design: .rounded))
+            Text(agenda.announcement ?? voiceHint)
+                .font(.system(size: agenda.announcement == nil ? 14 : 17, weight: agenda.announcement == nil ? .medium : .bold, design: .rounded))
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
+                .lineLimit(agenda.announcement == nil ? 2 : nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .onTapGesture { agenda.announcement = nil }
                 .foregroundStyle(voice.problem == nil ? Color.primary.opacity(0.85) : Color.red)
                 .animation(.easeInOut, value: voiceHint)
         }

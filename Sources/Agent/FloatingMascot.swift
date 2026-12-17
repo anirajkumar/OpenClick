@@ -11,15 +11,64 @@ final class FloatingMascot {
     private static let side: CGFloat = 120
     private var panel: NSPanel?
     private var cancellable: AnyCancellable?
+    private var bubble: NSPanel?
+    private var spoken: AnyCancellable?
 
     var enabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
     func setEnabled(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
-        if on { show() } else { panel?.orderOut(nil); panel = nil; cancellable = nil }
+        if on { show() } else { hide() }
     }
 
     func startIfEnabled() { if enabled { show() } }
+
+    /// Says it in a bubble above the mascot, bringing the mascot out just for this if it's switched off.
+    func speak(_ text: String) {
+        show()
+        closeBubble()
+        guard let panel else { return }
+        let host = NSHostingView(rootView: SpeechBubble(text: text))
+        let size = host.fittingSize
+        host.frame = NSRect(origin: .zero, size: size)
+        let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let x = min(max(panel.frame.midX - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
+        let above = panel.frame.maxY + size.height <= screen.maxY
+        let y = above ? panel.frame.maxY - 8 : panel.frame.minY - size.height + 8
+        let bubble = NSPanel(contentRect: NSRect(x: x, y: y, width: size.width, height: size.height),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        bubble.level = .floating
+        bubble.isOpaque = false
+        bubble.backgroundColor = .clear
+        bubble.sharingType = .none
+        bubble.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let content = NSView(frame: host.frame)
+        let click = DragHandle(frame: host.frame)
+        click.onTap = { AgendaControl.shared.announcement = nil }
+        content.addSubview(host)
+        content.addSubview(click)
+        bubble.contentView = content
+        panel.addChildWindow(bubble, ordered: .above)   // moves with the mascot
+        self.bubble = bubble
+        spoken = AgendaControl.shared.$announcement.dropFirst().sink { [weak self] now in
+            guard now == nil, let self else { return }
+            self.closeBubble()
+            if !self.enabled { self.hide() }
+        }
+    }
+
+    private func closeBubble() {
+        spoken = nil
+        if let bubble { panel?.removeChildWindow(bubble); bubble.orderOut(nil) }
+        bubble = nil
+    }
+
+    private func hide() {
+        closeBubble()
+        panel?.orderOut(nil)
+        panel = nil
+        cancellable = nil
+    }
 
     private func show() {
         guard panel == nil else { return }
@@ -96,7 +145,10 @@ private struct FloatingMascotView: View {
     @ObservedObject var voice = VoiceCommandController.shared
     @ObservedObject var agent = AgentWindowController.shared.agent
 
+    @ObservedObject var agenda = AgendaControl.shared
+
     private var mood: String {
+        if agenda.announcement != nil { return "happy" }
         if agent.isRunning { return "working" }
         if voice.micOpen && (voice.listening || voice.awake) { return "listening" }
         switch agent.phase {
@@ -112,5 +164,22 @@ private struct FloatingMascotView: View {
             MascotView(working: agent.isRunning, size: 64, mood: mood)
         }
         .frame(width: 120, height: 120)
+    }
+}
+
+private struct SpeechBubble: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 14, weight: .bold, design: .rounded))
+            .foregroundStyle(.black)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 230)
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 18).fill(.white))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(PanelStyle.orange, lineWidth: 2))
+            .padding(6)
     }
 }

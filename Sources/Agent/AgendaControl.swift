@@ -1,19 +1,19 @@
 import AppKit
 import EventKit
-import SwiftUI
 
 /// Reads and adds to the calendars and reminders already on this Mac (including any account added
 /// in System Settings, such as Google or Outlook), and speaks up when something is due.
 /// Nothing here goes to the AI.
 @MainActor
-final class AgendaControl {
+final class AgendaControl: ObservableObject {
     static let shared = AgendaControl()
     static let alertsKey = "OpenClickAgendaAlerts"
 
     private let store = EKEventStore()
     private var timer: Timer?
     private var told: Set<String> = []
-    private var card: NSPanel?
+    /// What the mascot is telling you right now.
+    @Published var announcement: String?
 
     /// Asks macOS the first time. Only ever called because you asked for something.
     private func access(_ type: EKEntityType) async -> Bool {
@@ -41,6 +41,7 @@ final class AgendaControl {
                 reminder.addAlarm(EKAlarm(absoluteDate: when))
             }
             do { try store.save(reminder, commit: true) } catch { return "I couldn't save that reminder." }
+            if when != nil { speakUp() }
             return "I'll remind you: \(title)" + (when.map { ", \(say($0))." } ?? ". No time set.")
         case .event(let title, let when):
             guard let when else { return "When is it? Say it again with a day and time." }
@@ -52,6 +53,7 @@ final class AgendaControl {
             event.calendar = store.defaultCalendarForNewEvents
             event.addAlarm(EKAlarm(relativeOffset: -600))
             do { try store.save(event, span: .thisEvent) } catch { return "I couldn't add that to your calendar." }
+            speakUp()
             return "Added \(title) to your calendar, \(say(when))."
         case .events(let days):
             guard await access(.event) else { return Self.denied }
@@ -116,11 +118,17 @@ final class AgendaControl {
         return allowed
     }
 
+    private func speakUp() {
+        guard !UserDefaults.standard.bool(forKey: Self.alertsKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.alertsKey)
+        start()
+    }
+
     func start() {
         timer?.invalidate()
         timer = nil
         guard UserDefaults.standard.bool(forKey: Self.alertsKey) else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.check() }
         }
         Task { await check() }
@@ -147,19 +155,20 @@ final class AgendaControl {
         if !lines.isEmpty { alert(lines.joined(separator: "\n")) }
     }
 
-    /// A card in the middle of the screen, read aloud.
-    func alert(_ text: String) {
-        card?.close()
-        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "OpenClick reminder"
-        panel.level = .statusBar
-        panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
-        panel.contentViewController = NSHostingController(rootView:
-            Text(text).font(.system(size: 14, weight: .semibold, design: .rounded)).padding(18).frame(width: 300, alignment: .leading))
-        panel.center()
-        panel.orderFrontRegardless()
-        card = panel
-        Speaker.shared.say(text.replacingOccurrences(of: "\n", with: ". "))
+    /// The mascot you already have says it: the window comes forward with the whole message, read aloud.
+    func alert(_ message: String) {
+        let text = "Hey Boss!\n" + message
+        announcement = text
+        if AgentWindowController.shared.isOnScreen { AgentWindowController.shared.show() }
+        else { FloatingMascot.shared.speak(text) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+            if self?.announcement == text { self?.announcement = nil }
+        }
+        guard Speaker.shared.enabled else { return }
+        NSSound(named: "Glass")?.play()
+        // Let the tone finish before the voice starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            Speaker.shared.say("Hey Boss! " + message.replacingOccurrences(of: "\n", with: ". "))
+        }
     }
 }

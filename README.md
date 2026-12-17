@@ -100,6 +100,8 @@ With "Remember my recent tasks" on, the first request of each day condenses earl
 
 Say "set a reminder" and OpenClick asks what and when. "My reminders for today" reads only what is due today and counts the overdue ones.
 
+When a reminder or event you added by voice is due, a tone plays and the OpenClick window comes forward, where the mascot shows the whole reminder and says "Hey Boss!" with it (in Silent mode it only shows it). If the window is minimised or closed, the floating mascot says it in a speech bubble instead. OpenClick has to be running.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". The preview stays open until you close it (see above); when your question opens it, it counts down from three. Only the photos taken when you ask are sent to your AI provider and are not saved. macOS asks for camera permission the first time.
