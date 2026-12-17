@@ -628,6 +628,10 @@ struct SettingsView: View {
     @AppStorage(PhoneRemote.screenKey) private var remoteScreen = false
     @AppStorage(MascotView.use3DKey) private var mascot3D = true
     @AppStorage(FloatingMascot.enabledKey) private var floating = false
+    @AppStorage(SafetyRules.askKey) private var askFirst = true
+    @AppStorage(SafetyRules.countdownKey) private var countdown = 10
+    @AppStorage(SafetyRules.driveKey) private var allowControl = true
+    @AppStorage(SafetyRules.toleranceKey) private var tolerance = "standard"
     @State private var voices: [CloudVoice] = []
     @State private var voiceStatus = ""
 
@@ -690,6 +694,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     claudeCard
+                    safetyCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
                     voiceCard
@@ -737,6 +742,26 @@ struct SettingsView: View {
     private var claudeCard: some View {
         card("AI provider", icon: "sparkles") {
             ProviderFields(apiKey: $apiKey)
+        }
+    }
+
+    private var safetyCard: some View {
+        card("Safety", icon: "shield.fill") {
+            Toggle("Ask before sending, deleting, paying or entering a password", isOn: $askFirst)
+                .toggleStyle(.switch).font(.system(size: 12))
+            Stepper("Countdown: \(countdown) s", value: $countdown, in: 3...30)
+                .font(.system(size: 12)).disabled(!askFirst)
+            note("If you don’t choose Now in time, it is not done.")
+            Toggle("Allow mouse and keyboard control", isOn: $allowControl)
+                .toggleStyle(.switch).font(.system(size: 12))
+            note("Stop at any time: press Esc twice.")
+            Picker("Pointer tolerance", selection: $tolerance) {
+                Text("Sensitive").tag("sensitive")
+                Text("Standard").tag("standard")
+                Text("Assistive").tag("assistive")
+            }
+            .pickerStyle(.segmented).font(.system(size: 12))
+            note("Moving the pointer this much stops a task.")
         }
     }
 

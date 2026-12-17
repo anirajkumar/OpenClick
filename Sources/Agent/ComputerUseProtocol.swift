@@ -1497,3 +1497,37 @@ enum WindowRestore {
         presenting ? saved ?? current : current
     }
 }
+
+// MARK: - Safety rules (pure)
+
+enum SafetyRules {
+    static let askKey = "OpenClickAskFirst", countdownKey = "OpenClickCountdown",
+               driveKey = "OpenClickAllowControl", toleranceKey = "OpenClickPointerTolerance"
+
+    /// How far the pointer may drift before it counts as you taking over, in points.
+    static func tolerance(_ name: String) -> CGFloat {
+        switch name {
+        case "sensitive": return 15
+        case "assistive": return 150
+        default: return 40
+        }
+    }
+
+    /// A control that sends, deletes or spends.
+    static func isConsequential(label: String) -> Bool {
+        label.lowercased().range(
+            of: #"\b(send|delete|remove|erase|discard|empty (the )?(trash|bin)|pay|buy|purchase|place (your )?order|checkout|transfer|publish|post|submit)\b"#,
+            options: .regularExpression) != nil
+    }
+
+    /// Shortcuts that send or delete. Return alone sends only in chat apps.
+    static func isConsequential(key: String, app: String) -> Bool {
+        let parts = key.lowercased().split(separator: "+").map(String.init)
+        guard let last = parts.last else { return false }
+        let command = parts.contains { ["cmd", "command", "super", "meta"].contains($0) }
+        let enter = ["return", "enter", "kp_enter"].contains(last)
+        if command && (enter || ["delete", "backspace"].contains(last)) { return true }
+        let chats = ["messages", "slack", "whatsapp", "telegram", "discord", "signal", "microsoft teams"]
+        return enter && !parts.contains("shift") && chats.contains(app.lowercased())
+    }
+}

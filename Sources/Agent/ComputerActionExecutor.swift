@@ -2,6 +2,11 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+/// Mouse and keyboard control is switched off in Settings.
+struct ControlOff: LocalizedError {
+    var errorDescription: String? { "Mouse and keyboard control is off. Turn it on in Settings, under Safety." }
+}
+
 /// Performs computer-use actions on the real desktop using CoreGraphics events.
 /// Needs Accessibility (to post events) and Screen Recording (to capture).
 final class ComputerActionExecutor {
@@ -84,6 +89,13 @@ final class ComputerActionExecutor {
 
     /// Runs one action. Returns a short text result for the model, if any.
     func perform(_ action: ComputerAction, scaling: ScreenScaling) throws -> String? {
+        switch action {
+        case .screenshot, .cursorPosition, .wait: break
+        default:
+            if !(UserDefaults.standard.object(forKey: SafetyRules.driveKey) as? Bool ?? true) {
+                throw ControlOff()
+            }
+        }
         switch action {
         case .screenshot:
             return nil

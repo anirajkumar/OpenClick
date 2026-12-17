@@ -19,6 +19,7 @@ enum ComputerUseProtocolTests {
         testCameraRequest()
         testDialogChoice()
         testUsage()
+        testSafetyRules()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -587,6 +588,20 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(SystemCommand.answer(said) == nil, "not an answer: \(said)")
         }
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
+    }
+
+    private static func testSafetyRules() {
+        for label in ["Send", "Delete Account", "Pay now", "Place your order", "Empty Trash"] {
+            TestSupport.expect(SafetyRules.isConsequential(label: label), "asks: \(label)")
+        }
+        for label in ["Reply", "Search", "Sender", "OK", "Save"] {
+            TestSupport.expect(!SafetyRules.isConsequential(label: label), "runs: \(label)")
+        }
+        TestSupport.expect(SafetyRules.isConsequential(key: "cmd+Return", app: "Mail"), "cmd return")
+        TestSupport.expect(SafetyRules.isConsequential(key: "Return", app: "Messages"), "chat return")
+        TestSupport.expect(!SafetyRules.isConsequential(key: "Return", app: "Safari"), "plain return")
+        TestSupport.expect(!SafetyRules.isConsequential(key: "shift+Return", app: "Slack"), "new line")
+        TestSupport.expect(SafetyRules.tolerance("") == 40 && SafetyRules.tolerance("assistive") == 150, "tolerance")
     }
 
     private static func testUsage() {

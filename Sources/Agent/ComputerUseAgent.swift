@@ -609,6 +609,14 @@ final class ComputerUseAgent: ObservableObject {
             let action = try ComputerActionParser.parse(input)
             append("Step \(stepCount): \(Self.describe(action))")
 
+            if let question = Safety.question(for: action, scaling: scaling) {
+                guard await Safety.approve(question) else {
+                    try Task.checkCancellation()
+                    stop(reason: "I didn’t do it: you didn’t approve.")
+                    return errorBlock("Not approved.")
+                }
+                executor.resetCursorTracking()   // you moved the pointer to answer
+            }
             Self.showCursorEffect(before: action)
             var text = try executor.perform(action, scaling: scaling)
             for _ in 1..<min(max(input["repeat"] as? Int ?? 1, 1), 100) {
@@ -662,7 +670,7 @@ final class ComputerUseAgent: ObservableObject {
     private func userTookOver() -> Bool {
         guard let expected = executor.lastAgentCursor else { return false }
         let actual = ComputerActionExecutor.currentCursorLocation()
-        return hypot(actual.x - expected.x, actual.y - expected.y) > 40
+        return hypot(actual.x - expected.x, actual.y - expected.y) > Safety.tolerance
     }
 
     private func installEscapeMonitor() {
