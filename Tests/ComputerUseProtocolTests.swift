@@ -23,6 +23,7 @@ enum ComputerUseProtocolTests {
         testTutorial()
         testAgenda()
         testWellbeing()
+        testConnectionNotice()
         testSystemCommands()
         testDiagram()
         testMemory()
@@ -591,6 +592,13 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(SystemCommand.answer(said) == nil, "not an answer: \(said)")
         }
         TestSupport.expect(SystemCommand.Power.shutDown.needsConfirmation && !SystemCommand.Power.sleep.needsConfirmation, "confirm")
+    }
+
+    private static func testConnectionNotice() {
+        var notice = ConnectionNotice()
+        TestSupport.expect(!notice.isNews(online: true), "nothing to say at launch")
+        TestSupport.expect(notice.isNews(online: false) && !notice.isNews(online: false), "offline once")
+        TestSupport.expect(notice.isNews(online: true) && !notice.isNews(online: true) && !notice.isNews(online: true), "back once")
     }
 
     private static func testWellbeing() {

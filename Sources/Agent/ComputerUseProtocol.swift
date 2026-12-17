@@ -1547,3 +1547,15 @@ enum SafetyRules {
         return enter && !parts.contains("shift") && chats.contains(app.lowercased())
     }
 }
+
+/// Says each real change of connection once. The system repeats itself while a network comes back.
+struct ConnectionNotice {
+    private var announcedOffline = false
+
+    /// Call with the state that has held for a moment. True when it is news.
+    mutating func isNews(online: Bool) -> Bool {
+        guard online == announcedOffline else { return false }
+        announcedOffline = !online
+        return true
+    }
+}

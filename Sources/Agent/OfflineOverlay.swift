@@ -10,6 +10,7 @@ final class OfflineOverlay {
     private let monitor = NWPathMonitor()
     private var panel: NSPanel?
     private var change: Task<Void, Never>?
+    private var notice = ConnectionNotice()
 
     func start() {
         monitor.pathUpdateHandler = { path in
@@ -22,15 +23,15 @@ final class OfflineOverlay {
     private func update(online: Bool) {
         change?.cancel()
         change = Task {
-            if online {
-                guard panel != nil else { return }
-                show(online: true)
+            // Ignore blinks while switching networks.
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled, notice.isNews(online: online) else { return }
+            show(online: online)
+            guard online, let shown = panel else { return }
+            Task {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
-                if !Task.isCancelled { panel?.close(); panel = nil }
-            } else {
-                // Ignore a blink while switching networks.
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if !Task.isCancelled { show(online: false) }
+                shown.close()
+                if panel === shown { panel = nil }
             }
         }
     }
