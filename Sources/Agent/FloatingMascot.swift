@@ -12,7 +12,6 @@ final class FloatingMascot {
     private var panel: NSPanel?
     private var cancellable: AnyCancellable?
     private var bubble: NSPanel?
-    private var spoken: AnyCancellable?
 
     var enabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
@@ -25,10 +24,25 @@ final class FloatingMascot {
 
     /// Says it in a bubble above the mascot, bringing the mascot out just for this if it's switched off.
     func speak(_ text: String) {
+        present(SpeechBubble {
+            Text(text).font(.system(size: 14, weight: .bold, design: .rounded))
+        })
+    }
+
+    func countDown(to end: Date) {
+        present(SpeechBubble { Countdown(end: end) })
+    }
+
+    func dismissBubble() {
+        closeBubble()
+        if !enabled { hide() }
+    }
+
+    private func present(_ view: some View) {
         show()
         closeBubble()
         guard let panel else { return }
-        let host = NSHostingView(rootView: SpeechBubble(text: text))
+        let host = NSHostingView(rootView: view)
         let size = host.fittingSize
         host.frame = NSRect(origin: .zero, size: size)
         let screen = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
@@ -50,15 +64,9 @@ final class FloatingMascot {
         bubble.contentView = content
         panel.addChildWindow(bubble, ordered: .above)   // moves with the mascot
         self.bubble = bubble
-        spoken = AgendaControl.shared.$announcement.dropFirst().sink { [weak self] now in
-            guard now == nil, let self else { return }
-            self.closeBubble()
-            if !self.enabled { self.hide() }
-        }
     }
 
     private func closeBubble() {
-        spoken = nil
         if let bubble { panel?.removeChildWindow(bubble); bubble.orderOut(nil) }
         bubble = nil
     }
@@ -162,17 +170,17 @@ private struct FloatingMascotView: View {
         ZStack {
             PulseRings(active: voice.listening || voice.awake, color: PanelStyle.pink)
             MascotView(working: agent.isRunning, size: 64, mood: mood)
+                .modifier(Jumping(on: agenda.announcement != nil))
         }
         .frame(width: 120, height: 120)
     }
 }
 
-private struct SpeechBubble: View {
-    let text: String
+private struct SpeechBubble<Content: View>: View {
+    @ViewBuilder let content: Content
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 14, weight: .bold, design: .rounded))
+        content
             .foregroundStyle(.black)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -181,5 +189,27 @@ private struct SpeechBubble: View {
             .background(RoundedRectangle(cornerRadius: 18).fill(.white))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(PanelStyle.orange, lineWidth: 2))
             .padding(6)
+    }
+}
+
+struct Countdown: View {
+    let end: Date
+
+    var body: some View {
+        TimelineView(.animation) { now in
+            Text(Agenda.clock(end.timeIntervalSince(now.date)))
+                .font(.system(size: 30, weight: .heavy, design: .rounded).monospacedDigit())
+        }
+    }
+}
+
+/// Up and down on the spot, to get your attention.
+struct Jumping: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(paused: !on)) { now in
+            content.offset(y: on ? -abs(sin(now.date.timeIntervalSinceReferenceDate * 6)) * 16 : 0)
+        }
     }
 }

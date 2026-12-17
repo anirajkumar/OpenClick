@@ -6,6 +6,8 @@ enum Agenda: Equatable {
     case event(title: String, when: Date?)
     case events(days: ClosedRange<Int>)   // 0 is today
     case reminders(day: Int?)   // nil: all of them; 0 today, 1 tomorrow
+    case timer(seconds: TimeInterval)   // 0: no length said
+    case cancelTimer
     case askWhat(when: Date?)   // "set a reminder", with nothing to remind about
 
     /// The answer to "What should I remind you about?".
@@ -22,6 +24,11 @@ enum Agenda: Equatable {
             .replacingOccurrences(of: #"^((hey click|okay|ok|so|now|alright|all right|and|also|please|can you|could you|i want to|i need to)\b[,. ]*)*"#, with: "", options: [.regularExpression, .caseInsensitive])
         let low = text.lowercased().replacingOccurrences(of: "’", with: "'")
         func has(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
+
+        if has(#"^(cancel|stop|clear|delete|end) (the |my )?timer$"#) { return .cancelTimer }
+        if has(#"^((set|start|put|run|create|give me)\b.*\btimer|timer|[\w-]+[ -](second|sec|minute|min|hour)s? timer)\b"#) {
+            return .timer(seconds: duration(low))
+        }
 
         // It has to be about your own day: "meeting notes" or "the events page" are something else.
         let mine = #"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$)|my (next|upcoming) (meeting|event|appointment))\b"#
@@ -51,6 +58,27 @@ enum Agenda: Equatable {
             return .event(title: rest.isEmpty ? "Event" : rest.prefix(1).uppercased() + rest.dropFirst(), when: when)
         }
         return nil
+    }
+
+    /// "2 mins", "one minute 30 seconds", "half an hour": the lengths in the sentence, added up.
+    private static func duration(_ text: String) -> TimeInterval {
+        let words = text.replacingOccurrences(of: "half an ", with: "0.5 ").replacingOccurrences(of: "half a ", with: "0.5 ")
+        let spelled = NumberFormatter()
+        spelled.numberStyle = .spellOut
+        spelled.locale = Locale(identifier: "en_US")
+        let pattern = try! NSRegularExpression(pattern: #"([\d.]+|[a-z]+(?:-[a-z]+)?)[ -]?(hour|hr|minute|min|second|sec)s?\b"#)
+        return pattern.matches(in: words, range: NSRange(words.startIndex..., in: words)).reduce(0) { total, match in
+            let said = String(words[Range(match.range(at: 1), in: words)!]), unit = words[Range(match.range(at: 2), in: words)!]
+            let count = Double(said) ?? (["a", "an"].contains(said) ? 1 : spelled.number(from: said)?.doubleValue ?? 0)
+            return total + count * (unit.hasPrefix("h") ? 3600 : unit.hasPrefix("m") ? 60 : 1)
+        }
+    }
+
+    /// The countdown, to the millisecond.
+    static func clock(_ left: TimeInterval) -> String {
+        let ms = max(0, Int((left * 1000).rounded()))
+        let time = String(format: "%02d:%02d.%03d", ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+        return ms >= 3_600_000 ? "\(ms / 3_600_000):\(time)" : time
     }
 
     private static func strip(_ text: String, _ pattern: String) -> String {

@@ -28,6 +28,7 @@ enum ComputerUseProtocolTests {
         testOfflineVoice()
         testLogAndChat()
         testCameraFlow()
+        testTimer()
         testFromTheLog()
         testDailyCompaction()
         testUnfinishedTask()
@@ -734,6 +735,15 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(ScreenTour.matches("Can you mark and show me") && ScreenTour.matches("show me by circling it")
             && !ScreenTour.matches("mark this email as read"), "mark and show")
         TestSupport.expect(Tutorial.matches("If I have to switch sessions how do I do that can you guide me"), "guide asked last")
+    }
+
+    private static func testTimer() {
+        for (said, seconds) in [("Set a timer for 2 mins", 120), ("OK start a two minute timer", 120), ("set a timer for 1 minute 30 seconds", 90),
+                                ("timer for half an hour", 1800), ("5 second timer", 5), ("set a timer", 0)] {
+            TestSupport.expect(Agenda.parse(said) == .timer(seconds: TimeInterval(seconds)), "timer: \(said)")
+        }
+        TestSupport.expect(Agenda.parse("cancel the timer") == .cancelTimer && Agenda.parse("how do I set a timer in Clock") == nil, "timer control")
+        TestSupport.expect(Agenda.clock(120) == "02:00.000" && Agenda.clock(3_661.5) == "1:01:01.500" && Agenda.clock(-1) == "00:00.000", "clock")
     }
 
     private static func testCameraFlow() {

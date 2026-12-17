@@ -13,7 +13,46 @@ final class AgendaControl: ObservableObject {
     private var timer: Timer?
     private var told: Set<String> = []
     /// What the mascot is telling you right now.
-    @Published var announcement: String?
+    @Published var announcement: String? { didSet { refreshBubble() } }
+    @Published var timerEnd: Date? { didSet { refreshBubble() } }
+    private var countdown: Timer?
+    private var bubbleWatch: Timer?
+    private var bubbleShows: String?
+
+    private func startTimer(_ seconds: TimeInterval) {
+        countdown?.invalidate()
+        announcement = nil
+        timerEnd = Date().addingTimeInterval(seconds)
+        let length = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.timerEnd = nil
+                self?.alert("Time's up! Your \(length) timer is done.")
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        countdown = timer
+    }
+
+    /// With the window away, the floating mascot holds the reminder or the countdown.
+    private func refreshBubble() {
+        let needed = announcement != nil || timerEnd != nil
+        if needed, bubbleWatch == nil {
+            // Catches the window being minimised or brought back.
+            bubbleWatch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshBubble() }
+            }
+        } else if !needed {
+            bubbleWatch?.invalidate()
+            bubbleWatch = nil
+        }
+        let now = AgentWindowController.shared.isOnScreen ? nil : announcement ?? timerEnd.map { "timer \($0.timeIntervalSince1970)" }
+        guard now != bubbleShows else { return }
+        bubbleShows = now
+        if now == nil { FloatingMascot.shared.dismissBubble() }
+        else if let announcement { FloatingMascot.shared.speak(announcement) }
+        else if let timerEnd { FloatingMascot.shared.countDown(to: timerEnd) }
+    }
 
     /// Asks macOS the first time. Only ever called because you asked for something.
     private func access(_ type: EKEntityType) async -> Bool {
@@ -31,6 +70,15 @@ final class AgendaControl: ObservableObject {
 
     func perform(_ request: Agenda) async -> String {
         switch request {
+        case .timer(let seconds):
+            guard seconds >= 1, seconds <= 86_400 else { return "For how long? Say, set a timer for 2 minutes." }
+            startTimer(seconds)
+            return "Timer started."
+        case .cancelTimer:
+            guard timerEnd != nil else { return "No timer is running." }
+            countdown?.invalidate()
+            timerEnd = nil
+            return "Timer cancelled."
         case .remind(let title, let when):
             guard await access(.reminder) else { return Self.denied }
             let reminder = EKReminder(eventStore: store)
@@ -160,7 +208,6 @@ final class AgendaControl: ObservableObject {
         let text = "Hey Boss!\n" + message
         announcement = text
         if AgentWindowController.shared.isOnScreen { AgentWindowController.shared.show() }
-        else { FloatingMascot.shared.speak(text) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
             if self?.announcement == text { self?.announcement = nil }
         }

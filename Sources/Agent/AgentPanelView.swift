@@ -650,11 +650,13 @@ struct AgentPanelView: View {
                                              startRadius: 10, endRadius: mascot))
                     PulseRings(active: busy, color: voice.micOpen ? PanelStyle.pink : PanelStyle.orange)
                     MascotView(working: busy, size: mascot, mood: mascotMood)
+                        .modifier(Jumping(on: agenda.announcement != nil))
                 }
                 .frame(width: mascot * 1.8, height: mascot * 1.55)
             }
             WaveformBars(level: voice.level)
                 .opacity(voice.micOpen ? 1 : 0.25)
+            if let end = agenda.timerEnd, agenda.announcement == nil { Countdown(end: end) }
             Text(agenda.announcement ?? voiceHint)
                 .font(.system(size: agenda.announcement == nil ? 14 : 17, weight: agenda.announcement == nil ? .medium : .bold, design: .rounded))
                 .multilineTextAlignment(.center)
