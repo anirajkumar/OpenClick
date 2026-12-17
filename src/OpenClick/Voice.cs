@@ -17,6 +17,9 @@ internal sealed class Voice
     private TaskCompletionSource? done;
     private int turn;
 
+    /// The chosen cloud voice; null audio, or a failure, falls back to Windows.
+    public Func<string, Task<byte[]?>>? Cloud { get; set; }
+
     public bool Speaking => done is { Task.IsCompleted: false };
 
     /// Completes when the line has been spoken or stopped. A missing voice is silent, not an error.
@@ -29,8 +32,23 @@ internal sealed class Voice
         var finished = done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            synthesizer ??= new SpeechSynthesizer();
-            var stream = await synthesizer.SynthesizeTextToStreamAsync(line);
+            byte[]? audio = null;
+            try { if (Cloud != null) audio = await Cloud(line); }
+            catch (Exception e) when (e is ApiException or IOException or UnauthorizedAccessException) { }
+            if (mine != turn) return;
+            Windows.Storage.Streams.IRandomAccessStream stream;
+            string kind;
+            if (audio != null)
+            {
+                stream = new MemoryStream(audio).AsRandomAccessStream();
+                kind = audio.AsSpan().StartsWith("RIFF"u8) ? "audio/wav" : "audio/mpeg";
+            }
+            else
+            {
+                synthesizer ??= new SpeechSynthesizer();
+                var spoken = await synthesizer.SynthesizeTextToStreamAsync(line);
+                (stream, kind) = (spoken, spoken.ContentType);
+            }
             if (mine != turn) return;
             if (player == null)
             {
@@ -38,7 +56,7 @@ internal sealed class Voice
                 player.MediaEnded += (_, _) => done?.TrySetResult();
                 player.MediaFailed += (_, _) => done?.TrySetResult();
             }
-            player.Source = MediaSource.CreateFromStream(stream, stream.ContentType);
+            player.Source = MediaSource.CreateFromStream(stream, kind);
             player.Play();
             await finished.Task;
         }

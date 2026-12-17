@@ -125,6 +125,12 @@ internal sealed class Desktop : IDesktop
         return new() { type = 1, u = new() { ki = new() { wVk = vk, wScan = scan, dwFlags = flags } } };
     }
 
+    internal static void PressCombo(string combo) => Press(KeyCombo.Parse(combo));
+
+    internal static void Click(uint down, uint up) { Mouse(down); Mouse(up); }
+
+    internal static void Wheel(int notches) => Mouse(0x0800, data: notches * 120);
+
     internal static void Paste() => Press([0x11, 0x56]);
 
     internal static void PressEnter() => Press([0x0D]);

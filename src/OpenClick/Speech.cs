@@ -45,9 +45,25 @@ internal sealed class Speech : IDisposable
             : $"Microphone: {mic}. Speech language: {language}.";
     }
 
+    /// Set to transcribe with a cloud service instead of Windows.
+    public Func<byte[], Task<string>>? Cloud { get; set; }
+    /// Cloud recording ends by itself after a pause; off while a key is held down.
+    public bool AutoStop { get; set; } = true;
+    /// Why the cloud service gave no words.
+    public string? Problem { get; private set; }
+    private Recorder? recorder;
+
     public async Task Start()
     {
         Dispose();
+        Problem = null;
+        if (Cloud != null)
+        {
+            var next = recorder = new Recorder();
+            next.Finished += () => { if (recorder == next && AutoStop) Ended?.Invoke(); };
+            next.Start();
+            return;
+        }
         heard.Clear();
         guess = "";
         Complaint = null;
@@ -97,8 +113,17 @@ internal sealed class Speech : IDisposable
     }
 
     /// Ends listening and returns what was said.
-    public async Task<string> Stop()
+    public async Task<string> Stop(bool use = true)
     {
+        if (recorder is { } taken)
+        {
+            recorder = null;
+            var wav = taken.Stop();
+            // Nothing is sent for a cancelled recording, or for silence.
+            if (!use || !taken.HeardSound || Cloud == null) return "";
+            try { return await Cloud(wav); }
+            catch (OpenClick.Core.ApiException e) { Problem = e.Message; return ""; }
+        }
         var current = recognizer;
         if (current == null) return "";
         // Windows ends the session itself after a long silence; stopping it again then throws.
@@ -119,6 +144,8 @@ internal sealed class Speech : IDisposable
 
     public void Dispose()
     {
+        recorder?.Dispose();
+        recorder = null;
         recognizer?.Dispose();
         recognizer = null;
     }

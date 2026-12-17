@@ -1,0 +1,198 @@
+// Instant commands with no AI call: apps, sites, keys and window arranging. Mirrors the Mac's parsers, with Windows keys.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace OpenClick.Core;
+
+public enum FastKind { Keys, OpenUrl, OpenApp, QuitApp, Minimize, Lock }
+
+public record FastCommand(FastKind Kind, string Value = "", int Times = 1, string? App = null)
+{
+    private static readonly string[] Fillers = ["hey click", "okay", "ok", "please", "can you", "could you", "would you", "will you", "i want you to", "just"];
+    private static readonly string[] Numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+    private static readonly (string Pattern, string Combo)[] KeyCommands =
+    [
+        ("(reload|refresh)( this| the)?( page| tab)?", "ctrl+r"),
+        ("select all", "ctrl+a"), ("copy( that| this| it)?", "ctrl+c"), ("paste( it| that| here)?", "ctrl+v"),
+        ("undo( that)?", "ctrl+z"), ("redo( that)?", "ctrl+y"), ("cut( that| this| it)?", "ctrl+x"),
+        ("save( this| it| the file| the document)?", "ctrl+s"),
+        ("(press |hit )?(enter|return)", "Return"), ("(press |hit )?tab", "Tab"),
+        ("(press |hit )?(delete|backspace)", "backspace"), ("(press |hit )?space( bar)?", "space"),
+        ("new line|next line", "shift+Return"),
+        ("scroll down|page down", "pagedown"), ("scroll up|page up", "pageup"),
+        ("(go )?back", "alt+left"), ("(go )?forward", "alt+right"),
+        ("(go to (the )?)?next tab", "ctrl+Tab"), ("(go to (the )?)?previous tab", "ctrl+shift+Tab"),
+        ("zoom in", "ctrl+="), ("zoom out", "ctrl+-"), ("actual size|reset zoom", "ctrl+0"),
+        ("find( (on|in) (this |the )?page)?", "ctrl+f"), ("bookmark( this)?( page| tab)?", "ctrl+d"),
+        ("(reopen|restore)( the| my)?( last)?( closed)? tab", "ctrl+shift+t"),
+        ("(open )?(a )?(new )?(private|incognito) window", "ctrl+shift+n"),
+        ("(open |show )?(my |the )?(browser |browsing )?history", "ctrl+h"),
+        ("(scroll |go )?(to )?(the )?top( of (the )?page)?", "ctrl+home"),
+        ("(scroll |go )?(to )?(the )?bottom( of (the )?page)?", "ctrl+end"),
+        ("(enter |exit |toggle )?full screen( mode)?", "f11"),
+        ("switch (app|apps|application)|next app", "alt+Tab"),
+        ("search (my |the )?(pc|computer)", "win+s"),
+        ("show all( my)? windows|task view", "win+Tab"),
+        ("print( this)?( page)?", "ctrl+p"),
+    ];
+
+    public static readonly Dictionary<string, string> Sites = new()
+    {
+        ["youtube"] = "youtube.com", ["gmail"] = "mail.google.com", ["google maps"] = "maps.google.com", ["maps"] = "maps.google.com",
+        ["github"] = "github.com", ["twitter"] = "x.com", ["linkedin"] = "linkedin.com", ["facebook"] = "facebook.com",
+        ["amazon"] = "amazon.com", ["netflix"] = "netflix.com", ["irctc"] = "irctc.co.in", ["chatgpt"] = "chatgpt.com",
+    };
+
+    /// Domain-like text ("irctc.co.in", "wp24x7 dot com") becomes a URL.
+    public static string? Url(string text)
+    {
+        var spoken = text.Replace(" dot ", ".").Replace(" ", "");
+        return Regex.IsMatch(spoken, @"^[a-z0-9-]+(\.[a-z0-9-]+)+$") ? "https://" + spoken : null;
+    }
+
+    private static string? Site(string name) => Sites.TryGetValue(name, out var host) ? "https://" + host : null;
+
+    public static FastCommand? Parse(string raw)
+    {
+        var t = new string(raw.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : ' ').ToArray());
+        t = string.Join(" ", t.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => Array.IndexOf(Numbers, w) is var n and >= 0 ? (n + 1).ToString() : w)).Trim('.', '-', ' ');
+        foreach (var filler in Fillers)
+            while (t.StartsWith(filler + " ", StringComparison.Ordinal)) t = t[(filler.Length + 1)..];
+        foreach (var suffix in new[] { " please", " for me", " now" })
+            if (t.EndsWith(suffix, StringComparison.Ordinal)) t = t[..^suffix.Length];
+        if (t.Length == 0) return null;
+
+        var m = Regex.Match(t, @"^(?:open |create |make |start |add )?(?:(\d+) |a |another )?(?:new |another )?(tab|window)s?$");
+        if (m.Success && (t.Contains("new") || t.Contains("another") || m.Groups[1].Success || t.StartsWith("open ")))
+            return new(FastKind.Keys, m.Groups[2].Value == "tab" ? "ctrl+t" : "ctrl+n", Count(m.Groups[1].Value));
+        m = Regex.Match(t, @"^close (?:(\d+) |this |the |current |a |all )?(tab|window)s?$");
+        if (m.Success) return new(FastKind.Keys, "ctrl+w", Count(m.Groups[1].Value));
+        if (Regex.IsMatch(t, "^(?:minimi[sz]e|hide)( this| the)?( window| app)?$")) return new(FastKind.Minimize);
+        if (Regex.IsMatch(t, "^lock( the| my)?( screen| pc| computer)$")) return new(FastKind.Lock);
+        foreach (var (pattern, combo) in KeyCommands)
+            if (Regex.IsMatch(t, "^(?:" + pattern + ")$")) return new(FastKind.Keys, combo);
+        m = Regex.Match(t, "^(?:search|google|search google|search on google|search google for|search for|google search for) (?:for )?(.+)$");
+        if (m.Success) return new(FastKind.OpenUrl, "https://www.google.com/search?q=" + Uri.EscapeDataString(m.Groups[1].Value));
+        m = Regex.Match(t, "^(?:open|go to|launch|start|show me) (.+)$");
+        if (m.Success)
+        {
+            var rest = m.Groups[1].Value;
+            var at = rest.LastIndexOf(" in ", StringComparison.Ordinal);
+            if (at > 0 && (Url(rest[..at]) ?? Site(rest[..at])) is { } there) return new(FastKind.OpenUrl, there, App: rest[(at + 4)..]);
+            if ((Url(rest) ?? Site(rest)) is { } url) return new(FastKind.OpenUrl, url);
+            // App names are short; a long target is a task for the model, not an app.
+            return rest.Split(' ').Length > 3 ? null : new(FastKind.OpenApp, Strip(rest));
+        }
+        m = Regex.Match(t, "^(?:quit|exit|kill|close|stop) (.+)$");
+        return m.Success && m.Groups[1].Value.Split(' ').Length <= 3 && Strip(m.Groups[1].Value) is var app
+            && app is not ("it" or "this" or "that" or "listening" or "talking" or "speaking" or "reminding me")
+            ? new(FastKind.QuitApp, app) : null;
+    }
+
+    private static int Count(string digits) => int.TryParse(digits, out var n) ? Math.Clamp(n, 1, 10) : 1;
+
+    private static string Strip(string name) => Regex.Replace(Regex.Replace(name, "^(the|my) ", ""), " (app|application)$", "");
+
+    /// One command, or several joined by "and" / "then" (all must be instant commands).
+    public static List<FastCommand>? Sequence(string raw)
+    {
+        var parts = Regex.Split(raw.ToLowerInvariant(), " and then | then |, then | and |, ").Where(p => p.Length > 0).ToArray();
+        if (parts.Length > 1)
+        {
+            var all = parts.Select(Parse).ToList();
+            if (all.All(c => c != null)) return all!;
+        }
+        return Parse(raw) is { } one ? [one] : null;
+    }
+}
+
+public enum Slot { TopLeft, TopRight, BottomLeft, BottomRight, Left, Right, Top, Bottom, Full }
+
+public enum PlaceKind { Current, NewWindow, Url, Folder, App }
+
+/// Tiling windows and opening folders by voice. Anything not fully understood returns null, so it goes to the model.
+public record WindowStep(PlaceKind Kind, string Target, Slot? Slot)
+{
+    public static readonly string[] Folders = ["downloads", "documents", "desktop", "pictures", "videos", "movies", "music", "home"];
+
+    private static readonly (string Name, Slot Slot)[] Slots =
+    [
+        ("top left", Core.Slot.TopLeft), ("top right", Core.Slot.TopRight), ("bottom left", Core.Slot.BottomLeft), ("bottom right", Core.Slot.BottomRight),
+        ("left", Core.Slot.Left), ("right", Core.Slot.Right), ("top", Core.Slot.Top), ("bottom", Core.Slot.Bottom), ("full", Core.Slot.Full),
+    ];
+
+    /// The part of the screen, origin at the top left.
+    public static (int X, int Y, int W, int H) Frame(Slot slot, int x, int y, int width, int height)
+    {
+        var right = slot is Core.Slot.Right or Core.Slot.TopRight or Core.Slot.BottomRight;
+        var bottom = slot is Core.Slot.Bottom or Core.Slot.BottomLeft or Core.Slot.BottomRight;
+        return (x + (right ? width / 2 : 0), y + (bottom ? height / 2 : 0),
+                slot is Core.Slot.Full or Core.Slot.Top or Core.Slot.Bottom ? width : width / 2,
+                slot is Core.Slot.Full or Core.Slot.Left or Core.Slot.Right ? height : height / 2);
+    }
+
+    public static List<WindowStep>? Parse(string raw)
+    {
+        var text = raw.ToLowerInvariant().Replace('-', ' ').Replace("upper ", "top ").Replace("lower ", "bottom ")
+            .Replace("full screen", "full").Replace(" dot ", ".");
+        text = new string(text.Select(c => char.IsLetterOrDigit(c) || c is '.' or ',' ? c : ' ').ToArray());
+        var steps = new List<WindowStep>();
+        foreach (var part in Regex.Split(text, " and then | then | and |, "))
+        {
+            var clause = string.Join(" ", part.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim(' ', '.', ',');
+            foreach (var filler in new[] { "hey click ", "okay ", "please ", "can you ", "could you " })
+                if (clause.StartsWith(filler, StringComparison.Ordinal)) clause = clause[filler.Length..];
+            if (clause.Length == 0) continue;
+            if (Step(clause) is not { } step) return null;
+            // "open this folder … and stack it on the right" moves what the part before opened.
+            if (step.Kind == PlaceKind.Current && Regex.IsMatch(clause, @"\bit\b") && steps.Count > 0 && steps[^1].Slot == null)
+                steps[^1] = steps[^1] with { Slot = step.Slot };
+            else steps.Add(step);
+        }
+        return steps.Count is > 0 and <= 8 && steps.Any(s => s.Kind == PlaceKind.Folder || s.Slot != null) ? steps : null;
+    }
+
+    private static WindowStep? Step(string clause)
+    {
+        if (Regex.IsMatch(clause, "^maximi[sz]e( this window| the window| window)?$")) return new(PlaceKind.Current, "", Core.Slot.Full);
+        Slot? slot = null;
+        var names = string.Join("|", Slots.Select(s => s.Name));
+        var position = Regex.Match(clause, $" (?:on|to|at|in)(?: the| my)? ({names})(?: hand| side| half| corner| screen| tab| window| of (?:the |my )?screen)*$");
+        if (position.Success)
+        {
+            slot = Slots.First(s => s.Name == position.Groups[1].Value).Slot;
+            clause = clause[..position.Index];
+        }
+        clause = Regex.Replace(clause, " (on|in) (a|another)( new)? (tab|window)$", "");
+        var verb = Regex.Match(clause, "^(open|stack|snap|move|put|place|arrange|keep|show)( |$)");
+        if (verb.Success) clause = clause[verb.Length..];
+        bool Is(string pattern) => Regex.IsMatch(clause, "^(?:" + pattern + ")$");
+
+        if (Is("(a |another |one more )?(new )?(tab|window)")) return new(PlaceKind.NewWindow, "", slot);
+        if (Is("|it|this|this (window|tab|folder|one|app)|the (window|current window)"))
+            return slot != null ? new(PlaceKind.Current, "", slot) : null;
+        var folder = Folders.FirstOrDefault(f => Is($"(the |my )?{f}( folder)?"));
+        if (folder != null && (verb.Success || slot != null)) return new(PlaceKind.Folder, folder, slot);
+        if ((FastCommand.Url(clause) ?? (FastCommand.Sites.TryGetValue(clause, out var host) ? "https://" + host : clause == "google" ? "https://google.com" : null)) is { } url)
+            return new(PlaceKind.Url, url, slot);
+        // A plain app name, only when it is clearly being opened or placed.
+        if (!verb.Success || slot == null || clause.Split(' ').Length > 3
+            || Regex.IsMatch(clause, @"\b(file|folder|email|mail from|message|account|text|cursor|mouse|icon|button)\b")) return null;
+        return new(PlaceKind.App, clause, slot);
+    }
+}
+
+/// "Type …": everything after the word is typed as spoken into whatever has the focus.
+public static class Dictation
+{
+    public static string? Text(string raw)
+    {
+        var m = Regex.Match(raw, @"^\s*((please|now|and)\s+)?type\b[\s,:.]*", RegexOptions.IgnoreCase);
+        var text = m.Success ? raw[m.Length..].Trim() : "";
+        return text.Length == 0 ? null : text;
+    }
+}

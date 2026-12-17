@@ -129,7 +129,7 @@
               <Button x:Name="TestVoice" Content="🎤 Test my voice" HorizontalAlignment="Left" Margin="0,8,0,0" Click="TestVoiceClicked"/>
               <TextBlock x:Name="TestResult" Margin="0,8,0,0" Text="Click it and say “hello OpenClick”."/>
               <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="4. Choose how to talk"/>
-              <TextBlock Style="{StaticResource Note}" Text="Always: click 🎤 Talk, or hold Right Ctrl while you speak."/>
+              <TextBlock Style="{StaticResource Note}" Text="Always: click 🎤 Talk, or hold Right Ctrl while you speak. Hold Shift + Right Ctrl to dictate into a text box."/>
               <CheckBox x:Name="SetupHandsFree" Content="Also hands-free: say “Hey Click”, wait for the sound" Foreground="White" Margin="0,8,0,0"/>
               <Button Content="Play a test reply" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,12,0,0" Click="TestReplyClicked"/>
             </StackPanel>
@@ -206,6 +206,28 @@
             </StackPanel>
             <TextBlock x:Name="LogNote" Style="{StaticResource Note}" Text="What you said, what OpenClick did and said. It can include names and message words. Never keys or screenshots; it is not uploaded."/>
           </StackPanel></Border>
+          <StackPanel x:Name="PageExtras" Visibility="Collapsed">
+            <TextBlock Text="Cloud voices and languages (optional)" FontSize="18" FontWeight="Bold"/>
+            <TextBlock Style="{StaticResource Note}" Text="Off unless chosen. Replies are sent to the voice service; with a language below, what you say is sent to it too. Your key is billed."/>
+            <TextBlock Text="Spoken voice" Margin="0,8,0,4"/>
+            <ComboBox x:Name="VoiceService" SelectionChanged="VoiceServiceChanged" AutomationProperties.Name="Voice service"/>
+            <TextBlock Text="API key" Margin="0,8,0,4"/>
+            <PasswordBox x:Name="VoiceKey" AutomationProperties.Name="Voice service key"/>
+            <TextBlock x:Name="VoiceKeyNote" Style="{StaticResource Note}"/>
+            <TextBlock Text="Voice ID (empty for the default)" Margin="0,8,0,4"/>
+            <TextBox x:Name="VoiceIdBox" AutomationProperties.Name="Voice ID"/>
+            <TextBlock Text="Voice input" Margin="0,8,0,4"/>
+            <ComboBox x:Name="CloudInput" DisplayMemberPath="Item2" SelectedValuePath="Item1" AutomationProperties.Name="Voice input"/>
+            <TextBlock Style="{StaticResource Note}" Text="“Hey Click” is still heard on this PC, in English."/>
+            <TextBlock Text="Phone remote" FontSize="18" FontWeight="Bold" Margin="0,18,0,0"/>
+            <TextBlock Style="{StaticResource Note}" Text="Control this PC from a phone on your own Wi-Fi. Anyone with the link can give it commands, so keep it private. Windows may ask to allow it through the firewall: allow Private networks only."/>
+            <CheckBox x:Name="RemoteBox" Content="Turn on the phone remote" Foreground="White" Margin="0,8,0,0" Click="RemoteChanged"/>
+            <CheckBox x:Name="SecureBox" Content="Use HTTPS (the phone warns once: the certificate is this PC's own)" Foreground="White" Margin="0,8,0,0" Click="RemoteChanged"/>
+            <CheckBox x:Name="ScreenBox" Content="Let the phone see my screen (needs HTTPS)" Foreground="White" Margin="0,8,0,0" Click="RemoteChanged"/>
+            <TextBox x:Name="RemoteLink" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="Phone remote link"/>
+            <Button Content="Copy link" HorizontalAlignment="Left" Margin="0,8,0,0" Click="CopyLinkClicked"/>
+            <Button Content="New link (locks out the old one)" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="NewLinkClicked"/>
+          </StackPanel>
           <Border x:Name="PageCare" Style="{StaticResource Card}" Padding="18" Visibility="Collapsed"><StackPanel>
             <TextBlock Text="Wellbeing" FontSize="22" FontWeight="Bold"/>
             <TextBlock Style="{StaticResource Note}" Text="Changes here apply at once. Or say “remind me to drink water every 30 minutes”."/>

@@ -93,7 +93,8 @@ public partial class MainWindow : Window
         hooks.EscapePressed += () => Later(() => { talk.End(); CameraShot.Close(); pendingReminder = null; askedTimer = null; _ = TalkEnd(false); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
-        hooks.TalkStarted += () => Later(TalkStart);
+        hooks.TalkStarted += () => Later(() => { speech.AutoStop = false; TalkStart(); });
+        hooks.DictateStarted += () => Later(() => { speech.AutoStop = false; DictateStart(); });
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
         hooks.TalkCancelled += () => Later(() => _ = TalkEnd(false));
         speech.Heard += text => Later(() =>
@@ -109,6 +110,8 @@ public partial class MainWindow : Window
         quiet.Tick += (_, _) => _ = TalkEnd(true);
         speech.Ended += () => Later(() => _ = TalkEnd(true));
         handsFree.Tick += (_, _) => Reconcile();
+        ApplyVoices();
+        StartRemote();
         if (settings.HandsFree) SetHandsFree(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
 
@@ -236,6 +239,7 @@ public partial class MainWindow : Window
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
         BarBox.IsChecked = settings.Bar;
+        FillExtras();
         Countdown.ItemsSource = new[] { 3, 5, 10, 15, 20, 30 };
         Countdown.SelectedItem = settings.Countdown;
         PointerChoice.ItemsSource = new[] { "sensitive", "standard", "assistive" };
@@ -320,7 +324,9 @@ public partial class MainWindow : Window
         settings.AllowControl = AllowControl.IsChecked == true;
         settings.Countdown = Countdown.SelectedItem as int? ?? 10;
         settings.Pointer = PointerChoice.SelectedItem as string ?? "standard";
+        SaveExtras();
         settings.Save();
+        ApplyVoices();
         ShowMode();
         Render();
         calendar.Alerts(settings.Alerts);
@@ -334,7 +340,7 @@ public partial class MainWindow : Window
 
     private void PageClicked(object sender, RoutedEventArgs e)
     {
-        if (step is not { } at) ShowPage((page + 1) % 4);
+        if (step is not { } at) ShowPage((page + 1) % 5);
         else if (at == 0) FinishSetup();
         else ShowStep(at == 1 ? 2 : at - 1);
     }
@@ -360,7 +366,7 @@ public partial class MainWindow : Window
         StepMic.Visibility = next == 3 ? Visibility.Visible : Visibility.Collapsed;
         StepVoice.Visibility = next == 4 ? Visibility.Visible : Visibility.Collapsed;
         StepReady.Visibility = next == 5 ? Visibility.Visible : Visibility.Collapsed;
-        PageMore.Visibility = PageSafety.Visibility = PageCare.Visibility = Visibility.Collapsed;
+        PageMore.Visibility = PageSafety.Visibility = PageCare.Visibility = PageExtras.Visibility = Visibility.Collapsed;
         NextButton.Content = next == 0 ? "Get started" : next == 2 ? "I understand" : next == 5 ? "Done" : "Continue";
         StepTitle.Visibility = next == 0 ? Visibility.Collapsed : Visibility.Visible;
         StepTitle.Text = $"Step {next} of 5";
@@ -394,7 +400,7 @@ public partial class MainWindow : Window
     {
         TestVoice.IsEnabled = false;
         TestVoice.Content = "Listening… say something";
-        using var test = new Speech { Language = settings.SpeechLanguage };
+        using var test = new Speech { Language = settings.SpeechLanguage, Cloud = Transcriber(), AutoStop = false };
         test.Heard += text => Later(() => TestResult.Text = "Hearing: " + text);
         try
         {
@@ -443,7 +449,8 @@ public partial class MainWindow : Window
         PageMore.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageSafety.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
         PageCare.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : page == 2 ? "Wellbeing ›" : "‹ Back to your AI";
+        PageExtras.Visibility = page == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : page == 2 ? "Wellbeing ›" : page == 3 ? "Cloud voices and phone ›" : "‹ Back to your AI";
     }
 
     private static readonly (string Title, int Minutes)[] Presets = [("drink water", 60), ("stand up", 45), ("rest your eyes", 20)];
@@ -601,6 +608,7 @@ public partial class MainWindow : Window
             },
         });
         // Read-only boxes, so a line can still be selected and copied.
+        Recorded(line);
         row.Children.Add(new TextBox { Text = line, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontSize = 12, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(0) });
         Log.Children.Add(row);
         if (Log.Children.Count > 200) Log.Children.RemoveAt(0);
@@ -794,6 +802,8 @@ public partial class MainWindow : Window
             catch (ApiException e) { Answer(e.Message); }
             return;
         }
+
+        if (plain && !Camera.Matches(task) && !Diagram.Matches(task) && !ScreenTour.Matches(task) && await RunInstant(task)) return;
 
         var current = settings.Current;
         if (current.Provider.NeedsKey() && current.ApiKey.Length == 0) { ShowSettings(); Problem.Text = "Add your AI provider key first."; return; }
@@ -1189,6 +1199,7 @@ public partial class MainWindow : Window
         hint ??= Hint.Text;
         if (running != null) { Hint.Text = "I'm busy. Press Esc to stop first."; return; }
         byButton = true;
+        speech.AutoStop = true;
         VoiceFix.Visibility = Visibility.Collapsed;
         MicButton.Content = "■ Send";
         Hint.Text = "Listening… say it, then pause or click Send.";
@@ -1207,6 +1218,7 @@ public partial class MainWindow : Window
         talkStart = DateTime.Now;
         hud.Say("Listening…");
         speech.Language = settings.SpeechLanguage;
+        speech.Cloud = Transcriber();
         listening = speech.Start();
     }
 
@@ -1217,6 +1229,8 @@ public partial class MainWindow : Window
         talkStart = default;
         quiet.Stop();
         var hands = conversing;
+        var dictated = dictating;
+        dictating = false;
         conversing = byButton = false;
         MicButton.Content = "🎤 Talk";
 
@@ -1229,7 +1243,7 @@ public partial class MainWindow : Window
             try
             {
                 await listening;
-                text = await speech.Stop();
+                text = await speech.Stop(use && held >= TimeSpan.FromMilliseconds(400));
             }
             finally { ending = false; }
             if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Clear(); return; }
@@ -1243,13 +1257,14 @@ public partial class MainWindow : Window
             }
             if (text.Length == 0)
             {
-                Hint.Text = MicProblem.NothingHeard(speech.Complaint);
+                Hint.Text = speech.Problem ?? MicProblem.NothingHeard(speech.Complaint);
                 Note("Error: " + Hint.Text + " " + await speech.Describe());
                 hud.Say(Hint.Text, 4);
                 return;
             }
             Trace("heard", text);
             hud.Clear();   // whatever Run says replaces "Listening…"
+            if (dictated) { await TypeDictation(text); return; }
             await Run(text);
         }
         catch (Exception e)

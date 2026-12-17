@@ -23,6 +23,14 @@ internal sealed class Settings
     public bool Alerts { get; set; }
     public bool HandsFree { get; set; }
     public string SpeechLanguage { get; set; } = "";
+    public CloudVoiceProvider VoiceProvider { get; set; }
+    public string VoiceId { get; set; } = "";
+    /// Empty: Windows recognises your speech. Otherwise a language code sent to the cloud service.
+    public string CloudLanguage { get; set; } = "";
+    public Dictionary<string, string> Secrets { get; set; } = [];
+    public bool Remote { get; set; }
+    public bool RemoteSecure { get; set; }
+    public bool RemoteScreen { get; set; }
     public bool Mascot3D { get; set; } = true;
     public bool Floating { get; set; }
     public double? MascotX { get; set; }
@@ -73,9 +81,15 @@ internal sealed class Settings
     public void SetKey(ProviderKind provider, string key) =>
         Keys[provider] = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
 
-    public string Key(ProviderKind provider)
+    public void SetSecret(string name, string value) =>
+        Secrets[name] = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+
+    public string Secret(string name) => Secrets.TryGetValue(name, out var stored) ? Unprotect(stored) : "";
+
+    public string Key(ProviderKind provider) => Keys.TryGetValue(provider, out var stored) ? Unprotect(stored) : "";
+
+    private static string Unprotect(string stored)
     {
-        if (!Keys.TryGetValue(provider, out var stored)) return "";
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored), null, DataProtectionScope.CurrentUser)); }
         catch (Exception e) when (e is CryptographicException or FormatException) { return ""; }
     }

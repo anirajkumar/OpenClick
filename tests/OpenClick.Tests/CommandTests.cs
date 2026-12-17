@@ -1,0 +1,73 @@
+using System.Linq;
+using System.Net;
+using System.Text;
+using OpenClick.Core;
+using Xunit;
+
+public class CommandTests
+{
+    [Fact]
+    public void InstantCommandsParse()
+    {
+        Assert.Equal(new FastCommand(FastKind.Keys, "ctrl+t", 3), FastCommand.Parse("Open three new tabs, please"));
+        Assert.Equal(new FastCommand(FastKind.OpenUrl, "https://youtube.com", App: "chrome"), FastCommand.Parse("open youtube in chrome"));
+        Assert.Equal(new FastCommand(FastKind.OpenApp, "notepad"), FastCommand.Parse("can you open the notepad app"));
+        Assert.Equal(new FastCommand(FastKind.QuitApp, "chrome"), FastCommand.Parse("quit chrome"));
+        Assert.Equal("https://www.google.com/search?q=trains%20to%20pune", FastCommand.Parse("search for trains to Pune")!.Value);
+        Assert.Equal(2, FastCommand.Sequence("open a new tab and then zoom in")!.Count);
+        Assert.Null(FastCommand.Parse("open the file I was editing yesterday evening"));
+        Assert.Null(FastCommand.Parse("stop listening"));
+        Assert.Null(FastCommand.Parse("what is the capital of India"));
+    }
+
+    [Fact]
+    public void WindowPlansParse()
+    {
+        Assert.Equal(new WindowStep(PlaceKind.Current, "", Slot.Left), WindowStep.Parse("put this on the left")!.Single());
+        Assert.Equal(Slot.Full, WindowStep.Parse("maximize this window")!.Single().Slot);
+        var both = WindowStep.Parse("open irctc.co.in on bottom left and google.com on bottom right")!;
+        Assert.Equal([Slot.BottomLeft, Slot.BottomRight], both.Select(s => s.Slot!.Value));
+        Assert.Equal(new WindowStep(PlaceKind.Folder, "downloads", null), WindowStep.Parse("open my downloads folder")!.Single());
+        Assert.Null(WindowStep.Parse("move this file to the left"));
+        Assert.Null(WindowStep.Parse("open notepad"));
+        Assert.Equal((960, 540, 960, 540), WindowStep.Frame(Slot.BottomRight, 0, 0, 1920, 1080));
+    }
+
+    [Fact]
+    public void DictationKeepsTheWords()
+    {
+        Assert.Equal("Hello, World", Dictation.Text("Please type: Hello, World"));
+        Assert.Null(Dictation.Text("typewriter"));
+    }
+
+    [Fact]
+    public void CloudSpeechRequestsAreSafe()
+    {
+        Assert.Null(CloudSpeech.Speak(CloudVoiceProvider.ElevenLabs, "hi", "../x", "k"));
+        Assert.Null(CloudSpeech.Speak(CloudVoiceProvider.Cartesia, "hi", "v", " "));
+        Assert.Equal("api.cartesia.ai", CloudSpeech.Speak(CloudVoiceProvider.Cartesia, "hi", "v", "k")!.RequestUri!.Host);
+        Assert.Equal("https://api.elevenlabs.io/v1/speech-to-text", CloudSpeech.Transcribe(CloudVoiceProvider.ElevenLabs, [], "hi", "k")!.RequestUri!.ToString());
+        Assert.Equal("hello", CloudSpeech.Transcript("""{"text":" hello "}"""));
+        Assert.Equal("", CloudSpeech.Transcript("not json"));
+        Assert.Equal("te", CloudSpeech.Language("నమస్తే"));
+        Assert.Equal("hi", CloudSpeech.Language("नमस्ते"));
+        Assert.Equal(48, CloudSpeech.Wav([1, 0, 2, 0], 16000).Length);
+        Assert.Equal(0, CloudSpeech.Loudness(new byte[8]));
+    }
+
+    [Fact]
+    public void RemoteRequestsAreChecked()
+    {
+        var bytes = Encoding.UTF8.GetBytes("POST /command HTTP/1.1\r\nX-Token: abc\r\nContent-Length: 5\r\n\r\nhello");
+        Assert.Equal(RemoteParse.Ready, RemoteRequest.Parse(bytes, out var request));
+        Assert.Equal(("abc", "hello"), (request!.Token, Encoding.UTF8.GetString(request.Body)));
+        Assert.Equal(RemoteParse.Incomplete, RemoteRequest.Parse(bytes[..^2], out _));
+        Assert.Equal(RemoteParse.Invalid, RemoteRequest.Parse(Encoding.UTF8.GetBytes("POST /command HTTP/1.1\r\nContent-Length: 999999\r\n\r\n"), out _));
+        Assert.True(RemoteRequest.Matches("abc", "abc"));
+        Assert.False(RemoteRequest.Matches("", ""));
+        Assert.True(RemoteRequest.IsLocal(IPAddress.Parse("::ffff:192.168.1.4")));
+        Assert.False(RemoteRequest.IsLocal(IPAddress.Parse("8.8.8.8")));
+        Assert.Equal(new PointerCommand('m', 500, -3), PointerCommand.Parse("m 9999 -3"));
+        Assert.Null(PointerCommand.Parse("m x 1"));
+    }
+}

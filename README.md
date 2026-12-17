@@ -29,3 +29,10 @@ The camera turns on only when your words ask for it, takes one photo after a cou
 provider and does not save it.
 Saved facts, recent tasks (off by default) and 3D models are plain files in `%APPDATA%\OpenClick`, and go along
 with requests to your provider. With Claude, walkthroughs and 3D use `claude-sonnet-5-5`, which costs more.
+
+## Also
+
+- Instant commands and window arranging ("put this on the left") run on the PC with no AI call.
+- Hold **Shift + Right Ctrl** to dictate into a text box.
+- Optional Cartesia or ElevenLabs voices, and Hindi or Telugu voice input. These send text or audio to the service you pick.
+- Optional phone remote on your own Wi-Fi, off by default. Anyone with its link can command the PC.

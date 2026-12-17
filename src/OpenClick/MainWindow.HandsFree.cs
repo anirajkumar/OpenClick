@@ -62,7 +62,7 @@ public partial class MainWindow
         if (talk.Awake)
         {
             StopWake();
-            conversing = byButton = true;
+            conversing = byButton = speech.AutoStop = true;
             MicButton.Content = "■ Send";
             TalkStart();
             try { await listening; }

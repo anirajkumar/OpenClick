@@ -14,7 +14,8 @@ internal sealed class InputHooks : IDisposable
     private double travelled;
     private uint lastMove;
 
-    public event Action? EscapePressed, MouseTaken, TalkStarted, TalkEnded, TalkCancelled;
+    public event Action? EscapePressed, MouseTaken, TalkStarted, TalkEnded, TalkCancelled, DictateStarted;
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     /// A click or Enter outside OpenClick. Only that it happened, never what was typed.
     public event Action? Acted;
 
@@ -46,7 +47,7 @@ internal sealed class InputHooks : IDisposable
                 if (down && key.vkCode == 0x0D && !Ours(Native.GetForegroundWindow())) Acted?.Invoke();
                 if (key.vkCode == RightCtrl)
                 {
-                    if (down && !talking) { talking = true; TalkStarted?.Invoke(); }
+                    if (down && !talking) { talking = true; if (GetAsyncKeyState(0x10) < 0) DictateStarted?.Invoke(); else TalkStarted?.Invoke(); }
                     else if (!down && talking) { talking = false; TalkEnded?.Invoke(); }
                 }
                 else if (down && talking) { talking = false; TalkCancelled?.Invoke(); }   // it was a shortcut
