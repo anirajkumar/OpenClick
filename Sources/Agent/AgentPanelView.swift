@@ -119,6 +119,29 @@ final class AgentWindowController {
 
     private var pendingMessage: (MessageRequest, Date)?
 
+    private func startTask(_ text: String) {
+        let key = ComputerUseAgent.storedAPIKey()
+        guard !key.isEmpty else { return }
+        // A soft tick instead of saying "On it" before every task; results are still spoken.
+        if !FastCommandParser.isFast(text) && !self.agent.isRunning {
+            switch TalkMode.current() {
+            case .talkative: Speaker.shared.say(["On it!", "Sure, let me do that.", "You got it, working on it."].randomElement()!)
+            case .normal: NSSound(named: "Tink")?.play()
+            case .silent: break
+            }
+        }
+        self.agent.start(task: text, apiKey: key, model: ComputerUseAgent.storedModel())
+    }
+
+    private func handle(_ step: @escaping @MainActor () async -> MessagesControl.Outcome) {
+        Task {
+            switch await step() {
+            case .say(let reply): self.say(reply)
+            case .task(let task): self.startTask(task)
+            }
+        }
+    }
+
     private func say(_ reply: String) {
         agent.showReply(reply)
         Speaker.shared.say(reply)
@@ -258,13 +281,60 @@ final class AgentWindowController {
                 return
             }
             // The words for a message asked for a moment ago.
-            var text = text
+            var text = DirectMessage.heard(text)
+            // A drafted iMessage waits for your word.
+            if MessagesControl.shared.isAsking {
+                if MessageRequest.isCancel(text) { MessagesControl.shared.forget(); self.say("Okay, I won't send anything."); return }
+                self.handle { await MessagesControl.shared.choose(text) }
+                return
+            }
+            if MessagesControl.shared.hasDraft {
+                let said = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+                if ["send", "send it", "yes send it", "send the message", "confirm"].contains(said) {
+                    Task { self.say(await MessagesControl.shared.send()) }
+                    return
+                }
+                MessagesControl.shared.forget()
+                if MessageRequest.isCancel(text) { self.say("Okay, I left it unsent."); return }
+            }
             if let (message, asked) = self.pendingMessage {
                 self.pendingMessage = nil
                 if Date().timeIntervalSince(asked) < 90 {
                     if MessageRequest.isCancel(text) { self.say("Okay, I won't send anything."); return }
+                    if message.isDirect {
+                        let direct = DirectMessage(to: message.to, words: text, isWhatsApp: message.app?.lowercased() == "whatsapp")
+                        self.handle { await MessagesControl.shared.start(direct) }
+                        return
+                    }
                     text = message.task(saying: text)
                 }
+            }
+            // Email choice and "open my email": no AI needed.
+            if let provider = EmailSettings.providerChange(text) {
+                UserDefaults.standard.set(provider.rawValue, forKey: EmailSettings.providerKey)
+                self.say("Okay, I'll use \(provider.rawValue.capitalized) for email.")
+                return
+            }
+            if let open = EmailSettings.current().openRequest(text) {
+                SystemControl.forget()
+                if let url = EmailSettings.inbox(open.provider, account: open.account) {
+                    NSWorkspace.shared.open(url)
+                } else if let mail = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.mail") {
+                    NSWorkspace.shared.openApplication(at: mail, configuration: NSWorkspace.OpenConfiguration())
+                }
+                self.say("Opening your email.")
+                return
+            }
+            // Email and search go to the agent: no calendar, dictation or other shortcut may claim them.
+            if MailRequest.matches(text), !Tutorial.isDemo(text), !Tutorial.matches(text) {
+                SystemControl.forget()
+                self.startTask(text)
+                return
+            }
+            if let direct = DirectMessage.parse(text) {
+                SystemControl.forget()
+                self.handle { await MessagesControl.shared.start(direct) }
+                return
             }
             if let message = MessageRequest.parse(text) {
                 SystemControl.forget()
@@ -292,17 +362,7 @@ final class AgentWindowController {
             SystemControl.forget()
             // "Type …" is plain dictation: no model, no mouse, no API key.
             if let words = DictationCommand.text(from: text) { self.dictate(words); return }
-            let key = ComputerUseAgent.storedAPIKey()
-            guard !key.isEmpty else { return }
-            // A soft tick instead of saying "On it" before every task; results are still spoken.
-            if !FastCommandParser.isFast(text) && !self.agent.isRunning {
-                switch TalkMode.current() {
-                case .talkative: Speaker.shared.say(["On it!", "Sure, let me do that.", "You got it, working on it."].randomElement()!)
-                case .normal: NSSound(named: "Tink")?.play()
-                case .silent: break
-                }
-            }
-            self.agent.start(task: text, apiKey: key, model: ComputerUseAgent.storedModel())
+            self.startTask(text)
         }
         voice.onDictation = { [weak self] words in self?.dictate(words) }
         let remote = PhoneRemote.shared
@@ -737,6 +797,8 @@ struct SettingsView: View {
     @AppStorage(WellbeingControl.trackKey) private var trackUsage = false
     @AppStorage(WellbeingControl.limitKey) private var videoLimit = 5
     @State private var nudges = WellbeingControl.shared.nudges
+    @AppStorage(EmailSettings.providerKey) private var emailApp = "mail"
+    @AppStorage(EmailSettings.accountsKey) private var emailAccounts = ""
     @AppStorage(SafetyRules.countdownKey) private var countdown = 10
     @AppStorage(SafetyRules.driveKey) private var allowControl = true
     @AppStorage(SafetyRules.toleranceKey) private var tolerance = "standard"
@@ -805,6 +867,7 @@ struct SettingsView: View {
                     safetyCard
                     agendaCard
                     wellbeingCard
+                    emailCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
                     voiceCard
@@ -923,6 +986,25 @@ struct SettingsView: View {
                 Button("Clear today’s record") { WellbeingControl.shared.clear() }.font(.caption)
             }
             note("Keeps today’s app time and a video count on this Mac only. Videos are counted in web browsers.")
+        }
+    }
+
+    private var emailCard: some View {
+        card("Email and messages", icon: "envelope") {
+            Picker("Open email in", selection: $emailApp) {
+                Text("Mail").tag("mail")
+                Text("Gmail").tag("gmail")
+                Text("Outlook").tag("outlook")
+            }
+            .pickerStyle(.segmented)
+            Text("My accounts, one per line. The first is the default.").font(.system(size: 12))
+            TextEditor(text: $emailAccounts)
+                .font(.system(size: 12, design: .monospaced))
+                .frame(height: 54)
+            note("For example “work = me@company.com”, then say “open my work email”.")
+            Button("Forget remembered contacts") { UserDefaults.standard.removeObject(forKey: MessagesControl.choicesKey) }
+                .font(.caption)
+            note("When several contacts share a name, OpenClick asks once and remembers your pick.")
         }
     }
 

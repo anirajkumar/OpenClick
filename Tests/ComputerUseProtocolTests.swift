@@ -25,6 +25,8 @@ enum ComputerUseProtocolTests {
         testWellbeing()
         testConnectionNotice()
         testMisfires()
+        testWhatsAppAndEmail()
+        testMailAndMessages()
         testMessageRequest()
         testModeWordings()
         testSystemCommands()
@@ -623,6 +625,60 @@ enum ComputerUseProtocolTests {
         let full = MessageRequest(to: "him", app: "WhatsApp").task(saying: "How is the app doing")
         TestSupport.expect(full.contains("on the screen") && full.hasSuffix("How is the app doing")
             && MessageRequest.parse(full) == nil && !QuestionHeuristic.isQuestion(full), "completed task")
+    }
+
+    private static func testMailAndMessages() {
+        for said in ["search my mail for the invoice", "write an email to Sam about Friday", "type or prepare an email",
+                     "email Sam that I'm late", "show me emails from Sam", "find the budget in my drive"] {
+            TestSupport.expect(MailRequest.matches(said) && !QuestionHeuristic.isQuestion(said), "mail: \(said)")
+        }
+        TestSupport.expect(!MailRequest.matches("what is an email") && !MailRequest.matches("text Sam"), "not mail")
+        TestSupport.expect(DirectMessage.parse("Text Sam saying I'm late") == DirectMessage(to: "Sam", words: "I'm late"), "text")
+        TestSupport.expect(DirectMessage.parse("send a message to Sam Rao on iMessage saying hi") == DirectMessage(to: "Sam Rao", words: "hi"), "imessage")
+        TestSupport.expect(DirectMessage.parse("message Sam saying hi") == nil && DirectMessage.parse("text him saying hi") == nil, "left to the screen")
+        TestSupport.expect(MessageRequest.parse("text Sam")?.isDirect == true && MessageRequest.parse("send an iMessage to Sam")?.isDirect == true
+            && MessageRequest.parse("message Sam on WhatsApp")?.isDirect == true && MessageRequest.parse("message Sam")?.isDirect == false, "route")
+        let sam = ContactChoice(name: "Sam Rao", nickname: "", address: "1"), samantha = ContactChoice(name: "Samantha Lee", nickname: "", address: "2")
+        TestSupport.expect(ContactChoice.matching("sam", in: [sam, samantha]) == [sam] && ContactChoice.matching("lee", in: [samantha]) == [samantha], "contact")
+        TestSupport.expect(ContactChoice.draftURL(address: "+1 (555) 0100", words: "a&b c")?.absoluteString == "sms:+15550100&body=a%26b%20c", "draft link")
+        TestSupport.expect(SafetyRules.isConsequential(key: "cmd+shift+d", app: "Mail") && !SafetyRules.isConsequential(key: "cmd+shift+d", app: "Safari"), "mail send")
+        let mail = try? SystemActionParser.parse(name: "open_url", input: ["url": "mailto:a@example.com?subject=Hi&body=Yo"])
+        TestSupport.expect(mail != nil && (try? SystemActionParser.parse(name: "open_url", input: ["url": "mailto:a@example.com?attach=/etc/passwd"])) == nil, "mailto")
+    }
+
+    private static func testWhatsAppAndEmail() {
+        let expected = DirectMessage(to: "Murali", words: "i m coming soon. on the way", isWhatsApp: true)
+        for said in ["Send Murali on whatsapp a message saying i m coming soon. on the way",
+                     "send a message to Murali on WhatsApp saying i m coming soon. on the way",
+                     "send a whatsapp message to Murali saying i m coming soon. on the way",
+                     "WhatsApp Murali saying i m coming soon. on the way",
+                     "send a message on what's app to Murali saying i m coming soon. on the way"] {
+            TestSupport.expect(DirectMessage.parse(said) == expected, "whatsapp: \(said) \(String(describing: DirectMessage.parse(said)))")
+        }
+        for said in ["Message Murali on WhatsApp, i m coming soon. on the way", "message Murali on what's up and say i m coming soon. on the way",
+                     "Message Murali on Whats app, and the message i m coming soon. on the way",
+                     "send a message to Murali on WhatsApp. i m coming soon. on the way",
+                     "send Murali a message on WhatsApp i m coming soon. on the way",
+                     "I want you to message Murali on WhatsApp saying i m coming soon. on the way"] {
+            TestSupport.expect(DirectMessage.parse(said) == expected, "loose: \(said) \(String(describing: DirectMessage.parse(said)))")
+        }
+        TestSupport.expect(DirectMessage.parse("message Murali on WhatsApp") == nil && DirectMessage.parse("message Murali on WhatsApp please") == nil, "no words")
+        TestSupport.expect(DirectMessage.heard("what's up with you") == "what's up with you", "greeting kept")
+        TestSupport.expect(DirectMessage.parse("send Sam a text saying hi") == DirectMessage(to: "Sam", words: "hi"), "send a text")
+        TestSupport.expect(ContactChoice.whatsAppURL(address: "+91 98 0000", words: "on my way")?.absoluteString
+            == "whatsapp://send?phone=91980000&text=on%20my%20way" && ContactChoice.whatsAppURL(address: "98000", words: "x") == nil, "link")
+        let a = ContactChoice(name: "Murali Rao", nickname: "", address: "1111"), b = ContactChoice(name: "Murali Das", nickname: "", address: "2222")
+        TestSupport.expect(ContactChoice.pick("the second one", from: [a, b]) == b && ContactChoice.pick("Murali Rao", from: [a, b]) == a
+            && ContactChoice.pick("rao", from: [a, b]) == a && ContactChoice.pick("Murali", from: [a, b]) == nil, "pick")
+
+        let settings = EmailSettings(provider: .gmail, accounts: EmailSettings.accounts(from: "home = a@example.com\nWork = b@example.com\nnot an address"))
+        TestSupport.expect(settings.accounts.map(\.name) == ["home", "work"], "accounts")
+        TestSupport.expect(settings.openRequest("open my email")?.account?.address == "a@example.com"
+            && settings.openRequest("Open my work email.")?.account?.address == "b@example.com", "open")
+        TestSupport.expect(settings.openRequest("open my email from Sam") == nil, "more than opening")
+        TestSupport.expect(EmailSettings.inbox(.gmail, account: settings.accounts[1])?.absoluteString.contains("authuser=b@example.com") == true, "inbox")
+        TestSupport.expect(EmailSettings.providerChange("use Gmail for my email") == .gmail && EmailSettings.providerChange("open gmail") == nil, "provider")
+        TestSupport.expect(settings.prompt.contains("Gmail in the browser") && settings.prompt.contains("work: b@example.com"), "prompt")
     }
 
     private static func testMisfires() {

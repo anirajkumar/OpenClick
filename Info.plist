@@ -26,6 +26,8 @@
     <string>OpenClick needs the microphone to hear your voice commands. If you choose Telugu or Hindi, commands are sent to Cartesia to be transcribed.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>OpenClick asks System Events to shut down, restart or log out, only when you ask and confirm.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>OpenClick looks up the person you ask it to message.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>OpenClick reads and adds calendar events when you ask, and reminds you about them.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>

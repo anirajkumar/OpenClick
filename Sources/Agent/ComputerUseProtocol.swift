@@ -208,6 +208,7 @@ enum ComputerUseProtocol {
         that spends money or shares data, deleting files or accounts, changing account or security settings, posting publicly), \
         and whenever you are unsure whether an action could break or lose something, stop and ask the user for \
         confirmation in plain text instead of doing it. \
+        \(EmailSettings.current().prompt) \
         Never type passwords or secrets. If the user moves the mouse or interrupts, stop. \
         When the task is done, reply with one short sentence and no further tool calls.
         """
@@ -399,6 +400,13 @@ enum SystemActionParser {
             return .quitApp(app)
         case "open_url":
             guard let raw = text("url") else { throw SystemActionError.missing("url") }
+            // A mail draft: only an address and the words, never attachments.
+            if raw.lowercased().hasPrefix("mailto:") {
+                guard let parts = URLComponents(string: raw), let url = parts.url,
+                      (parts.queryItems ?? []).allSatisfy({ ["to", "cc", "bcc", "subject", "body"].contains($0.name.lowercased()) })
+                else { throw SystemActionError.badURL(raw) }
+                return .openURL(url, app: "Mail")
+            }
             let withScheme = raw.contains("://") ? raw : "https://" + raw
             guard let url = URL(string: withScheme),
                   let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
@@ -434,7 +442,7 @@ enum SystemActionParser {
             ],
             [
                 "name": "open_url",
-                "description": "Open an http(s) URL in a new tab or window of the given browser (default browser if omitted).",
+                "description": "Open an http(s) URL (or a mailto: link, which makes a draft in Mail) in a new tab or window of the given browser (default browser if omitted).",
                 "input_schema": schema(
                     ["url": "Website address, e.g. https://www.irctc.co.in",
                      "app": "Optional browser name, e.g. Safari or Google Chrome"],
@@ -793,7 +801,7 @@ enum QuestionHeuristic {
     static func isQuestion(_ raw: String) -> Bool {
         let t = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard !t.isEmpty else { return false }
-        if screenCues.contains(where: { t.contains($0) }) || MessageRequest.isMessaging(t) { return false }
+        if screenCues.contains(where: { t.contains($0) }) || MessageRequest.isMessaging(t) || MailRequest.matches(t) { return false }
         return starters.contains { t.hasPrefix($0) } || raw.contains("?") && !t.hasPrefix("open ")
     }
 
@@ -1551,6 +1559,7 @@ enum SafetyRules {
         let command = parts.contains { ["cmd", "command", "super", "meta"].contains($0) }
         let enter = ["return", "enter", "kp_enter"].contains(last)
         if command && (enter || ["delete", "backspace"].contains(last)) { return true }
+        if command && last == "d" && parts.contains("shift") && app.lowercased() == "mail" { return true }
         return enter && !parts.contains("shift") && isChat(app)
     }
 
@@ -1585,7 +1594,7 @@ struct MessageRequest: Equatable {
 
     /// Any request to message someone, with or without the words. Never a chat question.
     static func isMessaging(_ raw: String) -> Bool {
-        raw.lowercased().range(of: lead + #"(send\b.*\b(message|text|whatsapp)\b|message |text |whatsapp |reply to )"#,
+        raw.lowercased().range(of: lead + #"(send\b.*\b(message|text|whatsapp)\b|message |text |imessage |whatsapp |reply to )"#,
                                options: .regularExpression) != nil
     }
 
@@ -1594,24 +1603,29 @@ struct MessageRequest: Equatable {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let stop = #"(?!(?:saying|that|how|what|why|when|where|i|is|are|a|an|to|on|hi|hello|hey)\b)"#
         let name = #"(him|her|them|(?:this|that|the) (?:person|contact|chat)(?: on (?:the |my )?screen)?|"# + stop + #"[\p{L}\d'.]+(?: "# + stop + #"[\p{L}\d'.]+){0,2})"#
-        let app = #"(?: on (whatsapp|slack|messages|telegram|discord|signal|teams))?"#
-        let noun = #"(?:(?:a )?(?:new )?(?:whatsapp )?(?:message|text))"#
+        let app = #"(?: on (whatsapp|slack|imessage|messages|telegram|discord|signal|teams))?"#
+        let noun = #"(?:(?:an? )?(?:new )?(?:(?:whatsapp )?(?:message|text)|imessage))"#
         let forms = ["send " + noun + app + " to " + name + app,
                      "send " + name + " " + noun + app,
-                     "(?:message|text|whatsapp|reply to) " + name + app]
+                     "(?:message|text|imessage|whatsapp|reply to) " + name + app]
         for form in forms {
             guard let regex = try? NSRegularExpression(pattern: lead + form + "(?: please)?$", options: .caseInsensitive),
                   let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { continue }
             // The first two groups belong to the opening words.
             let found = (3..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
-            let apps = ["whatsapp", "slack", "messages", "telegram", "discord", "signal", "teams"]
+            let apps = ["whatsapp", "slack", "imessage", "messages", "telegram", "discord", "signal", "teams"]
             guard let to = found.first(where: { !apps.contains($0.lowercased()) }) else { continue }
             let used = found.first { apps.contains($0.lowercased()) }
-                ?? (text.lowercased().contains("whatsapp") ? "WhatsApp" : nil)
+                ?? (text.lowercased().contains("whatsapp") ? "WhatsApp"
+                    // A "text" or an "iMessage" goes through Messages.
+                    : text.lowercased().range(of: #"\b(imessage|text)\b"#, options: .regularExpression) != nil ? "Messages" : nil)
             return MessageRequest(to: to, app: used)
         }
         return nil
     }
+
+    /// Drafted straight from Contacts, without the AI.
+    var isDirect: Bool { ["imessage", "messages", "whatsapp"].contains(app?.lowercased() ?? "") && ContactChoice.isName(to) }
 
     var question: String {
         let who = to.lowercased().contains(" ") || ["him", "her", "them"].contains(to.lowercased()) ? "them" : to
@@ -1627,5 +1641,132 @@ struct MessageRequest: Equatable {
         let chat = ["him", "her", "them"].contains(to.lowercased()) || to.lowercased().contains(" person") || to.lowercased().contains(" chat")
             ? "the person whose chat is on the screen" : to
         return "Send a message\(app.map { " on \($0)" } ?? "") to \(chat). The message is exactly: \(words)"
+    }
+}
+
+/// Email and mail search: the agent does these in Mail (or the service you name), never a shortcut or chat.
+enum MailRequest {
+    static func matches(_ raw: String) -> Bool {
+        let t = raw.lowercased()
+        let lead = #"^(hey click[, ]+)?(please |can you |could you |i want (you )?to )?"#
+        let verbs = #"(search|find|show( me)?|check|look for|look up|read|write|draft|compose|prepare|create|type|send|reply to|forward)\b"#
+        let things = #".*\b(e-?mails?|gmail|inbox|mails?|outlook|google drive|my drive)\b"#
+        return t.range(of: lead + verbs + things, options: .regularExpression) != nil
+            || t.range(of: lead + #"e-?mail \w"#, options: .regularExpression) != nil
+    }
+}
+
+/// A message whose words were said in the same breath: "text Priya saying I'm late".
+struct DirectMessage: Equatable {
+    var to, words: String
+    var isWhatsApp = false
+
+    static func parse(_ raw: String) -> DirectMessage? {
+        let text = heard(raw)
+        let app = #"(?: (?:on|in|via|through) (whatsapp|imessage|messages))"#
+        let noun = #"(?:an? )?(?:new )?(?:(?:whatsapp )?(?:text )?message|text|imessage|whatsapp(?: message)?)"#
+        let said = #"(?:(?: saying| that says|:|,? and (?:say|tell (?:him|her|them))(?: that)?|,? and the message(?: is)?|,? with the message)[,:.]?) (.+)$"#
+        let lead = #"^(?:hey click[, ]+)?(?:please |can you |could you |i want (?:you )?to )?"#
+        // Each form: the opening, who, the app, the words.
+        let forms = [lead + "(send " + noun + " to|text|imessage|whatsapp|message) (.+?)" + app + "?" + said,
+                     lead + "(send) (.+?)" + app + "? " + noun + said,
+                     lead + "(send " + noun + ")" + app + " to (.+?)" + said,
+                     lead + "(send) (.+?) " + noun + app + said,
+                     // With the app named, the words can simply follow: "message Sam on WhatsApp, I'm late".
+                     lead + "(send " + noun + " to|message|whatsapp|text) (.+?)" + app + "[,.:]? (?!please$)(.+)$",
+                     lead + "(send) (.+?)" + app + " " + noun + "[,.:]? (?!please$)(.+)$",
+                     lead + "(send) (.+?) " + noun + app + "[,.:]? (?!please$)(.+)$"]
+        for (index, pattern) in forms.enumerated() {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                  let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { continue }
+            func group(_ i: Int) -> String? { Range(match.range(at: i), in: text).map { String(text[$0]) } }
+            let opening = group(1)!.lowercased(), named = group(index == 2 ? 2 : 3)?.lowercased()
+            guard let to = group(index == 2 ? 3 : 2), let words = group(4), ContactChoice.isName(to) else { continue }
+            let whatsApp = named == "whatsapp" || opening.contains("whatsapp") || text.lowercased().contains("whatsapp message")
+            // "Message Priya" alone could mean Slack or a chat on screen: leave that to the agent.
+            let opener = text[..<Range(match.range(at: 4), in: text)!.lowerBound].lowercased()
+            guard whatsApp || named != nil || opener.range(of: #"\b(imessage|text)\b"#, options: .regularExpression) != nil else { continue }
+            return DirectMessage(to: to, words: words, isWhatsApp: whatsApp)
+        }
+        return nil
+    }
+
+    /// Speech recognition hears "WhatsApp" in several ways.
+    static func heard(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"\bwhat'?s ?app\b|\b(on|in|via) what'?s ?up\b"#, with: "$1 WhatsApp",
+                                  options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// For the agent, when Contacts can't settle who it is.
+    var task: String {
+        let app = isWhatsApp ? "WhatsApp" : "Messages"
+        return "Open \(app), search for \(to) and open the most recent matching chat. If more than one person matches, ask which. "
+            + "Send this message exactly: \(words)"
+    }
+}
+
+/// Someone from Contacts, and the draft link for them.
+struct ContactChoice: Equatable {
+    var name, nickname, address: String
+
+    /// What a remembered choice points at.
+    var id: String { name + "|" + address.filter { $0.isNumber || $0.isLetter } }
+
+    static func isName(_ to: String) -> Bool {
+        to.lowercased().range(of: #"^(him|her|them)$|\b(person|contact|chat|screen|on|message|whatsapp|slack|telegram|discord|signal|teams)\b"#,
+                              options: .regularExpression) == nil
+    }
+
+    /// An exact name or nickname wins over a first name, which wins over any partial match.
+    static func matching(_ said: String, in people: [ContactChoice]) -> [ContactChoice] {
+        let name = said.lowercased()
+        let exact = people.filter { $0.name.lowercased() == name || $0.nickname.lowercased() == name }
+        if !exact.isEmpty { return exact }
+        let first = people.filter { $0.name.lowercased().split(separator: " ").first.map(String.init) == name }
+        return first.isEmpty ? people : first
+    }
+
+    private static func label(_ person: ContactChoice, in people: [ContactChoice]) -> String {
+        people.filter { $0.name == person.name }.count > 1 ? "\(person.name) ending \(person.address.suffix(4))" : person.name
+    }
+
+    static func list(_ people: [ContactChoice]) -> String {
+        people.prefix(5).map { label($0, in: people) }.joined(separator: ", or ")
+    }
+
+    /// "The second one", "Murali Krishna", "the one ending 1234". Nil unless exactly one fits.
+    static func pick(_ answer: String, from people: [ContactChoice]) -> ContactChoice? {
+        let said = answer.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        let words = said.split(separator: " ").map(String.init)
+        for (index, names) in [["first", "1"], ["second", "2"], ["third", "3"], ["fourth", "4"], ["fifth", "5"]].enumerated()
+        where words.contains(where: names.contains) && index < people.count { return people[index] }
+        let full = people.filter { label($0, in: people).lowercased() == said }
+        if full.count == 1 { return full[0] }
+        let fitting = people.filter { person in
+            let own = label(person, in: people).lowercased().split(separator: " ").map(String.init)
+            return !words.isEmpty && words.filter { !["the", "one", "ending"].contains($0) }.allSatisfy(own.contains)
+        }
+        return fitting.count == 1 ? fitting[0] : nil
+    }
+
+    static func draftURL(address: String, words: String) -> URL? {
+        let to = address.filter { $0.isNumber || $0.isLetter || "+@._-".contains($0) }
+        guard !to.isEmpty, let body = encoded(words) else { return nil }
+        return URL(string: "sms:\(to)&body=\(body)")
+    }
+
+    /// WhatsApp only takes numbers written with their country code.
+    static func whatsAppURL(address: String, words: String) -> URL? {
+        let digits = address.filter(\.isNumber)
+        guard address.trimmingCharacters(in: .whitespaces).hasPrefix("+"), !digits.isEmpty, let body = encoded(words) else { return nil }
+        return URL(string: "whatsapp://send?phone=\(digits)&text=\(body)")
+    }
+
+    private static func encoded(_ words: String) -> String? {
+        var safe = CharacterSet.alphanumerics
+        safe.insert(charactersIn: "-._~")
+        return words.addingPercentEncoding(withAllowedCharacters: safe)
     }
 }

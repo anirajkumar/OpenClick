@@ -181,7 +181,7 @@ final class ComputerUseAgent: ObservableObject {
             let note = resumeNote
             resumeNote = nil
             interrupted = nil
-            if !teaching, note == nil {   // shortcuts would redo what is already done
+            if !teaching, note == nil, !MailRequest.matches(task) {   // shortcuts would redo what is already done
             if let plan = WindowPlan.parse(task) { await runWindows(plan); return }
         let onX = TrendingCommand.isOnX("\(FrontmostContext.summary())")
         if let page = TrendingCommand.destination(task, onX: onX), await openOnX(page, sameTab: onX) { return }

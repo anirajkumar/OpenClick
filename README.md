@@ -72,6 +72,16 @@ Say "remind me to call Sam at 5 pm", "add lunch tomorrow at 1 to my calendar", "
 
 Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings) and "stop reminding me". Nudges count only time you are at the computer. For set days, say "remind me to call mom every Monday at 6 pm" (or "every weekday at 9:30", "every day at 22:30"), or add them in Settings; these fire while OpenClick is running. Tick "Track my computer use" to ask "how long have I been on the computer today" and to be warned after more than 5 videos a day. It reads the front browser page's address to spot videos; today's app time and a video count (addresses only as fingerprints) stay on your Mac. Videos in phone apps, desktop apps or autoplaying feeds are not counted, and it does not read Apple's Screen Time.
 
+## Email and messages
+
+"Search my mail for the invoice" or "write an email to Sam about Friday" uses the built-in Mail app (say Gmail or Outlook to use those). It leaves a draft; say "send it" to send, and approve the card. What it reads on screen in your mail goes to your AI provider like any screenshot.
+
+"Text Sam saying I'm running late" or "send an iMessage to Sam" looks the person up in Contacts (macOS asks permission once), drafts in Messages without the AI, and presses Return only when you say "send it".
+
+In Settings, under Email and messages, choose Mail, Gmail or Outlook and list your accounts ("work = me@company.com"; the first is the default), or say "use Gmail for email". "Open my work email" opens that account. The account addresses are part of the instructions sent to your AI provider.
+
+"Send Murali on WhatsApp a message saying I'm on the way" opens the chat with the message typed (the number in Contacts needs its country code; otherwise the agent searches in WhatsApp). If several contacts match, OpenClick asks which and remembers your pick.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.
