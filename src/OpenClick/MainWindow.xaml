@@ -56,6 +56,17 @@
           <TextBlock Style="{StaticResource Note}" Text="Holding Right Ctrl uses Windows speech recognition, which sends your voice to Microsoft. If it does not work, turn it on in Windows Settings."/>
           <Button Content="Open Windows speech settings" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SpeechSettingsClicked"/>
           </StackPanel>
+          <StackPanel x:Name="PageSafety" Visibility="Collapsed">
+            <TextBlock Text="Safety" FontSize="22" FontWeight="Bold"/>
+            <CheckBox x:Name="AskFirst" Content="Ask before sending, deleting or paying" Foreground="White" Margin="0,12,0,0"/>
+            <TextBlock Style="{StaticResource Note}" Text="A card asks first, also before typing a password. Buttons are judged by their names, so an unnamed one is not caught."/>
+            <TextBlock Text="Seconds to answer" Margin="0,12,0,4"/>
+            <ComboBox x:Name="Countdown" AutomationProperties.Name="Seconds to answer"/>
+            <CheckBox x:Name="AllowControl" Content="Allow mouse and keyboard control" Foreground="White" Margin="0,12,0,0"/>
+            <TextBlock Text="Pointer tolerance" Margin="0,12,0,4"/>
+            <ComboBox x:Name="PointerChoice" AutomationProperties.Name="Pointer tolerance"/>
+            <TextBlock Style="{StaticResource Note}" Text="How far you can move the mouse before the task stops. Esc always stops it."/>
+          </StackPanel>
         </Grid>
       </Viewbox>
     </DockPanel>

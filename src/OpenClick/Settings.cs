@@ -18,6 +18,10 @@ internal sealed class Settings
     public bool SetupDone { get; set; }
     public TalkMode Talk { get; set; } = TalkMode.Normal;
     public bool RememberRecent { get; set; }
+    public bool AskFirst { get; set; } = true;
+    public int Countdown { get; set; } = 10;
+    public bool AllowControl { get; set; } = true;
+    public string Pointer { get; set; } = "standard";
 
     private static string InFolder(string name) =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenClick", name);

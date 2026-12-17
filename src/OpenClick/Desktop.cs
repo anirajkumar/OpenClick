@@ -56,8 +56,12 @@ internal sealed class Desktop : IDesktop
 
     // MARK: computer actions
 
+    public bool AllowControl { get; init; } = true;
+
     public async Task<string> Perform(ComputerAction action, Scaling scaling, CancellationToken cancel)
     {
+        if (!AllowControl && action.Name is not ("screenshot" or "cursor_position" or "wait"))
+            throw new ToolException("Mouse and keyboard control is off. The user can turn it on in Settings, under Safety.");
         (int X, int Y)? at = action.At is { } p ? scaling.ToScreen(p.X, p.Y) : null;
         switch (action.Name)
         {

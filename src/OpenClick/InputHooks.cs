@@ -29,6 +29,9 @@ internal sealed class InputHooks : IDisposable
 
     public void ResetMouse() => travelled = 0;
 
+    /// Pixels of your own mouse movement before it counts as taking over.
+    public double Tolerance { get; set; } = 40;
+
     private IntPtr Keyboard(int code, IntPtr wParam, IntPtr lParam)
     {
         if (code >= 0)
@@ -62,7 +65,7 @@ internal sealed class InputHooks : IDisposable
                     if (info.time - lastMove > 500) travelled = 0;
                     lastMove = info.time;
                     travelled += Math.Sqrt(Math.Pow(info.pt.X - from.X, 2) + Math.Pow(info.pt.Y - from.Y, 2));
-                    if (travelled > 60) { travelled = 0; MouseTaken?.Invoke(); }
+                    if (travelled > Tolerance) { travelled = 0; MouseTaken?.Invoke(); }
                 }
                 else if (wParam is 0x201 or 0x204 or 0x207) MouseTaken?.Invoke();
             }

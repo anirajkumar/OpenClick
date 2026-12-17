@@ -15,7 +15,8 @@ public interface IDesktop
     Task<string> Perform(SystemAction action, CancellationToken cancel);
 }
 
-public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string>> send, string model, Action<string> log, int settleMs = 150, bool talkative = false)
+public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string>> send, string model, Action<string> log, int settleMs = 150, bool talkative = false,
+    Func<ComputerAction, Scaling, CancellationToken, Task<bool>>? approve = null)
 {
     /// Returns the closing sentence. Throws OperationCanceledException when stopped.
     public async Task<string> Run(string task, string earlier, CancellationToken cancel)
@@ -67,6 +68,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                         var action = ComputerAction.Parse(use.Name, use.Input);
                         log($"Step {step}: {Describe(action)}");
                         note = "";
+                        if (approve != null && !await approve(action, capture.Scaling, cancel)) throw new ToolException(SafetyRules.Refused);
                         for (var n = 0; n < action.Repeat; n++)
                         {
                             cancel.ThrowIfCancellationRequested();

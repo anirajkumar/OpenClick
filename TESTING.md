@@ -49,7 +49,9 @@
 33. [ ] In Notepad, type something unsaved and close it. Type "what does this dialog say": it reads the question and buttons. Say a button's name: it is pressed. "yes" alone presses nothing.
 34. [ ] With that unsaved Notepad open, "restart" then "yes": note whether OpenClick reads the dialog, or Windows closes OpenClick or shows its own blocking screen first.
 35. [ ] After a few AI tasks, type "how much have I spent today" and "usage report for this month": numbers appear, with no new AI call. "What can you do" lists these.
-36. [ ] Uninstall from Settings > Apps removes it.
+36. [ ] Ask it to send a test email to yourself or delete a throwaway file: a card asks first. Wait: not done. Again, "Now": done, and typing still goes to the app. "Don't": not done.
+37. [ ] Settings > Safety: turn control off (it can look but not click); try each pointer tolerance; Esc still stops while the card shows.
+38. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

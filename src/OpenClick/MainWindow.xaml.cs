@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Controls;
 using OpenClick.Core;
 
@@ -91,8 +92,14 @@ public partial class MainWindow : Window
         CustomUrl.Text = settings.CustomUrl;
         VoiceMode.SelectedItem = settings.Talk;
         Recent.IsChecked = settings.RememberRecent;
+        AskFirst.IsChecked = settings.AskFirst;
+        AllowControl.IsChecked = settings.AllowControl;
+        Countdown.ItemsSource = new[] { 3, 5, 10, 15, 20, 30 };
+        Countdown.SelectedItem = settings.Countdown;
+        PointerChoice.ItemsSource = new[] { "sensitive", "standard", "assistive" };
+        PointerChoice.SelectedItem = settings.Pointer;
         Fill();
-        ShowPage(false);
+        ShowPage(0);
         Home.Visibility = Visibility.Collapsed;
         Setup.Visibility = Visibility.Visible;
         Show();
@@ -122,7 +129,7 @@ public partial class MainWindow : Window
 
     private void SaveClicked(object sender, RoutedEventArgs e)
     {
-        ShowPage(false);   // any problem is shown there
+        ShowPage(0);   // any problem is shown there
         var p = Chosen;
         var key = Key.Password.Trim();
         if (p.NeedsKey() && key.Length == 0 && settings.Key(p).Length == 0) { Problem.Text = "Paste your API key first."; return; }
@@ -139,18 +146,26 @@ public partial class MainWindow : Window
         settings.SetupDone = true;
         settings.Talk = VoiceMode.SelectedItem is TalkMode mode ? mode : TalkMode.Normal;
         settings.RememberRecent = Recent.IsChecked == true;
+        settings.AskFirst = AskFirst.IsChecked == true;
+        settings.AllowControl = AllowControl.IsChecked == true;
+        settings.Countdown = Countdown.SelectedItem as int? ?? 10;
+        settings.Pointer = PointerChoice.SelectedItem as string ?? "standard";
         settings.Save();
         Key.Password = "";
         ShowHome();
     }
 
-    private void PageClicked(object sender, RoutedEventArgs e) => ShowPage(PageAI.Visibility == Visibility.Visible);
+    private int page;
 
-    private void ShowPage(bool more)
+    private void PageClicked(object sender, RoutedEventArgs e) => ShowPage((page + 1) % 3);
+
+    private void ShowPage(int next)
     {
-        PageAI.Visibility = more ? Visibility.Collapsed : Visibility.Visible;
-        PageMore.Visibility = more ? Visibility.Visible : Visibility.Collapsed;
-        PageButton.Content = more ? "‹ Back to your AI" : "Voice, memory and speech ›";
+        page = next;
+        PageAI.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageMore.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PageSafety.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : "‹ Back to your AI";
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();
@@ -301,9 +316,11 @@ public partial class MainWindow : Window
                 models.Close();   // it floats on top and would be in the way of clicks
                 hooks.ResetMouse();
                 mouseStops = true;
-                var desktop = new Desktop();
+                hooks.Tolerance = SafetyRules.Tolerance(settings.Pointer) * VisualTreeHelper.GetDpi(this).DpiScaleX;
+                var desktop = new Desktop { AllowControl = settings.AllowControl };
                 desktop.Pointer += clicked => Later(() => { if (running == cancel && !cancel.IsCancellationRequested) follower.Ride(clicked); });
-                var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative);
+                var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative,
+                    approve: settings.AskFirst && settings.AllowControl ? Approve : null);
                 reply = await Task.Run(() => agent.Run(task + facts, context, cancel.Token), cancel.Token);
                 Keep(task, reply);
             }
@@ -322,6 +339,28 @@ public partial class MainWindow : Window
         cancel.Dispose();
         Go.IsEnabled = true;
         Answer(reply, speak);
+    }
+
+    private async Task<bool> Approve(ComputerAction action, Scaling scaling, CancellationToken cancel)
+    {
+        if (Safety.Question(action, scaling) is not { } question) return true;
+        return await Dispatcher.InvokeAsync(async () =>
+        {
+            Note(question);
+            _ = voice.Say(question, settings.Talk);
+            // Reaching for the card is not taking over; Esc still stops.
+            Native.GetCursorPos(out var before);
+            mouseStops = false;
+            try
+            {
+                var yes = await Safety.Approve(question, Math.Clamp(settings.Countdown, 3, 30), cancel);
+                Note(yes ? "Approved." : "Not approved.");
+                Native.SetCursorPos(before.X, before.Y);
+                await Task.Delay(150, cancel);
+                return yes;
+            }
+            finally { hooks.ResetMouse(); mouseStops = true; }
+        }).Task.Unwrap();
     }
 
     private async Task RunSystem(SystemCommand command)

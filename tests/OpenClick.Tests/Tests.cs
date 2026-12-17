@@ -428,3 +428,27 @@ public class UsageTests
         Assert.Equal(new Count(1, 6, 2, 4, 0), log.Last);
     }
 }
+
+public class SafetyTests
+{
+    [Theory]
+    [InlineData("Send", true)]
+    [InlineData("Delete file", true)]
+    [InlineData("Place your order", true)]
+    [InlineData("Empty Recycle Bin", true)]
+    [InlineData("Sender name", false)]
+    [InlineData("Cancel", false)]
+    public void Labels(string label, bool expected) => Assert.Equal(expected, SafetyRules.IsConsequential(label));
+
+    [Theory]
+    [InlineData("ctrl+Return", "notepad", true)]
+    [InlineData("shift+Delete", "explorer", true)]
+    [InlineData("Return", "slack", true)]
+    [InlineData("shift+Return", "slack", false)]
+    [InlineData("Return", "notepad", false)]
+    public void Keys(string key, string app, bool expected) => Assert.Equal(expected, SafetyRules.IsConsequentialKey(key, app));
+
+    [Fact]
+    public void Tolerances() => Assert.Equal((15, 40, 150),
+        (SafetyRules.Tolerance("sensitive"), SafetyRules.Tolerance(""), SafetyRules.Tolerance("assistive")));
+}
