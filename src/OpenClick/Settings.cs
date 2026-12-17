@@ -26,6 +26,7 @@ internal sealed class Settings
     public CloudVoiceProvider VoiceProvider { get; set; }
     public string VoiceId { get; set; } = "";
     /// Empty: Windows recognises your speech. Otherwise a language code sent to the cloud service.
+    public CloudVoiceProvider InputService { get; set; }
     public string CloudLanguage { get; set; } = "";
     public Dictionary<string, string> Secrets { get; set; } = [];
     public bool Remote { get; set; }

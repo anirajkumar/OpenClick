@@ -47,6 +47,8 @@ public class CommandTests
         Assert.Null(CloudSpeech.Speak(CloudVoiceProvider.Cartesia, "hi", "v", " "));
         Assert.Equal("api.cartesia.ai", CloudSpeech.Speak(CloudVoiceProvider.Cartesia, "hi", "v", "k")!.RequestUri!.Host);
         Assert.Equal("https://api.elevenlabs.io/v1/speech-to-text", CloudSpeech.Transcribe(CloudVoiceProvider.ElevenLabs, [], "hi", "k")!.RequestUri!.ToString());
+        Assert.Equal("Bearer", CloudSpeech.Transcribe(CloudVoiceProvider.OpenAI, [], "en", "k")!.Headers.Authorization!.Scheme);
+        Assert.Equal("api.openai.com", CloudSpeech.Speak(CloudVoiceProvider.OpenAI, "hi", "alloy", "k")!.RequestUri!.Host);
         Assert.Equal("hello", CloudSpeech.Transcript("""{"text":" hello "}"""));
         Assert.Equal("", CloudSpeech.Transcript("not json"));
         Assert.Equal("te", CloudSpeech.Language("నమస్తే"));

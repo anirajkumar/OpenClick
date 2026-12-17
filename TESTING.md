@@ -83,8 +83,8 @@
 66. [ ] Type “open a new tab”, “scroll down”, “open notepad”, “quit notepad”, “open youtube in chrome”: each happens at once, with no AI step in the list.
 67. [ ] Say “put this on the left”, “maximize this window”, “open Downloads on the right”, and “open google.com on bottom left and youtube on bottom right”.
 68. [ ] In Notepad, hold Shift + Right Ctrl, speak, release: your words are typed there. Right Ctrl alone still gives a command.
-69. [ ] Settings, Cloud voices: pick Cartesia or ElevenLabs, paste a key, Save. Replies use that voice. Disconnect Wi-Fi: the offline line is still spoken in that voice.
-70. [ ] Same page: set Voice input to English, Hindi or Telugu. Click Talk, speak, pause: it sends by itself and understands you. Tap Right Ctrl briefly: nothing is sent.
+69. [ ] Settings, Cloud voices: pick Cartesia, ElevenLabs or OpenAI, paste a key, Save. Replies use that voice. Disconnect Wi-Fi: the offline line is still spoken in that voice.
+70. [ ] Same page: set Voice input to English, Hindi or Telugu; try each service with its key. Click Talk, speak, pause: it sends by itself and understands you. Tap Right Ctrl briefly: nothing is sent.
 71. [ ] Phone remote: turn it on (allow Private networks in the firewall box), Copy link, open it on a phone on the same Wi-Fi. Try a command, the trackpad and Stop. Turn on HTTPS and screen view and try again.
 72. [ ] Turn the phone remote off: the old link no longer loads. Turn on, press New link: the old link says “Wrong or old link”.
 73. [ ] Uninstall from Settings > Apps removes it.

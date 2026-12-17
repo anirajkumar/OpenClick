@@ -218,6 +218,11 @@
             <TextBox x:Name="VoiceIdBox" AutomationProperties.Name="Voice ID"/>
             <TextBlock Text="Voice input" Margin="0,8,0,4"/>
             <ComboBox x:Name="CloudInput" DisplayMemberPath="Item2" SelectedValuePath="Item1" AutomationProperties.Name="Voice input"/>
+            <TextBlock Text="Recognised by (for the choices other than Windows)" Margin="0,8,0,4"/>
+            <ComboBox x:Name="InputChoice" SelectionChanged="InputChoiceChanged" AutomationProperties.Name="Recognition service"/>
+            <TextBlock Text="Its API key" Margin="0,8,0,4"/>
+            <PasswordBox x:Name="InputKey" AutomationProperties.Name="Recognition service key"/>
+            <TextBlock x:Name="InputKeyNote" Style="{StaticResource Note}"/>
             <TextBlock Style="{StaticResource Note}" Text="“Hey Click” is still heard on this PC, in English."/>
             <TextBlock Text="Phone remote" FontSize="18" FontWeight="Bold" Margin="0,18,0,0"/>
             <TextBlock Style="{StaticResource Note}" Text="Control this PC from a phone on your own Wi-Fi. Anyone with the link can give it commands, so keep it private. Windows may ask to allow it through the firewall: allow Private networks only."/>

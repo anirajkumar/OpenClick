@@ -11,12 +11,12 @@ using System.Text.Json.Nodes;
 
 namespace OpenClick.Core;
 
-public enum CloudVoiceProvider { Windows, Cartesia, ElevenLabs }
+public enum CloudVoiceProvider { Windows, Cartesia, ElevenLabs, OpenAI }
 
 public static class CloudSpeech
 {
     public static string DefaultVoice(CloudVoiceProvider p) =>
-        p == CloudVoiceProvider.Cartesia ? "694f9389-aac1-45b6-b726-9d9369183238" : "21m00Tcm4TlvDq8ikWAM";
+        p == CloudVoiceProvider.OpenAI ? "alloy" : p == CloudVoiceProvider.Cartesia ? "694f9389-aac1-45b6-b726-9d9369183238" : "21m00Tcm4TlvDq8ikWAM";
 
     public static readonly string[] OfflineLines = ["We're offline.", "We're back online.", "Sorry, we're offline.", "Wi-Fi is on.", "Wi-Fi is off.", "I couldn't change Wi-Fi."];
 
@@ -46,6 +46,12 @@ public static class CloudSpeech
             };
             if (language != null) body["language"] = language;
         }
+        else if (provider == CloudVoiceProvider.OpenAI)
+        {
+            request = new(HttpMethod.Post, "https://api.openai.com/v1/audio/speech");
+            request.Headers.Authorization = new("Bearer", key);
+            body = new() { ["model"] = "gpt-4o-mini-tts", ["voice"] = voice, ["input"] = text };
+        }
         else
         {
             // The voice ID is part of the address: nothing but letters and digits.
@@ -63,18 +69,29 @@ public static class CloudSpeech
         key = key.Trim();
         if (key.Length == 0 || provider == CloudVoiceProvider.Windows) return null;
         var cartesia = provider == CloudVoiceProvider.Cartesia;
+        if (provider == CloudVoiceProvider.OpenAI)
+        {
+            var post = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/audio/transcriptions");
+            post.Headers.Authorization = new("Bearer", key);
+            post.Content = Form(wav, ("model", "gpt-4o-mini-transcribe"), ("language", language));
+            return post;
+        }
         var request = new HttpRequestMessage(HttpMethod.Post, cartesia ? "https://api.cartesia.ai/stt" : "https://api.elevenlabs.io/v1/speech-to-text");
         request.Headers.Add(cartesia ? "X-API-Key" : "xi-api-key", key);
         if (cartesia) request.Headers.Add("Cartesia-Version", "2026-08-14");
+        request.Content = cartesia ? Form(wav, ("model", "ink-whisper"), ("language", language))
+            : Form(wav, ("model_id", "scribe_v2"), ("language_code", language), ("tag_audio_events", "false"));
+        return request;
+    }
+
+    private static MultipartFormDataContent Form(byte[] wav, params (string Name, string Value)[] fields)
+    {
         var form = new MultipartFormDataContent();
-        form.Add(new StringContent(cartesia ? "ink-whisper" : "scribe_v2"), cartesia ? "model" : "model_id");
-        form.Add(new StringContent(language), cartesia ? "language" : "language_code");
-        if (!cartesia) form.Add(new StringContent("false"), "tag_audio_events");
+        foreach (var (name, value) in fields) form.Add(new StringContent(value), name);
         var audio = new ByteArrayContent(wav);
         audio.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         form.Add(audio, "file", "speech.wav");
-        request.Content = form;
-        return request;
+        return form;
     }
 
     public static string Transcript(string json)

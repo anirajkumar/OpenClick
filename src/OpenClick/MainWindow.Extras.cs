@@ -1,6 +1,7 @@
 // Cloud voices, cloud transcription and the phone remote.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -29,14 +30,26 @@ public partial class MainWindow
         _ = Cloud.SaveOfflineLines(provider, id, key);
     }
 
-    /// Cartesia when its key is saved, else ElevenLabs; null when Windows should listen.
+    /// The chosen service; without a choice, the first one with a saved key.
+    private CloudVoiceProvider InputProvider() => settings.InputService != CloudVoiceProvider.Windows ? settings.InputService
+        : new[] { CloudVoiceProvider.Cartesia, CloudVoiceProvider.ElevenLabs, CloudVoiceProvider.OpenAI }
+            .FirstOrDefault(p => settings.Secret(VoiceKeyName(p)).Length > 0, CloudVoiceProvider.Cartesia);
+
+    /// Null when Windows should listen. A missing key is reported, not silently replaced by Windows.
     private Func<byte[], Task<string>>? Transcriber()
     {
         var language = settings.CloudLanguage;
         if (language.Length == 0) return null;
-        foreach (var provider in new[] { CloudVoiceProvider.Cartesia, CloudVoiceProvider.ElevenLabs })
-            if (settings.Secret(VoiceKeyName(provider)) is { Length: > 0 } key) return wav => Cloud.Transcribe(provider, wav, language, key);
-        return null;
+        var provider = InputProvider();
+        var key = settings.Secret(VoiceKeyName(provider));
+        return wav => Cloud.Transcribe(provider, wav, language, key);
+    }
+
+    private void InputChoiceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        InputKey.Password = "";
+        if (InputChoice.SelectedItem is CloudVoiceProvider provider)
+            InputKeyNote.Text = settings.Secret(VoiceKeyName(provider)).Length > 0 ? "A key is saved. Leave empty to keep it." : "Paste your key. It is stored encrypted.";
     }
 
     private void FillExtras()
@@ -44,11 +57,14 @@ public partial class MainWindow
         if (VoiceService.Items.Count == 0)
             foreach (var provider in Enum.GetValues<CloudVoiceProvider>()) VoiceService.Items.Add(provider);
         VoiceService.SelectedItem = settings.VoiceProvider;
+        if (InputChoice.Items.Count == 0)
+            foreach (var provider in Enum.GetValues<CloudVoiceProvider>().Where(p => p != CloudVoiceProvider.Windows)) InputChoice.Items.Add(provider);
+        InputChoice.SelectedItem = InputProvider();
         VoiceIdBox.Text = settings.VoiceId;
         CloudInput.ItemsSource = new[]
         {
-            Tuple.Create("", "Windows (stays with Microsoft)"), Tuple.Create("en", "English, by Cartesia or ElevenLabs"),
-            Tuple.Create("hi", "Hindi, by Cartesia or ElevenLabs"), Tuple.Create("te", "Telugu, by Cartesia or ElevenLabs"),
+            Tuple.Create("", "Windows (stays with Microsoft)"), Tuple.Create("en", "English, by a cloud service"),
+            Tuple.Create("hi", "Hindi, by a cloud service"), Tuple.Create("te", "Telugu, by a cloud service"),
         };
         CloudInput.SelectedValue = settings.CloudLanguage;
         RemoteBox.IsChecked = settings.Remote;
@@ -56,6 +72,7 @@ public partial class MainWindow
         ScreenBox.IsChecked = settings.RemoteScreen;
         RemoteLink.Text = remote.Link ?? "";
         VoiceServiceChanged(this, null!);
+        InputChoiceChanged(this, null!);
     }
 
     private void VoiceServiceChanged(object sender, SelectionChangedEventArgs e)
@@ -63,6 +80,7 @@ public partial class MainWindow
         var provider = VoiceService.SelectedItem as CloudVoiceProvider? ?? CloudVoiceProvider.Windows;
         VoiceKey.IsEnabled = VoiceIdBox.IsEnabled = provider != CloudVoiceProvider.Windows;
         VoiceKey.Password = "";
+        if (e != null) VoiceIdBox.Text = provider == settings.VoiceProvider ? settings.VoiceId : "";   // an ID belongs to one service
         VoiceKeyNote.Text = provider == CloudVoiceProvider.Windows ? "Pick a service to add its key."
             : settings.Secret(VoiceKeyName(provider)).Length > 0 ? "A key is saved. Leave empty to keep it." : "Paste your key. It is stored encrypted.";
     }
@@ -75,6 +93,10 @@ public partial class MainWindow
         var key = VoiceKey.Password.Trim();
         if (provider != CloudVoiceProvider.Windows && key.Length > 0) settings.SetSecret(VoiceKeyName(provider), key);
         settings.CloudLanguage = CloudInput.SelectedValue as string ?? "";
+        settings.InputService = InputChoice.SelectedItem as CloudVoiceProvider? ?? CloudVoiceProvider.Windows;
+        var inputKey = InputKey.Password.Trim();
+        if (inputKey.Length > 0) settings.SetSecret(VoiceKeyName(settings.InputService), inputKey);
+        InputKey.Password = "";
         VoiceKey.Password = "";
     }
 

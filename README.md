@@ -34,5 +34,5 @@ with requests to your provider. With Claude, walkthroughs and 3D use `claude-son
 
 - Instant commands and window arranging ("put this on the left") run on the PC with no AI call.
 - Hold **Shift + Right Ctrl** to dictate into a text box.
-- Optional Cartesia or ElevenLabs voices, and Hindi or Telugu voice input. These send text or audio to the service you pick.
+- Optional Cartesia, ElevenLabs or OpenAI voices, and Hindi or Telugu voice input. These send text or audio to the service you pick.
 - Optional phone remote on your own Wi-Fi, off by default. Anyone with its link can command the PC.
