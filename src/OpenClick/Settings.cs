@@ -18,6 +18,7 @@ internal sealed class Settings
     public bool SetupDone { get; set; }
     public TalkMode Talk { get; set; } = TalkMode.Normal;
     public bool RememberRecent { get; set; }
+    public bool GuidePoints { get; set; } = true;
     public bool AskFirst { get; set; } = true;
     public int Countdown { get; set; } = 10;
     public bool AllowControl { get; set; } = true;

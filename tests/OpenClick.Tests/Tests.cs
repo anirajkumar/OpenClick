@@ -452,3 +452,27 @@ public class SafetyTests
     public void Tolerances() => Assert.Equal((15, 40, 150),
         (SafetyRules.Tolerance("sensitive"), SafetyRules.Tolerance(""), SafetyRules.Tolerance("assistive")));
 }
+
+public class TutorialTests
+{
+    [Theory]
+    [InlineData("How to login to Godaddy account", true)]
+    [InlineData("how do I send an email from my Gmail?", true)]
+    [InlineData("can you guide me through printing", true)]
+    [InlineData("how do you say thank you in French", false)]
+    [InlineData("how much have I spent today", false)]
+    [InlineData("open Notepad", false)]
+    public void Questions(string said, bool expected) => Assert.Equal(expected, Tutorial.Matches(said));
+
+    [Fact]
+    public void ParsesBoundsAndCommands()
+    {
+        var steps = string.Join(",", Enumerable.Range(1, 20).Select(i => $$"""{"title":"t{{i}}","detail":"d"}"""));
+        var made = Tutorial.Parse($$"""Here: {"title":"","steps":[{"title":"no detail"},{{steps}}]}""")!;
+        Assert.Equal(("How to", 11), (made.Title, made.Steps.Count));
+        Assert.Null(Tutorial.Parse("""{"steps":[]}"""));
+        Assert.Equal(GuideCommand.Next, Tutorial.Command("Next."));
+        Assert.Equal(GuideCommand.Close, Tutorial.Command("close the guide"));
+        Assert.Null(Tutorial.Command("close Notepad"));
+    }
+}

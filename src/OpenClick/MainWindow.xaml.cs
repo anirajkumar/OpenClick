@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private bool mouseStops, asked;
     private readonly PowerGate power = new();
     private readonly OfflineOverlay offline;
+    private readonly GuideWindow guide;
 
     public MainWindow()
     {
@@ -49,13 +50,16 @@ public partial class MainWindow : Window
             if (size >= 50) Face.Height = size;
         };
         tour = new(voice);
+        guide = new(Locate, marks => tour.Show(marks, settings.Talk, quiet: true), () => tour.Close(),
+            line => _ = voice.Say(line, settings.Talk), voice.Stop,
+            () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
         offline = new(line => _ = voice.Say(line, settings.Talk));
         models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
         foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { voice.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.TalkStarted += () => Later(TalkStart);
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
@@ -207,9 +211,11 @@ public partial class MainWindow : Window
                 return;
             }
         }
+        if (guide.IsOpen && Tutorial.Command(task) is { } move) { Own(task); guide.Perform(move); return; }
         // After a question, "ok" is an answer; otherwise there is nothing to do.
         if (Talk.IsAcknowledgment(task) && !asked) return;
         voice.Stop();
+        guide.Stop();
         tour.Close();
         Note("Task: " + task);
 
@@ -311,8 +317,21 @@ public partial class MainWindow : Window
                 Keep(task, $"I drew a 3D model of {diagram.Title} with these parts: {string.Join(", ", diagram.Parts.Select(p => p.Name))}.");
                 reply = diagram.Summary;
             }
+            else if (photo == null && Tutorial.Matches(task))
+            {
+                Chirp.Start(settings.Talk);
+                var text = Protocol.ParseResponse(await Send(Tutorial.RequestBody(task + facts))).Text;
+                cancel.Token.ThrowIfCancellationRequested();
+                var written = Tutorial.Parse(text) ?? throw new ApiException("I couldn't write that guide. Please try again.");
+                reply = written.Title + "\n" + string.Join("\n", written.Steps.Select((s, i) => $"{i + 1}. {s.Title}"));
+                Keep(task, reply);
+                speak = false;   // the guide speaks each step
+                Chirp.Stop();
+                guide.Show(written);
+            }
             else
             {
+                guide.Close();   // the screen agent must not work around it
                 models.Close();   // it floats on top and would be in the way of clicks
                 hooks.ResetMouse();
                 mouseStops = true;
@@ -339,6 +358,21 @@ public partial class MainWindow : Window
         cancel.Dispose();
         Go.IsEnabled = true;
         Answer(reply, speak);
+    }
+
+    /// Where on screen a guide step happens, or null when it isn't visible.
+    private async Task<ScreenTour?> Locate(string step, CancellationToken cancel)
+    {
+        var current = settings.Current;
+        if (running != null || (current.Provider.NeedsKey() && current.ApiKey.Length == 0)) return null;
+        tour.Close();
+        var shot = new Desktop().Capture();
+        var question = $"Mark only the one thing to click or type in for this step: {step}\n" +
+            "If it is not visible right now, reply {\"summary\":\"\",\"marks\":[]}. Never mark the \"OpenClick guide\" window.";
+        var client = new ModelClient(current) { Used = Count };
+        var reply = await client.Send(ScreenTour.RequestBody(question, shot.Base64Jpeg), _ => { }, cancel);
+        var found = ScreenTour.Parse(Protocol.ParseResponse(reply).Text, shot.Scaling);
+        return found == null ? null : found with { Marks = found.Marks.Take(1).ToList() };
     }
 
     private async Task<bool> Approve(ComputerAction action, Scaling scaling, CancellationToken cancel)

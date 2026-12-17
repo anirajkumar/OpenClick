@@ -92,7 +92,8 @@ internal sealed class TourOverlay(Voice voice)
     private Window? window;
     private CancellationTokenSource? cancel;
 
-    public void Show(ScreenTour tour, TalkMode mode)
+    /// quiet: circle it without speaking, and leave it until closed.
+    public void Show(ScreenTour tour, TalkMode mode, bool quiet = false)
     {
         Close();
         window = Overlay.Make();
@@ -103,10 +104,10 @@ internal sealed class TourOverlay(Voice voice)
         window.Content = canvas;
         window.Show();
         cancel = new CancellationTokenSource();
-        _ = Play(tour, mode, canvas, VisualTreeHelper.GetDpi(window).DpiScaleX, cancel.Token);
+        _ = Play(tour, mode, quiet, canvas, VisualTreeHelper.GetDpi(window).DpiScaleX, cancel.Token);
     }
 
-    private async Task Play(ScreenTour tour, TalkMode mode, Canvas canvas, double scale, CancellationToken stop)
+    private async Task Play(ScreenTour tour, TalkMode mode, bool quiet, Canvas canvas, double scale, CancellationToken stop)
     {
         var brand = (Brush)Application.Current.Resources["Brand"];
         var width = SystemParameters.PrimaryScreenWidth;
@@ -137,6 +138,7 @@ internal sealed class TourOverlay(Voice voice)
                 // Away from what is being pointed at.
                 Place(bubble, (width - 552) / 2, box.Y + box.Height / 2 > height * 0.6 ? 60 : height - 220);
 
+                if (quiet) { caption.Text = mark.Label + "\nEsc to close"; return; }
                 var words = mark.Explanation.Split(' ').Length;
                 var speaking = voice.Say(mark.Explanation, mode);
                 await Task.Delay(TimeSpan.FromSeconds(Math.Max(4, words * 0.4)), stop);

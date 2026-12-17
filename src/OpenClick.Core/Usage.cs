@@ -155,6 +155,7 @@ public static class Help
         • Dialogs: "what does this dialog say", then a button's name
         • Voice: "silent mode", "normal mode", "talkative mode", "remember ...", "forget everything"
         • AI use: "how much have I spent today", "tokens used this week", "usage report for this month", "what did the last request cost", "which model am I using"
+        • Guides: "how do I ...", then "next", "back", "repeat", "show me", "close the guide"
         • With AI: tasks on screen, "explain this page", "explain a jet engine in 3D", "what am I holding?"
         """;
 }

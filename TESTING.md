@@ -51,7 +51,8 @@
 35. [ ] After a few AI tasks, type "how much have I spent today" and "usage report for this month": numbers appear, with no new AI call. "What can you do" lists these.
 36. [ ] Ask it to send a test email to yourself or delete a throwaway file: a card asks first. Wait: not done. Again, "Now": done, and typing still goes to the app. "Don't": not done.
 37. [ ] Settings > Safety: turn control off (it can look but not click); try each pointer tolerance; Esc still stops while the card shows.
-38. [ ] Uninstall from Settings > Apps removes it.
+38. [ ] Type "how do I change my wallpaper": a guide opens at the side, speaks step 1 and circles it when visible. Try next, back, repeat, show me, close the guide; the app you are in keeps the keyboard. Untick pointing: no circle. Check the circle lands right at 150% scaling.
+39. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
