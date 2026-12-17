@@ -67,8 +67,9 @@
 50. [ ] "Can you see me?" opens a preview that stays. "What am I holding?", "watch me, what am I doing?", then "close the camera". Open again and close with the button, then with Esc.
 51. [ ] Start a long task, quit OpenClick (and once, restart the PC) partway, reopen: "resume" carries on. With nothing left, "resume" says so. With "Remember recent tasks" on, check the next day that it still knows what you did.
 52. [ ] Camera: hold up some writing. It reads correctly in the preview, and "what does this say?" reads it.
-53. [ ] "Remind me to drink water in 1 minute", close the window. When due: the window comes forward without taking your typing, the mascot smiles, the whole text shows, a tone plays and it is spoken. Click it to clear. Repeat in Silent mode (no sound).
-54. [ ] Uninstall from Settings > Apps removes it.
+53. [ ] "Remind me to drink water in 1 minute". When due: leave the window open: it stays on top without taking your typing, the mascot smiles, the whole text shows, a tone plays and it is spoken. Click it to clear. Repeat in Silent mode (no sound).
+54. [ ] Repeat 53 with the window minimised, then closed to the tray: a mascot with a speech bubble appears bottom right, the whole text shows, the window stays away. Drag the mascot (bubble moves with it); click the bubble to close.
+55. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -96,23 +96,32 @@ public partial class MainWindow : Window
         Hide();
     }
 
+    private ReminderBubble? bubble;
     private readonly DispatcherTimer reminderClock = new() { Interval = TimeSpan.FromSeconds(60) };
 
-    /// A due reminder: this window comes forward, without taking your typing, and its mascot says it.
+    /// A due reminder: said by this window's mascot, or in a bubble if the window is minimised or closed.
     private async void Remind(string text)
     {
         // Not over the screen a task is working on.
         while (running != null) await Task.Delay(3000);
-        var shown = Reminder.Visibility == Visibility.Visible ? Reminder.Text + "\n" : "Hey Boss! ";
-        Reminder.Text = shown + text;
-        Reminder.Visibility = Visibility.Visible;
-        Setup.Visibility = Visibility.Collapsed;
-        Home.Visibility = Visibility.Visible;
-        Face.Happy();
-        ShowActivated = false;
-        Show();
-        WindowState = WindowState.Normal;
-        Topmost = true;
+        var away = bubble != null || !IsVisible || WindowState == WindowState.Minimized;
+        var before = bubble != null ? bubble.Words.Text : Reminder.Visibility == Visibility.Visible ? Reminder.Text : null;
+        var words = (before == null ? "Hey Boss! " : before + "\n") + text;
+        if (away)
+        {
+            bubble ??= new ReminderBubble(ClearReminder);
+            bubble.Words.Text = words;
+            bubble.Show();
+        }
+        else
+        {
+            Reminder.Text = words;
+            Reminder.Visibility = Visibility.Visible;
+            Setup.Visibility = Visibility.Collapsed;
+            Home.Visibility = Visibility.Visible;
+            Face.Happy();
+            Topmost = true;
+        }
         reminderClock.Stop();
         reminderClock.Start();
         if (settings.Talk == TalkMode.Silent) return;
@@ -127,6 +136,8 @@ public partial class MainWindow : Window
     {
         reminderClock.Stop();
         Reminder.Visibility = Visibility.Collapsed;
+        bubble?.Close();
+        bubble = null;
         Topmost = false;
         Face.Calm();
     }
