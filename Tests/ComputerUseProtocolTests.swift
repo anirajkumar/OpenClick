@@ -857,7 +857,7 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(Agenda.parse(said) == .reminders(day: nil), "one reminder: \(said)")
         }
         TestSupport.expect(Agenda.parse("what's my next meeting") == .events(days: 0...6), "next meeting")
-        for said in ["Set a reminder", "Can you add a reminder"] {
+        for said in ["Set a reminder", "Can you add a reminder", "OK add a new reminder of", "okay, create another reminder"] {
             TestSupport.expect(Agenda.parse(said) == .askWhat(when: nil), "asks what: \(said)")
         }
         TestSupport.expect(Agenda.parse("set a reminder in 10 minutes", now: now) == .askWhat(when: now.addingTimeInterval(600)), "keeps the time")

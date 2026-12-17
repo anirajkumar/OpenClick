@@ -19,7 +19,7 @@ enum Agenda: Equatable {
 
     static func parse(_ raw: String, now: Date = Date()) -> Agenda? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
-            .replacingOccurrences(of: #"^(hey click[, ]+)?(please |can you |could you )?"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"^((hey click|okay|ok|so|now|alright|all right|and|also|please|can you|could you|i want to|i need to)\b[,. ]*)*"#, with: "", options: [.regularExpression, .caseInsensitive])
         let low = text.lowercased().replacingOccurrences(of: "’", with: "'")
         func has(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
 
@@ -32,10 +32,10 @@ enum Agenda: Equatable {
             return .reminders(day: has(#"\btomorrow\b"#) ? 1 : has(#"\btoday\b"#) ? 0 : nil)
         }
 
-        if has(#"^(remind me|(set|add|create) a reminder)\b"#) {
+        if has(#"^(remind me|(set|add|create|make|put) (a |an |one )?(new |another )?reminder)\b"#) {
             var (rest, when) = split(text, now: now)
-            rest = strip(rest, #"^(remind me|(set|add|create) a reminder)\b"#)
-            rest = strip(rest, #"^\s*(to|about|that|for)\b"#)
+            rest = strip(rest, #"^(remind me|(set|add|create|make|put) (a |an |one )?(new |another )?reminder)\b"#)
+            rest = strip(rest, #"^\s*(to|about|that|for|of)\b"#)
             rest = tidy(rest)
             if ["", "reminder", "something", "me", "a"].contains(rest.lowercased()) { return .askWhat(when: when) }
             return .remind(title: rest, when: when)
