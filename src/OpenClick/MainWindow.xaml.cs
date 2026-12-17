@@ -1,4 +1,5 @@
 using System;
+using System.Windows.Threading;
 using System.Collections.Generic;
 using System.Globalization;
 using System.ComponentModel;
@@ -61,9 +62,10 @@ public partial class MainWindow : Window
             if (size >= 50) Face.Height = size;
         };
         tour = new(voice);
-        calendar = new(line => _ = Speak(line, settings.Talk));
+        reminderClock.Tick += (_, _) => ClearReminder();
+        calendar = new(Remind);
         calendar.Alerts(Settings.Load().Alerts);
-        watcher = new(calendar.Alert);
+        watcher = new(Remind);
         guide = new(Follow, mark => tour.Show(new ScreenTour("", [mark]), settings.Talk, quiet: true), () => tour.Close(),
             line => _ = Speak(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
@@ -92,6 +94,41 @@ public partial class MainWindow : Window
     {
         e.Cancel = true;   // stays in the tray
         Hide();
+    }
+
+    private readonly DispatcherTimer reminderClock = new() { Interval = TimeSpan.FromSeconds(60) };
+
+    /// A due reminder: this window comes forward, without taking your typing, and its mascot says it.
+    private async void Remind(string text)
+    {
+        // Not over the screen a task is working on.
+        while (running != null) await Task.Delay(3000);
+        var shown = Reminder.Visibility == Visibility.Visible ? Reminder.Text + "\n" : "Hey Boss! ";
+        Reminder.Text = shown + text;
+        Reminder.Visibility = Visibility.Visible;
+        Setup.Visibility = Visibility.Collapsed;
+        Home.Visibility = Visibility.Visible;
+        Face.Happy();
+        ShowActivated = false;
+        Show();
+        WindowState = WindowState.Normal;
+        Topmost = true;
+        reminderClock.Stop();
+        reminderClock.Start();
+        if (settings.Talk == TalkMode.Silent) return;
+        System.Media.SystemSounds.Exclamation.Play();
+        await Task.Delay(800);
+        _ = Speak("Hey Boss! " + text, TalkMode.Talkative);   // the longer limit, so it isn't cut short
+    }
+
+    private void ReminderClicked(object sender, RoutedEventArgs e) => ClearReminder();
+
+    private void ClearReminder()
+    {
+        reminderClock.Stop();
+        Reminder.Visibility = Visibility.Collapsed;
+        Topmost = false;
+        Face.Calm();
     }
 
     public void ShowHome()
@@ -656,6 +693,13 @@ public partial class MainWindow : Window
 
     private async Task DoAgenda(Agenda item)
     {
+        // A timed reminder is no use with alerts off.
+        if (item.Kind is AgendaKind.Remind or AgendaKind.Event && item.When != null && !settings.Alerts)
+        {
+            settings.Alerts = true;
+            settings.Save();
+            calendar.Alerts(true);
+        }
         try { Answer(await calendar.Perform(item)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Answer("I couldn't save that: " + e.Message); }
         ShowHome();

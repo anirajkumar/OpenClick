@@ -16,7 +16,6 @@ internal sealed class Calendar
     private readonly Action<string> say;
     private readonly HashSet<string> told = [];   // Outlook's events; ours carry their own mark
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(30) };
-    private Window? card;
 
     public Calendar(Action<string> say)
     {
@@ -85,21 +84,8 @@ internal sealed class Calendar
         if (Outlook.Installed && Outlook.Running && await Task.Run(() => Outlook.Events(now, now.AddMinutes(10))) is { } theirs)
             lines.AddRange(theirs.Where(e => !e.AllDay && e.Start > now && told.Add($"{e.Title}|{e.Start:o}"))
                 .Select(e => AgendaList.Soon(e.Title, e.Start - now)));
-        if (lines.Count > 0) Alert(string.Join("\n", lines));
+        if (lines.Count > 0) say(string.Join("\n", lines));
     }
 
-    public void Alert(string text)
-    {
-        card?.Close();
-        card = new Window
-        {
-            Title = "OpenClick reminder", Width = 320, SizeToContent = SizeToContent.Height, Topmost = true, ShowActivated = false,
-            ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterScreen, Foreground = Brushes.White,
-            Background = new SolidColorBrush(Color.FromRgb(0x24, 0x16, 0x14)),
-            Content = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new(18) },
-        };
-        Overlay.DarkTitleBar(card);
-        card.Show();
-        say(text.Replace("\n", ". "));
-    }
+
 }
