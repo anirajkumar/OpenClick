@@ -27,6 +27,9 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open OpenClick", null, (_, _) => window.ShowHome());
         menu.Items.Add("Settings", null, (_, _) => window.ShowSettings());
+        var floating = new Forms.ToolStripMenuItem("Floating mascot", null, (_, _) => window.ToggleFloating());
+        menu.Items.Add(floating);
+        menu.Opening += (_, _) => floating.Checked = window.Floating;
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
         tray = new Forms.NotifyIcon
         {

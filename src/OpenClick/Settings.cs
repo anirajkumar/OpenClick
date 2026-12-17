@@ -22,6 +22,9 @@ internal sealed class Settings
     public bool HandsFree { get; set; }
     public bool Mascot3D { get; set; } = true;
     public bool Floating { get; set; }
+    public double? MascotX { get; set; }
+    public double? MascotY { get; set; }
+    public bool Bar { get; set; } = true;
     public bool KeepLog { get; set; }
     public MailProvider Mail { get; set; }
     public string MailAccounts { get; set; } = "";

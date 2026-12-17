@@ -1,14 +1,28 @@
-<!-- Small status bar at the top of the screen. Clicks pass through it and it is left out of screenshots. -->
+<!-- The floating bar at the top of the screen, after the Mac's: what is heard, each step and the reply.
+     Left out of screenshots, and clicks pass through it while a task runs. -->
 <Window x:Class="OpenClick.Hud"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:OpenClick"
-        Title="OpenClick status" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Title="OpenClick status" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         Topmost="True" ShowInTaskbar="False" ShowActivated="False" SizeToContent="WidthAndHeight" FontFamily="Segoe UI">
-  <Border CornerRadius="22" Padding="12,8,18,8" Background="{StaticResource Night}" BorderBrush="{StaticResource Brand}" BorderThickness="1.5">
-    <StackPanel Orientation="Horizontal">
-      <local:Mascot Width="34" Height="34" Margin="0,0,10,0"/>
-      <TextBlock x:Name="Message" Foreground="White" MaxWidth="460" VerticalAlignment="Center"/>
-    </StackPanel>
+  <Border x:Name="Bar" CornerRadius="26" Padding="8,6,10,6" Margin="14" Width="360" Background="{StaticResource Night}"
+          BorderBrush="{StaticResource Brand}" BorderThickness="1.5" Cursor="Hand">
+    <Border.RenderTransform><TranslateTransform x:Name="Slide"/></Border.RenderTransform>
+    <Border.Effect><DropShadowEffect Color="#FF8C33" BlurRadius="14" ShadowDepth="2" Opacity="0.35"/></Border.Effect>
+    <DockPanel>
+      <Grid DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,10,0">
+        <Ellipse x:Name="Pulse" Width="32" Height="32" StrokeThickness="2" RenderTransformOrigin="0.5,0.5">
+          <Ellipse.RenderTransform><ScaleTransform x:Name="Grow"/></Ellipse.RenderTransform>
+        </Ellipse>
+        <Ellipse x:Name="Ring" Width="32" Height="32" StrokeThickness="1.5"/>
+        <local:Mascot Width="26" Height="26"/>
+      </Grid>
+      <Border DockPanel.Dock="Right" Width="22" Height="22" CornerRadius="11" Background="#24FFFFFF">
+        <TextBlock x:Name="Glyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <StackPanel x:Name="Bars" DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0" Height="20" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Message" Foreground="White" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" MaxHeight="34" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
   </Border>
 </Window>

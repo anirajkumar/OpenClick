@@ -24,6 +24,17 @@ internal static class Overlay
         Native.SetWindowDisplayAffinity(handle, 0x11);
     };
 
+    /// A window you can click that never takes the keyboard and is left out of screenshots; pass: clicks go through it too.
+    public static void Float(Window window, bool pass)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero) return;
+        const int extendedStyle = -20;
+        var style = (long)Native.GetWindowLongPtr(handle, extendedStyle) | 0x08000000 | 0x80;
+        Native.SetWindowLongPtr(handle, extendedStyle, (nint)(pass ? style | 0x20 : style & ~0x20L));
+        Native.SetWindowDisplayAffinity(handle, 0x11);
+    }
+
     public static void DarkTitleBar(Window window) => window.SourceInitialized += (_, _) =>
     {
         var on = 1;

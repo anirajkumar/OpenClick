@@ -67,7 +67,10 @@ public partial class MainWindow : Window
         for (var i = 0; i < 13; i++)
             Wave.Children.Add(new System.Windows.Shapes.Rectangle { Width = 3, Height = 4, RadiusX = 1.5, RadiusY = 1.5, Margin = new(2, 0, 2, 0), Fill = (Brush)FindResource("Brand") });
         look.Tick += (_, _) => Look();
-        IsVisibleChanged += (_, _) => { look.IsEnabled = IsVisible; Later(Render); };
+        look.Start();
+        hud.Tapped += Tap;
+        Loaded += (_, _) => Render();
+        IsVisibleChanged += (_, _) => Later(Render);
         StateChanged += (_, _) => Later(Render);
         Face.Use(settings.Mascot3D);
         ShowMode();
@@ -120,7 +123,7 @@ public partial class MainWindow : Window
         Hide();
     }
 
-    private ReminderBubble? bubble;
+    private FloatingMascot? mascot;
     private string? due;
     private DateTime? timerEnd;
     private int timerSeconds;
@@ -142,7 +145,7 @@ public partial class MainWindow : Window
         }
         Render();
         Face.Jump();
-        bubble?.Jump();
+        mascot?.Jump();
         reminderClock.Stop();
         reminderClock.Start();
         if (settings.Talk == TalkMode.Silent) return;
@@ -185,16 +188,21 @@ public partial class MainWindow : Window
         Reminder.Text = due ?? "";
         Reminder.Visibility = due == null ? Visibility.Collapsed : Visibility.Visible;
         var words = string.Join("\n", new[] { due, clock }.Where(t => t != null));
-        if (away && (words.Length > 0 || settings.Floating && running == null))
+        var bubbled = away ? words : "";
+        if (settings.Floating || bubbled.Length > 0)
         {
-            bubble ??= new ReminderBubble(ClearReminder, ShowHome, settings.Mascot3D);
-            bubble.Words.Text = words;
-            if (!bubble.IsVisible) bubble.Show();
+            if (mascot == null)
+            {
+                mascot = new FloatingMascot(settings.MascotX is { } x && settings.MascotY is { } y ? new System.Windows.Point(x, y) : null, settings.Mascot3D,
+                    Tap, ClearReminder, at => { (settings.MascotX, settings.MascotY) = (at.X, at.Y); settings.Save(); });
+                mascot.Show();
+            }
+            mascot.Say(bubbled);
         }
         else
         {
-            bubble?.Close();
-            bubble = null;
+            mascot?.Close();
+            mascot = null;
         }
         // Keeps drawing, and catches the window being minimised or brought back.
         ticker.IsEnabled = due != null || timerEnd != null;
@@ -226,6 +234,7 @@ public partial class MainWindow : Window
         AllowControl.IsChecked = settings.AllowControl;
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
+        BarBox.IsChecked = settings.Bar;
         Countdown.ItemsSource = new[] { 3, 5, 10, 15, 20, 30 };
         Countdown.SelectedItem = settings.Countdown;
         PointerChoice.ItemsSource = new[] { "sensitive", "standard", "assistive" };
@@ -284,15 +293,17 @@ public partial class MainWindow : Window
         settings.Alerts = Alerts.IsChecked == true;
         settings.Mascot3D = Mascot3DChoice.IsChecked == true;
         settings.Floating = FloatingBox.IsChecked == true;
+        settings.Bar = BarBox.IsChecked == true;
         Face.Use(settings.Mascot3D);
-        bubble?.Close();
-        bubble = null;
+        mascot?.Close();
+        mascot = null;
         settings.AskFirst = AskFirst.IsChecked == true;
         settings.AllowControl = AllowControl.IsChecked == true;
         settings.Countdown = Countdown.SelectedItem as int? ?? 10;
         settings.Pointer = PointerChoice.SelectedItem as string ?? "standard";
         settings.Save();
         ShowMode();
+        Render();
         calendar.Alerts(settings.Alerts);
         Key.Password = "";
         ShowHome();
@@ -380,7 +391,7 @@ public partial class MainWindow : Window
     }
 
     private const string MicGlyph = "\uE720", SendGlyph = "\uE74A", StopGlyph = "\uE71A";
-    private readonly DispatcherTimer look = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private readonly DispatcherTimer look = new() { Interval = TimeSpan.FromMilliseconds(50) };
     private string phase = "Ready";
 
     /// The status pill, the mascot's mood, the rings and the waveform follow what is going on.
@@ -394,7 +405,12 @@ public partial class MainWindow : Window
             : phase == "Finished" ? (phase, Colors.LimeGreen) : phase == "Stopped" ? (phase, Colors.Gold) : (phase, Colors.Gray);
         Status.Text = text;
         Dot.Fill = new SolidColorBrush(colour);
-        Face.Mood = due != null ? "happy" : busy ? "working" : listens ? "listening" : phase == "Finished" ? "happy" : phase == "Stopped" ? "sad" : "idle";
+        var mood = due != null ? "happy" : busy ? "working" : listens ? "listening" : phase == "Finished" ? "happy" : phase == "Stopped" ? "sad" : "idle";
+        Face.Mood = mood;
+        mascot?.Update(mood, listens, busy);
+        var away = !IsVisible || WindowState == WindowState.Minimized;
+        var idle = !settings.Bar ? null : listens ? "Listening…" : waking ? "Say “Hey Click”, or click to talk" : "Click to talk";
+        hud.Update(away, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking);
         var t = Environment.TickCount64 / 1000.0;
         foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
         {
@@ -406,6 +422,24 @@ public partial class MainWindow : Window
         Wave.Opacity = listens ? 1 : .25;
         for (var i = 0; i < Wave.Children.Count; i++)
             ((FrameworkElement)Wave.Children[i]).Height = listens ? 5 + Math.Abs(Math.Sin(t * 7 + i * .8)) * 12 : 4;
+    }
+
+    /// A click on the floating bar or mascot: stop what it is saying, or start and send what you say.
+    private void Tap()
+    {
+        if (running != null) { Stop("Stopped."); return; }
+        if (voice.Speaking) { voice.Stop(); return; }
+        MicClicked(this, new RoutedEventArgs());
+    }
+
+    public bool Floating => settings.Floating;
+
+    public void ToggleFloating()
+    {
+        settings.Floating = !settings.Floating;
+        settings.Save();
+        FloatingBox.IsChecked = settings.Floating;
+        Render();
     }
 
     private void ShowMode()
@@ -1054,7 +1088,7 @@ public partial class MainWindow : Window
                 text = await speech.Stop();
             }
             finally { ending = false; }
-            if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Hide(); return; }
+            if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Clear(); return; }
             if (hands)
             {
                 if (text.Length == 0) return;
@@ -1070,6 +1104,7 @@ public partial class MainWindow : Window
                 return;
             }
             Trace("heard", text);
+            hud.Clear();   // whatever Run says replaces "Listening…"
             await Run(text);
         }
         catch (Exception e)
