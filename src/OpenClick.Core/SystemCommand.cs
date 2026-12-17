@@ -4,11 +4,13 @@ using System.Text.RegularExpressions;
 
 namespace OpenClick.Core;
 
-public enum SystemCommand { ShutDown, Restart, SignOut, Sleep, WifiOn, WifiOff, Bluetooth, NearbySharing, Confirm }
+public enum SystemCommand { ShutDown, Restart, SignOut, Sleep, WifiOn, WifiOff, Bluetooth, NearbySharing }
+
+public enum PowerAnswer { Yes, No, Other }
 
 public static class PcCommands
 {
-    /// Sleeping loses nothing; the others close your apps, so they wait for "confirm".
+    /// Sleeping loses nothing; the others close your apps, so they wait for a yes.
     public static bool NeedsConfirmation(this SystemCommand c) => c is SystemCommand.ShutDown or SystemCommand.Restart or SystemCommand.SignOut;
 
     public static SystemCommand? Parse(string task)
@@ -28,15 +30,11 @@ public static class PcCommands
         if (Is($"(turn|switch) on {wifi}|(turn|switch) {wifi} on|enable {wifi}|{wifi} on")) return SystemCommand.WifiOn;
         if (Is("((open|enable|turn on|switch on|start) )?(air ?drop|nearby shar(e|ing))( on)?")) return SystemCommand.NearbySharing;
         if (Is("((open|turn on|turn off|enable|disable|switch on|switch off) )?bluetooth( settings)?( on| off)?")) return SystemCommand.Bluetooth;
-        // Natural answers: "yes confirm", "I confirm", "yeah do it". A bare "yes" never counts.
-        const string yes = "(yes|yeah|yep|sure|ok|okay)";
-        const string action = "(shut ?down|restart|(log|sign) ?out)";
-        if (Is($"({yes} )*(i )?confirm(ed)?( (it|that|now|{action}))*|({yes} )+(do it|{action})( now)?")) return SystemCommand.Confirm;
         return null;
     }
 }
 
-/// Holds a shut down, restart or sign out until "confirm" arrives within 20 seconds.
+/// Holds a shut down, restart or sign out until the user says yes within 20 seconds.
 public class PowerGate
 {
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(20);
@@ -45,6 +43,7 @@ public class PowerGate
     public void Ask(SystemCommand command, DateTime now) => pending = (command, now);
     public void Cancel() => pending = null;
     public bool IsWaiting(DateTime now) => pending is { } p && now - p.At <= Window;
+    public SystemCommand? Waiting => pending?.Command;
 
     /// The waiting command, once. Null when there is none or it is too late.
     public SystemCommand? Confirm(DateTime now)
@@ -52,5 +51,21 @@ public class PowerGate
         var waiting = pending;
         pending = null;
         return waiting is { } p && now - p.At <= Window ? p.Command : null;
+    }
+
+    /// Reads a reply to "Should I …?". Yes: nothing but agreeing words (and the action asked about).
+    public static PowerAnswer Read(string reply, SystemCommand? asked)
+    {
+        var text = string.Join(' ', Regex.Split(reply.ToLowerInvariant().Replace("'", "").Replace("’", ""), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0));
+        var named = Regex.Matches(text, "shut ?down|restart|(log|sign) ?out").Select(m =>
+            m.Value.StartsWith("shut") ? SystemCommand.ShutDown : m.Value == "restart" ? SystemCommand.Restart : SystemCommand.SignOut).ToList();
+        const string extra = "it|that|now|shut ?down|restart|(log|sign) ?out";
+        const string no = "no|nope|cancel|stop|dont|do not|never ?mind|wait";
+        const string yes = "yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|i confirm|go ahead|go on|do it|proceed|please";
+        bool Only(string words) => Regex.IsMatch(text, $"^(({words}|{extra})( |$))+$");
+        bool Has(string words) => Regex.IsMatch(text, $"(^| )({words})( |$)");
+        if (Has(no)) return Only($"{no}|{yes}|thanks|thank you|do") ? PowerAnswer.No : PowerAnswer.Other;
+        // "yes restart" must not shut down.
+        return Has(yes) && Only(yes) && (asked == null || named.All(n => n == asked)) ? PowerAnswer.Yes : PowerAnswer.Other;
     }
 }

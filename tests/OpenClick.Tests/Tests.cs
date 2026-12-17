@@ -308,14 +308,6 @@ public class SystemCommandTests
     [InlineData("turn on wifi", SystemCommand.WifiOn)]
     [InlineData("enable AirDrop", SystemCommand.NearbySharing)]
     [InlineData("open bluetooth settings", SystemCommand.Bluetooth)]
-    [InlineData("confirm", SystemCommand.Confirm)]
-    [InlineData("Yes confirm.", SystemCommand.Confirm)]
-    [InlineData("Yes, I confirm", SystemCommand.Confirm)]
-    [InlineData("yeah confirm it", SystemCommand.Confirm)]
-    [InlineData("confirmed", SystemCommand.Confirm)]
-    [InlineData("ok confirm restart now", SystemCommand.Confirm)]
-    [InlineData("yes do it", SystemCommand.Confirm)]
-    [InlineData("Yep, shut down", SystemCommand.Confirm)]
     public void ExactPhrases(string task, SystemCommand expected) => Assert.Equal(expected, PcCommands.Parse(task));
 
     [Theory]
@@ -323,12 +315,30 @@ public class SystemCommandTests
     [InlineData("shut down the server in this terminal")]
     [InlineData("turn off the lights in the app")]
     [InlineData("confirm the order")]
-    [InlineData("yes")]
-    [InlineData("sure")]
-    [InlineData("do it")]
-    [InlineData("yes do it tomorrow")]
     [InlineData("what does shut down mean")]
     public void AnythingElseGoesToTheAssistant(string task) => Assert.Null(PcCommands.Parse(task));
+
+    [Theory]
+    [InlineData("Yes.", PowerAnswer.Yes)]
+    [InlineData("confirm", PowerAnswer.Yes)]
+    [InlineData("go ahead", PowerAnswer.Yes)]
+    [InlineData("Yes confirm", PowerAnswer.Yes)]
+    [InlineData("yeah, go ahead and", PowerAnswer.Other)]
+    [InlineData("ok do it now", PowerAnswer.Yes)]
+    [InlineData("yup shut down please", PowerAnswer.Yes)]
+    [InlineData("proceed", PowerAnswer.Yes)]
+    [InlineData("no", PowerAnswer.No)]
+    [InlineData("Nope, thanks", PowerAnswer.No)]
+    [InlineData("don't do it", PowerAnswer.No)]
+    [InlineData("never mind", PowerAnswer.No)]
+    [InlineData("wait", PowerAnswer.No)]
+    [InlineData("yes restart", PowerAnswer.Other)]
+    [InlineData("shut down", PowerAnswer.Other)]
+    [InlineData("open notepad", PowerAnswer.Other)]
+    [InlineData("yes do it tomorrow", PowerAnswer.Other)]
+    [InlineData("Should I shut down? You have twenty seconds to answer.", PowerAnswer.Other)]
+    public void RepliesToAShutDownQuestion(string reply, PowerAnswer expected) =>
+        Assert.Equal(expected, PowerGate.Read(reply, SystemCommand.ShutDown));
 
     [Fact]
     public void PowerNeedsConfirmInTime()

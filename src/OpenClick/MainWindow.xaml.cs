@@ -53,7 +53,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { voice.Stop(); tour.Close(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { voice.Stop(); tour.Close(); power.Cancel(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.TalkStarted += () => Later(TalkStart);
         hooks.TalkEnded += () => Later(() => _ = TalkEnd(true));
@@ -175,6 +175,19 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        // A yes or no to "Should I shut down?" comes first. Only the user's own words reach here.
+        if (power.IsWaiting(DateTime.UtcNow))
+        {
+            var answer = PowerGate.Read(task, power.Waiting);
+            if (answer != PowerAnswer.Other)
+            {
+                voice.Stop();
+                Note("You: " + task);
+                if (answer == PowerAnswer.No) { power.Cancel(); Answer("Cancelled."); }
+                else if (power.Confirm(DateTime.UtcNow) is { } waiting) _ = DoSystem(waiting);
+                return;
+            }
+        }
         // After a question, "ok" is an answer; otherwise there is nothing to do.
         if (Talk.IsAcknowledgment(task) && !asked) return;
         voice.Stop();
@@ -182,14 +195,17 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
-        // "yeah do it" may be answering the assistant instead: it only confirms while a power question is waiting.
-        if (PcCommands.Parse(task) is { } system
-            && (system != SystemCommand.Confirm || power.IsWaiting(DateTime.UtcNow) || task.Contains("confirm", StringComparison.OrdinalIgnoreCase)))
+        if (PcCommands.Parse(task) is { } system)
         {
             _ = RunSystem(system);
             return;
         }
         power.Cancel();   // anything else withdraws a waiting shut down
+        if (PowerGate.Read(task, null) == PowerAnswer.Yes && task.Contains("confirm", StringComparison.OrdinalIgnoreCase))
+        {
+            Answer("There is nothing to confirm.");
+            return;
+        }
         if (Talk.SwitchRequest(task) is { } mode)
         {
             settings.Talk = mode;
@@ -303,20 +319,21 @@ public partial class MainWindow : Window
 
     private async Task RunSystem(SystemCommand command)
     {
-        if (command.NeedsConfirmation())
+        if (!command.NeedsConfirmation())
         {
-            power.Ask(command, DateTime.UtcNow);
-            var what = command == SystemCommand.ShutDown ? "shut down" : command == SystemCommand.Restart ? "restart" : "sign out";
-            Answer($"Say or type “confirm” within 20 seconds to {what}.");
-            ShowHome();
+            power.Cancel();
+            await DoSystem(command);
             return;
         }
-        if (command == SystemCommand.Confirm)
-        {
-            if (power.Confirm(DateTime.UtcNow) is not { } waiting) { Answer("There is nothing to confirm."); return; }
-            command = waiting;
-        }
-        else power.Cancel();
+        power.Ask(command, DateTime.UtcNow);
+        var what = command == SystemCommand.ShutDown ? "shut down" : command == SystemCommand.Restart ? "restart" : "sign you out";
+        // Spoken aloud, but never heard back: the microphone only opens on Right Ctrl, which stops speech first.
+        Answer($"Should I {what}? You have twenty seconds to answer.");
+        ShowHome();
+    }
+
+    private async Task DoSystem(SystemCommand command)
+    {
         try { Answer(await SystemControl.Run(command)); }
         catch (Exception e) { Answer("Windows would not do that: " + e.Message); }
     }

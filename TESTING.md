@@ -43,9 +43,8 @@
 27. [ ] Repeat at 150% and 200% display scale, with the 3D window too.
 28. [ ] Type "turn off Wi-Fi": Wi-Fi goes off and the sad mascot appears; clicks pass through it. Type "turn on Wi-Fi": it comes back and the card leaves.
 29. [ ] "Open Bluetooth settings" and "enable AirDrop" open the Bluetooth and Nearby Sharing pages.
-30. [ ] After "restart", answering "yes confirm" works; a bare "yes" does not.
-    "Shut down" only asks. Wait 30 seconds, type "confirm": nothing happens.
-31. [ ] Save your work. "Restart", then "confirm" within 20 seconds: it restarts. Also try "sign out", "sleep my PC" and "shut down".
+30. [ ] "Shut down" only asks. Wait 30 seconds, say "yes": nothing happens. Ask again and answer "no": cancelled.
+31. [ ] Save your work. "Restart", then "yes" (or "go ahead", "confirm") within 20 seconds: it restarts. Also try "sign out", "sleep my PC" and "shut down".
 32. [ ] With Wi-Fi off, hold Right Ctrl and speak: note whether voice works (we expect it needs the internet).
 33. [ ] Uninstall from Settings > Apps removes it.
 
