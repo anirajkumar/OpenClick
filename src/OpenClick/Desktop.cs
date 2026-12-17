@@ -130,6 +130,8 @@ internal sealed class Desktop : IDesktop
     private static void Press(ushort[] keys) =>
         Send([.. keys.Select(k => Key(k, false)), .. keys.Reverse().Select(k => Key(k, true))]);
 
+    internal static Task TypeText(string text, CancellationToken cancel) => Type(text, cancel);
+
     private static async Task Type(string text, CancellationToken cancel)
     {
         var sent = 0;

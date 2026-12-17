@@ -27,24 +27,6 @@ internal static class Outlook
         return found;
     });
 
-    /// Contacts whose name or nickname holds what was said, with a mobile number first. Stays on this PC.
-    public static List<OpenClick.Core.ContactChoice>? Contacts(string said) => Ask(app =>
-    {
-        var found = new List<OpenClick.Core.ContactChoice>();
-        var seen = 0;
-        foreach (var item in app.GetNamespace("MAPI").GetDefaultFolder(10).Items)   // contacts
-        {
-            if (++seen > 3000) break;
-            if ((int)item.Class != 40) continue;   // a contact group
-            string name = item.FullName ?? "", nickname = item.NickName ?? "";
-            if (!name.Contains(said, StringComparison.OrdinalIgnoreCase) && !nickname.Equals(said, StringComparison.OrdinalIgnoreCase)) continue;
-            string number = new[] { (string?)item.MobileTelephoneNumber, (string?)item.HomeTelephoneNumber, (string?)item.BusinessTelephoneNumber }
-                .FirstOrDefault(n => !string.IsNullOrWhiteSpace(n)) ?? "";
-            if (number.Length > 0) found.Add(new(name, nickname, number));
-        }
-        return found;
-    });
-
     public static bool Add(string title, DateTime start) => Ask<object>(app =>
     {
         dynamic item = app.CreateItem(1);   // an appointment

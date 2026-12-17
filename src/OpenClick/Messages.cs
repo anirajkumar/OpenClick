@@ -1,10 +1,11 @@
-// WhatsApp without the AI: find the person in classic Outlook's contacts, open a draft, send only when told.
+// WhatsApp: the agent opens the most recent matching chat, you say whether it's the right one, then it is typed and sent here.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 using OpenClick.Core;
@@ -13,58 +14,30 @@ namespace OpenClick;
 
 internal sealed class Messages
 {
-    private DateTime draftAt, askingAt;
-    private (DirectMessage Message, List<ContactChoice> People)? asking;
+    private (DirectMessage Message, DateTime At)? checking;
 
-    public bool HasDraft => DateTime.UtcNow - draftAt < TimeSpan.FromSeconds(120);
-    public bool IsAsking => asking != null && DateTime.UtcNow - askingAt < TimeSpan.FromSeconds(90);
+    /// A message waiting for you to say the open chat is the right one.
+    public DirectMessage? Checking => checking is { } c && DateTime.UtcNow - c.At < TimeSpan.FromSeconds(180) ? c.Message : null;
 
-    /// Say: a reply. Task: the contacts can't settle it, so the agent finds the chat in WhatsApp.
+    /// Say: a reply. Task: what the agent does to find the chat.
     public record Outcome(string? Say = null, string? Task = null);
 
-    public async Task<Outcome> Start(DirectMessage message)
+    public Outcome Start(DirectMessage message)
     {
-        var people = await System.Threading.Tasks.Task.Run(() => Outlook.Installed && Outlook.Running ? Outlook.Contacts(message.To) : null);
-        if (people == null || people.Count == 0) return new(Task: message.Task);
-        var matches = ContactChoice.Matching(message.To, people);
-        if (Choices().TryGetValue(message.To.ToLowerInvariant(), out var id) && matches.FirstOrDefault(p => p.Id == id) is { } chosen)
-            matches = [chosen];
-        if (matches.Count == 1) return Open(message, matches[0]);
-        (asking, askingAt) = ((message, matches), DateTime.UtcNow);
-        return new($"Which {message.To}: {ContactChoice.List(matches)}?");
+        using var registered = Registry.ClassesRoot.OpenSubKey("whatsapp");
+        if (registered == null) return new("I couldn't find WhatsApp on this PC.");
+        try { Process.Start(new ProcessStartInfo("whatsapp:") { UseShellExecute = true }); }
+        catch (Win32Exception) { return new("I couldn't open WhatsApp."); }
+        checking = (message, DateTime.UtcNow);
+        return new(Task: message.FindChatTask(Names().GetValueOrDefault(message.To.ToLowerInvariant())));
     }
 
-    /// The answer to "Which Murali?".
-    public Outcome Choose(string answer)
-    {
-        if (asking is not { } ask) return new("I wasn't asking about anyone.");
-        if (ContactChoice.Pick(answer, ask.People) is not { } person)
-            return new($"Say the full name, or first or second: {ContactChoice.List(ask.People)}.");
-        asking = null;
-        var choices = Choices();
-        choices[ask.Message.To.ToLowerInvariant()] = person.Id;
-        try { Store.Write(Settings.ChoicesFile, choices); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return Open(ask.Message, person);
-    }
+    private static Dictionary<string, string> Names() => Store.Read<Dictionary<string, string>>(Settings.ChoicesFile) ?? [];
 
-    private static Dictionary<string, string> Choices() => Store.Read<Dictionary<string, string>>(Settings.ChoicesFile) ?? [];
-
-    public static void ForgetChoices()
+    public static void ForgetNames()
     {
         try { File.Delete(Settings.ChoicesFile); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    }
-
-    private Outcome Open(DirectMessage message, ContactChoice person)
-    {
-        // No country code, or no desktop WhatsApp: search inside the app instead.
-        using var registered = Registry.ClassesRoot.OpenSubKey("whatsapp");
-        if (registered == null || ContactChoice.WhatsAppUrl(person.Address, message.Words) is not { } url) return new(Task: message.Task);
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Win32Exception) { return new(Task: message.Task); }
-        draftAt = DateTime.UtcNow;
-        return new($"Your message to {person.Name} is ready. Say “send it”, or “cancel”.");
     }
 
     private static bool IsWhatsApp(IntPtr window)
@@ -74,18 +47,27 @@ internal sealed class Messages
         catch (ArgumentException) { return false; }
     }
 
-    /// The user said to send it: press Enter, but only if WhatsApp really is in front.
-    public async Task<string> Send(bool allowControl)
+    /// "Yes": type the words into the chat that's open and send them, but only if WhatsApp really is in front.
+    public async Task<string> Send(string reply, bool allowControl)
     {
-        draftAt = default;
-        if (!allowControl) return "Mouse and keyboard control is off, so press Enter in WhatsApp yourself.";
+        if (Checking is not { } message) return "There's nothing waiting to be sent.";
+        if (DirectMessage.OpenedChat(reply) is not { } name) return "I'm not sure which chat is open, so I didn't send anything.";
+        checking = null;
+        var names = Names();
+        names[message.To.ToLowerInvariant()] = name;
+        try { Store.Write(Settings.ChoicesFile, names); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (!allowControl) return "Mouse and keyboard control is off, so I didn't send anything.";
         var app = Process.GetProcesses().FirstOrDefault(p => p.ProcessName.StartsWith("WhatsApp", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero);
         if (app != null) Native.SetForegroundWindow(app.MainWindowHandle);
-        await System.Threading.Tasks.Task.Delay(700);
+        await Task.Delay(700);
         if (!IsWhatsApp(Native.GetForegroundWindow())) return "WhatsApp isn't in front, so I didn't send anything.";
+        await Desktop.TypeText(message.Words.ReplaceLineEndings(" "), CancellationToken.None);
+        await Task.Delay(400);
+        if (!IsWhatsApp(Native.GetForegroundWindow())) return "WhatsApp is no longer in front, so I didn't press Enter.";
         Desktop.PressEnter();
-        return "Sent.";
+        return $"Sent to {name}.";
     }
 
-    public void Forget() => (draftAt, asking) = (default, null);
+    public void Forget() => checking = null;
 }

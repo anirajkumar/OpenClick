@@ -19,6 +19,7 @@ internal sealed class Settings
     public TalkMode Talk { get; set; } = TalkMode.Normal;
     public bool RememberRecent { get; set; }
     public bool Alerts { get; set; }
+    public bool KeepLog { get; set; }
     public MailProvider Mail { get; set; }
     public string MailAccounts { get; set; } = "";
     public bool GuidePoints { get; set; } = true;
@@ -32,6 +33,7 @@ internal sealed class Settings
 
     private static string Path_ => InFolder("settings.json");
     public static string ChoicesFile => InFolder("whatsapp-choices.json");
+    public static string LogFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClick", "openclick.log");
     public static string CareFile => InFolder("wellbeing.json");
     public static string DayFile => InFolder("today.json");
     public static string AgendaFile => InFolder("agenda.json");

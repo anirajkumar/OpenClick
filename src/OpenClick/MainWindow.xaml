@@ -73,6 +73,12 @@
             <TextBlock Text="Pointer tolerance" Margin="0,12,0,4"/>
             <ComboBox x:Name="PointerChoice" AutomationProperties.Name="Pointer tolerance"/>
             <TextBlock Style="{StaticResource Note}" Text="How far you can move the mouse before the task stops. Esc always stops it."/>
+            <CheckBox x:Name="KeepLog" Content="Keep a troubleshooting log on this PC" Foreground="White" Margin="0,12,0,0" Click="KeepLogClicked"/>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+              <Button Content="Show log" Background="#22FFFFFF" Click="ShowLogClicked"/>
+              <Button Content="Delete log" Background="#22FFFFFF" Margin="8,0,0,0" Click="DeleteLogClicked"/>
+            </StackPanel>
+            <TextBlock x:Name="LogNote" Style="{StaticResource Note}" Text="What you said, what OpenClick did and said. It can include names and message words. Never keys or screenshots; it is not uploaded."/>
           </StackPanel>
           <StackPanel x:Name="PageCare" Visibility="Collapsed">
             <TextBlock Text="Wellbeing" FontSize="22" FontWeight="Bold"/>

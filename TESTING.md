@@ -61,8 +61,9 @@
 44. [ ] Tick "Track my computer use", limit 3. Watch 4 different YouTube videos or Shorts in Chrome, Edge and Firefox (10 to 20 s each): one warning. "How many videos today", "how much screen time today".
 45. [ ] With a test chat open in WhatsApp: "message the person on the screen on WhatsApp". It asks what to say; answer "how is the app doing". It asks approval before sending. Repeat and answer "cancel".
 46. [ ] Settings > page 2: pick Gmail, add "work = <address>". "Open my work email". "Find the last email about invoices". "Write an email to <test address> saying hello": it stays unsent; "send it" asks approval.
-47. [ ] WhatsApp desktop signed in, a test contact with +country code in classic Outlook (open): "send <name> on WhatsApp a message saying test". Check the draft, then "send it". Repeat with "cancel", with two contacts sharing a name, and without Outlook.
-48. [ ] Uninstall from Settings > Apps removes it.
+47. [ ] WhatsApp desktop signed in, test chat only: "send <name> on WhatsApp a message saying test". It opens the most recent matching chat without typing and asks "Is this the right one?". "Yes" types and sends it. Repeat with "no" (it asks for the full name) and "cancel".
+48. [ ] Settings > Safety: tick the log, say a few things (include the word password), "Show log", "Delete log".
+49. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

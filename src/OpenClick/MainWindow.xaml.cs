@@ -40,6 +40,8 @@ public partial class MainWindow : Window
     private (string Task, List<string> Done)? interrupted;
     private string? lesson;
     private readonly Messages messages = new();
+    private (DirectMessage Message, DateTime At)? wrongChat;   // waiting for the full name
+    private string lastReply = "";
     private (MessageRequest Request, DateTime At)? pending;   // waiting for the words of a message
 
     public MainWindow()
@@ -58,20 +60,20 @@ public partial class MainWindow : Window
             if (size >= 50) Face.Height = size;
         };
         tour = new(voice);
-        calendar = new(line => _ = voice.Say(line, settings.Talk));
+        calendar = new(line => _ = Speak(line, settings.Talk));
         calendar.Alerts(Settings.Load().Alerts);
         watcher = new(calendar.Alert);
         guide = new(Follow, mark => tour.Show(new ScreenTour("", [mark]), settings.Talk, quiet: true), () => tour.Close(),
-            line => _ = voice.Say(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
+            line => _ = Speak(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
-        offline = new(line => _ = voice.Say(line, settings.Talk));
-        models = new(line => _ = voice.Say(line, settings.Talk, force: true), voice.Stop);
+        offline = new(line => _ = Speak(line, settings.Talk));
+        models = new(line => _ = Speak(line, settings.Talk, force: true), voice.Stop);
         foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);
         foreach (var mail in Enum.GetValues<MailProvider>()) MailApp.Items.Add(mail);
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { pending = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -111,6 +113,7 @@ public partial class MainWindow : Window
         Recent.IsChecked = settings.RememberRecent;
         MailApp.SelectedItem = settings.Mail;
         MailAccounts.Text = settings.MailAccounts;
+        KeepLog.IsChecked = settings.KeepLog;
         Alerts.IsChecked = settings.Alerts;
         AskFirst.IsChecked = settings.AskFirst;
         AllowControl.IsChecked = settings.AllowControl;
@@ -180,7 +183,7 @@ public partial class MainWindow : Window
         ShowHome();
     }
 
-    private void ForgetContactsClicked(object sender, RoutedEventArgs e) { Messages.ForgetChoices(); messages.Forget(); }
+    private void ForgetContactsClicked(object sender, RoutedEventArgs e) { Messages.ForgetNames(); messages.Forget(); }
 
     private int page;
 
@@ -256,6 +259,7 @@ public partial class MainWindow : Window
         var task = Command.Text.Trim();
         if (task.Length == 0) return;
         Command.Clear();
+        Trace("heard", task);
         _ = Run(task);
     }
 
@@ -268,19 +272,33 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
-        // A question about which contact, or a WhatsApp draft, waits for your word.
-        if (messages.IsAsking)
+        // "Is this the right one?" about the open WhatsApp chat.
+        if (messages.Checking is { } toCheck)
         {
-            Own(task);
-            if (MessageRequest.IsCancel(task)) { messages.Forget(); Answer("Okay, I won't send anything."); }
-            else _ = Deliver(messages.Choose(task));
-            return;
-        }
-        if (messages.HasDraft)
-        {
-            if (ContactChoice.IsSendIt(task)) { Own(task); Hide(); Answer(await messages.Send(settings.AllowControl)); return; }
+            if (DirectMessage.IsYes(task)) { Own(task); Hide(); Answer(await messages.Send(lastReply, settings.AllowControl)); return; }
             messages.Forget();
-            if (MessageRequest.IsCancel(task)) { Own(task); Answer("Okay, I left it unsent."); return; }
+            if (MessageRequest.IsCancel(task))
+            {
+                Own(task);
+                if (task.Trim().StartsWith("no", StringComparison.OrdinalIgnoreCase) && !task.Contains("never", StringComparison.OrdinalIgnoreCase))
+                {
+                    wrongChat = (toCheck, DateTime.UtcNow);
+                    Answer("Okay, nothing sent. Who should it go to? Say the full name.");
+                }
+                else Answer("Okay, I won't send anything.");
+                return;
+            }
+        }
+        if (wrongChat is { } wrong)
+        {
+            wrongChat = null;
+            if (DateTime.UtcNow - wrong.At < TimeSpan.FromSeconds(90))
+            {
+                Own(task);
+                if (MessageRequest.IsCancel(task)) Answer("Okay, I won't send anything.");
+                else _ = Deliver(messages.Start(wrong.Message with { To = task.Trim().TrimEnd('.', '!', '?') }));
+                return;
+            }
         }
         // The words for a message asked for a moment ago.
         if (pending is { } ask)
@@ -320,7 +338,7 @@ public partial class MainWindow : Window
         }
         var teaching = Tutorial.IsDemo(task);
         // A lesson or guide comes before every shortcut; so does a resumed task, or they would redo what is done.
-        var messaging = MessageRequest.IsMessaging(task) || task.StartsWith("Open WhatsApp, search for ");   // its words must not set off a camera, drawing or tour
+        var messaging = MessageRequest.IsMessaging(task) || task.StartsWith("Find a chat in WhatsApp.");   // its words must not set off a camera, drawing or tour
         var mail = !teaching && !Tutorial.Matches(task) && EmailSettings.IsMailRequest(task);   // goes to the agent
         messaging |= mail;
         var email = new EmailSettings(settings.Mail, EmailSettings.ParseAccounts(settings.MailAccounts));
@@ -383,7 +401,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetChoices(); File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }
@@ -403,7 +421,7 @@ public partial class MainWindow : Window
             hud.Say("Working… press Esc to stop");
             await Task.Delay(350, cancel.Token);
             var client = new ModelClient(current) { Used = Count };
-            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) done_.Add(line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
+            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) done_.Add(line); Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
             var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(5) ? earlier : "";
             var facts = memory.Context(settings.RememberRecent);
@@ -500,6 +518,7 @@ public partial class MainWindow : Window
         running = null;
         cancel.Dispose();
         Go.IsEnabled = true;
+        lastReply = reply;
         Answer(reply, speak);
     }
 
@@ -523,7 +542,7 @@ public partial class MainWindow : Window
         try
         {
             hud.Say(line + "  ·  Esc to stop");
-            var speaking = voice.Say(line, settings.Talk);
+            var speaking = Speak(line, settings.Talk);
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(1.5, line.Split(' ').Length * 0.3)), cancel);
             await speaking.WaitAsync(cancel);
         }
@@ -536,7 +555,7 @@ public partial class MainWindow : Window
         return await Dispatcher.InvokeAsync(async () =>
         {
             Note(question);
-            _ = voice.Say(question, settings.Talk);
+            _ = Speak(question, settings.Talk);
             // Reaching for the card is not taking over; Esc still stops.
             Native.GetCursorPos(out var before);
             mouseStops = false;
@@ -588,7 +607,7 @@ public partial class MainWindow : Window
         var reply = question.Answer(Store.Read<UsageLog>(Settings.UsageFile) ?? new(), settings.Current.Provider.ToString(),
             settings.Current.Model, DateTime.Now, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek);
         Answer(reply, speak: false);
-        _ = voice.Say(reply.Split('\n')[0], settings.Talk);
+        _ = Speak(reply.Split('\n')[0], settings.Talk);
         ShowHome();
     }
 
@@ -599,13 +618,40 @@ public partial class MainWindow : Window
         ShowHome();
     }
 
-    private async Task Deliver(Task<Messages.Outcome> step) => await Deliver(await step);
-
     private Task Deliver(Messages.Outcome outcome)
     {
         if (outcome.Task is { } task) return Run(task);
         Answer(outcome.Say!);
         return Task.CompletedTask;
+    }
+
+    private Task Speak(string line, TalkMode mode, bool force = false)
+    {
+        Trace("said", line);
+        return voice.Say(line, mode, force);
+    }
+
+    private void Trace(string kind, string text)
+    {
+        if (settings.KeepLog) AppLog.Write(Settings.LogFile, kind, text);
+    }
+
+    private void KeepLogClicked(object sender, RoutedEventArgs e)   // applies at once
+    {
+        settings.KeepLog = KeepLog.IsChecked == true;
+        settings.Save();
+    }
+
+    private void ShowLogClicked(object sender, RoutedEventArgs e)
+    {
+        if (File.Exists(Settings.LogFile)) Process.Start("explorer.exe", $"/select,\"{Settings.LogFile}\"");
+        else Problem.Text = LogNote.Text = "There is no log yet.";
+    }
+
+    private void DeleteLogClicked(object sender, RoutedEventArgs e)
+    {
+        AppLog.Delete(Settings.LogFile);
+        LogNote.Text = "Log deleted.";
     }
 
     private void OpenMail(string? url)
@@ -651,7 +697,7 @@ public partial class MainWindow : Window
     {
         Note(reply);
         hud.Say(reply, 8);
-        if (speak) _ = voice.Say(reply, settings.Talk);
+        if (speak) _ = Speak(reply, settings.Talk);
         asked = reply.TrimEnd().EndsWith('?');
         if (asked) ShowHome();   // it is asking you something
     }
@@ -685,6 +731,7 @@ public partial class MainWindow : Window
             var text = await speech.Stop();
             if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Hide(); return; }
             if (text.Length == 0) { hud.Say("I didn't catch that. Hold Right Ctrl while you speak.", 4); return; }
+            Trace("heard", text);
             await Run(text);
         }
         catch (Exception e)

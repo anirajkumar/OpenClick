@@ -719,20 +719,6 @@ public class EmailAndWhatsAppTests
     [InlineData("message the person on the screen on WhatsApp saying hi")]
     public void NotDirect(string said) => Assert.Null(DirectMessage.Parse(said));
 
-    [Fact]
-    public void Choosing()
-    {
-        ContactChoice[] people = [new("Murali Krishna", "", "+91 90000 11234"), new("Murali Rao", "", "+91 90000 15678"), new("Sunita Murali", "", "1")];
-        var found = ContactChoice.Matching("murali", people);
-        Assert.Equal(2, found.Count);
-        Assert.Equal("Murali Rao", ContactChoice.Pick("the second one", found)!.Name);
-        Assert.Equal("Murali Krishna", ContactChoice.Pick("Krishna", found)!.Name);
-        Assert.Null(ContactChoice.Pick("murali", found));
-        Assert.Equal("whatsapp://send?phone=919000011234&text=a%20%26%20b", ContactChoice.WhatsAppUrl(people[0].Address, "a & b"));
-        Assert.Null(ContactChoice.WhatsAppUrl("90000 11234", "hi"));
-        Assert.True(ContactChoice.IsSendIt("Send it."));
-        Assert.False(ContactChoice.IsSendIt("send it to Sam"));
-    }
 }
 
 public class LooseWhatsAppTests
@@ -756,5 +742,38 @@ public class LooseWhatsAppTests
         Assert.Null(DirectMessage.Parse("message Murali on WhatsApp please"));
         Assert.Equal("what's up with you", DirectMessage.Heard("what's up with you"));
         Assert.Equal("Murali", MessageRequest.Parse("message Murali on what's up")!.To);
+    }
+}
+
+public class ChatCheckAndLogTests
+{
+    [Fact]
+    public void RightChat()
+    {
+        var message = new DirectMessage("Murali", "on my way");
+        Assert.DoesNotContain("on my way", message.FindChatTask(null));
+        Assert.Contains("type Murali Rao,", message.FindChatTask("Murali Rao"));
+        Assert.Equal("Murali Rao Jr.", DirectMessage.OpenedChat("I've opened Murali Rao Jr.. Is this the right one?"));
+        Assert.Null(DirectMessage.OpenedChat("I couldn't find Murali."));
+        Assert.True(DirectMessage.IsYes("Yes, that's him."));
+        Assert.False(DirectMessage.IsYes("yes but change it"));
+        Assert.Equal(new DirectMessage("Murali", "coming"), DirectMessage.Parse("message Murali on WhatsApp.. coming"));
+    }
+
+    [Fact]
+    public void Log()
+    {
+        Assert.StartsWith("[mentions", AppLog.Clean("my password is x"));
+        Assert.StartsWith("type [", AppLog.Clean("Step 2: type \"hello\""));
+        Assert.StartsWith("type [", AppLog.Clean("please type my address"));
+        Assert.Equal("use [key] now", AppLog.Clean("use sk-abcdefghijklmnop\nnow"));
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".log");
+        AppLog.Write(file, "heard", new string('a', AppLog.Limit + 1));
+        AppLog.Write(file, "said", "hi");
+        Assert.True(File.Exists(file + ".old"));
+        Assert.EndsWith("said: hi\n", File.ReadAllText(file));
+        AppLog.Delete(file);
+        Assert.False(File.Exists(file));
+        Assert.False(File.Exists(file + ".old"));
     }
 }
