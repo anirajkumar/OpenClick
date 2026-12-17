@@ -173,7 +173,10 @@ final class ComputerUseAgent: ObservableObject {
 
     private func runLoop(task: String, apiKey: String, model: String) async {
         do {
-            if CameraRequest.matches(task) { await runCamera(task, apiKey: apiKey); return }
+            if CameraRequest.matches(task) || (CameraShot.shared.isOpen && CameraRequest.isAboutView(task)) {
+                await runCamera(task, apiKey: apiKey)
+                return
+            }
             // Teaching comes before every shortcut: a lesson must never be done silently.
             teaching = Tutorial.isDemo(task)
             lesson = teaching ? task : nil
@@ -181,7 +184,7 @@ final class ComputerUseAgent: ObservableObject {
             let note = resumeNote
             resumeNote = nil
             interrupted = nil
-            if !teaching, note == nil, !MailRequest.matches(task) {   // shortcuts would redo what is already done
+            if !teaching, note == nil, !MailRequest.matches(task), !WhatsAppRequest.matches(task) {   // shortcuts would redo what is already done
             if let plan = WindowPlan.parse(task) { await runWindows(plan); return }
         let onX = TrendingCommand.isOnX("\(FrontmostContext.summary())")
         if let page = TrendingCommand.destination(task, onX: onX), await openOnX(page, sameTab: onX) { return }
@@ -373,13 +376,30 @@ final class ComputerUseAgent: ObservableObject {
     /// One photo from the camera, then an answer about it (or a 3D model of what is in it).
     private func runCamera(_ question: String, apiKey: String) async {
         do {
+            let wasOpen = CameraShot.shared.isOpen
+            if CameraRequest.isOpeningOnly(question) {
+                try await CameraShot.shared.open()
+                finalReply = "I can see you. Show me and ask, and say close the camera when you're done."
+                finish(.finished)
+                return
+            }
             append("Step 1: take a photo")
-            let photo = try await CameraShot.take()
+            let video = CameraRequest.wantsVideo(question)
+            // A moment to get ready when the camera has only just opened.
+            let frames = try await CameraShot.shared.take(count: video ? 4 : 1, countdown: wasOpen ? 0 : 3)
             try Task.checkCancellation()
-            if DiagramRequest.matches(question) { await runDiagram(question, apiKey: apiKey, photo: photo); return }
+            if DiagramRequest.matches(question) { await runDiagram(question, apiKey: apiKey, photo: frames[0]); return }
+            var message = ComputerUseProtocol.userTextMessage(question + remembered(), imageBase64: frames[0])
+            if frames.count > 1, var content = message["content"] as? [[String: Any]] {
+                for frame in frames.dropFirst().reversed() {
+                    let extra = ComputerUseProtocol.userTextMessage("", imageBase64: frame)["content"] as? [[String: Any]] ?? []
+                    if let picture = extra.first(where: { $0["type"] as? String == "image" }) { content.insert(picture, at: 1) }
+                }
+                message["content"] = content
+            }
             var request = try JSONSerialization.jsonObject(with: QuestionHeuristic.requestBody(
                 model: ComputerUseConfig.chatModel,
-                messages: chatHistory + [ComputerUseProtocol.userTextMessage(question + remembered(), imageBase64: photo)])) as? [String: Any] ?? [:]
+                messages: chatHistory + [message])) as? [String: Any] ?? [:]
             request["system"] = CameraRequest.prompt
             let data = try await Self.send(body: JSONSerialization.data(withJSONObject: request), apiKey: apiKey) { [weak self] message in
                 Task { @MainActor in self?.append(message) }
@@ -799,6 +819,7 @@ final class ComputerUseAgent: ObservableObject {
 
     private func append(_ line: String) {
         log.append(line)
+        AppLog.write("did", line)
     }
 
     /// Only the token counts are kept, never what was asked or answered.

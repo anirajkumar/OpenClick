@@ -84,9 +84,19 @@ In Settings, under Email and messages, choose Mail, Gmail or Outlook and list yo
 
 With a cloud voice chosen, OpenClick saves a few fixed phrases ("We're offline", "We're back online") in that voice so they sound the same without a network. Replies are never saved.
 
+For WhatsApp, OpenClick opens the app, finds the most recent chat matching the name (the screen goes to your AI provider), asks "Is this the right one?" and types and sends only after you say yes.
+
+Also on WhatsApp: "send the invoice PDF to Murali on WhatsApp" or "send my latest screenshot to …" (newest match in Desktop, Documents, Downloads or Pictures, sent after you confirm the chat), and "read my unread WhatsApp messages", "what did Sam say on WhatsApp", "call Sam on WhatsApp".
+
+"Can you see me?" opens the camera and leaves it open. A picture is taken only when you ask about what it sees (a few, a second apart, when you say "watch me" or "what am I doing"). Say "close the camera" or press ✕; Esc stops everything.
+
+## Troubleshooting log
+
+Off unless you tick "Keep a log on this Mac" in Settings. It records what you said, what OpenClick did and said, in `~/Library/Logs/OpenClick/openclick.log` (at most two 1 MB files). It can contain names and message words; it never contains keys or screenshots and is not uploaded. Lines mentioning passwords or codes, and dictated text, are left out.
+
 ## Camera
 
-Say "what am I holding?", "how do I look?" or "use the camera …". A preview counts down from three, takes one photo and switches the camera off; Esc cancels. The photo is sent to your AI provider to be answered and is not saved. macOS asks for camera permission the first time.
+Say "what am I holding?", "how do I look?" or "use the camera …". The preview stays open until you close it (see above); when your question opens it, it counts down from three. Only the photos taken when you ask are sent to your AI provider and are not saved. macOS asks for camera permission the first time.
 
 ## Memory
 

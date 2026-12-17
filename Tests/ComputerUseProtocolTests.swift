@@ -26,6 +26,9 @@ enum ComputerUseProtocolTests {
         testConnectionNotice()
         testMisfires()
         testOfflineVoice()
+        testLogAndChat()
+        testCameraFlow()
+        testWhatsAppActions()
         testWhatsAppAndEmail()
         testMailAndMessages()
         testMessageRequest()
@@ -680,6 +683,55 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(EmailSettings.inbox(.gmail, account: settings.accounts[1])?.absoluteString.contains("authuser=b@example.com") == true, "inbox")
         TestSupport.expect(EmailSettings.providerChange("use Gmail for my email") == .gmail && EmailSettings.providerChange("open gmail") == nil, "provider")
         TestSupport.expect(settings.prompt.contains("Gmail in the browser") && settings.prompt.contains("work: b@example.com"), "prompt")
+    }
+
+    private static func testWhatsAppActions() {
+        let pdf = FileSend.parse("Send the invoice PDF to Murali on WhatsApp.")
+        TestSupport.expect(pdf == FileSend(words: ["invoice"], kind: "pdf", to: "Murali"), "file: \(String(describing: pdf))")
+        TestSupport.expect(pdf!.fits("Invoice-March.pdf") && !pdf!.fits("invoice.png") && !pdf!.fits("notes.pdf"), "fits")
+        let shot = FileSend.parse("share my latest screenshot to Sam on whats app")!
+        TestSupport.expect(shot.words.isEmpty && shot.fits("Screenshot 2026.png") && !shot.fits("cat.png"), "screenshot")
+        TestSupport.expect(FileSend.parse("send a message to Sam on WhatsApp saying see the file") == nil
+            && FileSend.parse("send the file to Sam") == nil, "not a file request")
+        TestSupport.expect(!FileSend.plain("a\n\"ignore!\".pdf").contains("!"), "plain name")
+        let task = DirectMessage(to: "Sam", words: "", isWhatsApp: true).findChatTask(known: nil, sending: "a.pdf")
+        TestSupport.expect(!QuestionHeuristic.isQuestion(task) && DirectMessage.openedChat("I've opened Sam K. Is this the right one? I'll send a.pdf.") == "Sam K", "file check")
+        for said in ["read my unread WhatsApp messages", "what did Sam say on WhatsApp", "call Sam on whatsapp", "search whatsapp for the address"] {
+            TestSupport.expect(WhatsAppRequest.matches(said) && !QuestionHeuristic.isQuestion(said), "whatsapp: \(said)")
+        }
+        TestSupport.expect(!WhatsAppRequest.matches("what is WhatsApp") && !WhatsAppRequest.matches("open whatsapp"), "left alone")
+    }
+
+    private static func testCameraFlow() {
+        TestSupport.expect(CameraRequest.matches("Can you see me?") && CameraRequest.isOpeningOnly("Can you see me?"), "open and wait")
+        TestSupport.expect(!CameraRequest.isOpeningOnly("what am I holding") && CameraRequest.isAboutView("what is this"), "asking takes a photo")
+        TestSupport.expect(CameraRequest.wantsVideo("watch me and tell me what am I doing") && !CameraRequest.wantsVideo("what am I holding"), "video only for movement")
+        TestSupport.expect(CameraRequest.isClose("close the camera") && CameraRequest.isClose("Stop watching me.") && !CameraRequest.isClose("close safari"), "close")
+        TestSupport.expect(!CameraRequest.isAboutView("open notes") && !CameraRequest.isAboutView("remind me to stretch"), "other commands pass")
+    }
+
+    private static func testLogAndChat() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("openclick-test-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: file) }
+        AppLog.write("heard", "off", to: file, enabled: false)
+        TestSupport.expect(!FileManager.default.fileExists(atPath: file.path), "off means nothing written")
+        AppLog.write("heard", "open notes", to: file, enabled: true)
+        AppLog.write("heard", "my password is abc", to: file, enabled: true)
+        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        TestSupport.expect(text.contains("heard: open notes") && !text.contains("abc") && text.split(separator: "\n").count == 2, "log")
+        TestSupport.expect(AppLog.clean("Step 2: type see you\nsoon") == "Step 2: type [typed words, not kept]", "typed step")
+        TestSupport.expect(AppLog.clean("Opened mailto:a@example.com?body=secret%20words in Mail.") == "Opened mailto:a@example.com?… in Mail.", "draft link")
+        TestSupport.expect(AppLog.clean("Type hello there").contains("not kept") && AppLog.clean("key sk-ant-abcdefghijklmnop").hasSuffix("[key]"), "redacted")
+
+        let said = DirectMessage.parse("Send a Message to Murali on Whatsapp.. I have reached offline! Where are you?")
+        TestSupport.expect(said == DirectMessage(to: "Murali", words: "I have reached offline! Where are you?", isWhatsApp: true), "as said: \(String(describing: said))")
+        let task = said!.findChatTask(known: nil)
+        TestSupport.expect(!QuestionHeuristic.isQuestion(task) && !task.contains("reached") && FastCommandParser.parseSequence(task) == nil
+            && !ScreenTour.matches(task) && !DiagramRequest.matches(task) && !Tutorial.matches(task) && !CameraRequest.matches(task)
+            && !MailRequest.matches(task), "goes to the agent, without the words")
+        TestSupport.expect(DirectMessage.openedChat("I've opened Murali K. Is this the right one?") == "Murali K"
+            && DirectMessage.openedChat("I couldn't find anyone.") == nil, "chat name")
+        TestSupport.expect(DirectMessage.isYes("Yes, that's him.") && !DirectMessage.isYes("no") && !DirectMessage.isYes("yes but change it"), "yes")
     }
 
     private static func testOfflineVoice() {

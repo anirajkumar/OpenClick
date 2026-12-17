@@ -45,12 +45,23 @@ enum ClipboardPaste {
     /// Puts `text` on the clipboard, runs `paste` (which sends Cmd+V), then restores the
     /// previous clipboard unless something else changed it in the meantime.
     static func with(text: String, paste: () throws -> Void) throws {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        try with(item: item, paste: paste)
+    }
+
+    /// The same for a file, which chat apps attach when pasted.
+    static func with(file: URL, paste: () throws -> Void) throws {
+        let item = NSPasteboardItem()
+        item.setString(file.absoluteString, forType: .fileURL)
+        try with(item: item, paste: paste)
+    }
+
+    private static func with(item: NSPasteboardItem, paste: () throws -> Void) throws {
         let board = NSPasteboard.general
         let saved = (board.pasteboardItems ?? []).map(PreservedItem.init)
 
         board.clearContents()
-        let item = NSPasteboardItem()
-        item.setString(text, forType: .string)
         // Hint to clipboard managers not to record this temporary value.
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
         board.writeObjects([item])

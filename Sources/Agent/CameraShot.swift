@@ -1,10 +1,12 @@
 import AppKit
 import AVFoundation
 
-/// One photo, on request: a preview with a short countdown, then the camera is switched off.
-/// Nothing is saved to disk.
+/// A live preview that stays open until you close it. A picture is taken only when you ask
+/// something; nothing is sent otherwise, and nothing is saved to disk.
 @MainActor
 final class CameraShot: NSObject, AVCapturePhotoCaptureDelegate {
+    static let shared = CameraShot()
+
     enum Problem: LocalizedError {
         case denied, unavailable
 
@@ -15,29 +17,35 @@ final class CameraShot: NSObject, AVCapturePhotoCaptureDelegate {
     }
 
     private var continuation: CheckedContinuation<Data, Error>?
+    private var session: AVCaptureSession?
+    private var output = AVCapturePhotoOutput()
+    private var panel: NSPanel?
+    private let label = NSTextField(labelWithString: "")
+    private static let hint = "Ask me anything · say “close the camera”"
 
-    /// Returns a JPEG as base64. Cancelling the task (Esc) closes the camera without taking it.
-    static func take() async throws -> String {
+    var isOpen: Bool { panel != nil }
+
+    func open() async throws {
+        guard !isOpen else { return }
         guard await AVCaptureDevice.requestAccess(for: .video) else { throw Problem.denied }
-        return try await CameraShot().run()
-    }
-
-    private func run() async throws -> String {
         let session = AVCaptureSession()
-        let output = AVCapturePhotoOutput()
+        output = AVCapturePhotoOutput()
         session.sessionPreset = .photo
         guard let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera),
               session.canAddInput(input), session.canAddOutput(output) else { throw Problem.unavailable }
         session.addInput(input)
         session.addOutput(output)
 
-        let size = NSSize(width: 480, height: 360)
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
+        let size = NSSize(width: 400, height: 300)
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let panel = NSPanel(contentRect: NSRect(x: visible.maxX - size.width - 20, y: visible.minY + 20, width: size.width, height: size.height),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.isMovableByWindowBackground = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let view = NSView(frame: NSRect(origin: .zero, size: size))
         view.wantsLayer = true
         view.layer?.cornerRadius = 20
@@ -47,33 +55,52 @@ final class CameraShot: NSObject, AVCapturePhotoCaptureDelegate {
         preview.frame = view.bounds
         preview.videoGravity = .resizeAspectFill
         view.layer?.addSublayer(preview)
-        let label = NSTextField(labelWithString: "")
-        label.font = .systemFont(ofSize: 22, weight: .bold)
+        label.font = .systemFont(ofSize: 14, weight: .bold)
         label.textColor = .white
         label.alignment = .center
-        label.frame = NSRect(x: 0, y: 14, width: size.width, height: 30)
+        label.frame = NSRect(x: 0, y: 10, width: size.width, height: 22)
+        label.stringValue = Self.hint
         view.addSubview(label)
+        let button = NSButton(title: "✕", target: self, action: #selector(close))
+        button.frame = NSRect(x: size.width - 40, y: size.height - 36, width: 30, height: 26)
+        view.addSubview(button)
         panel.contentView = view
-        panel.center()
         panel.orderFrontRegardless()
-
+        self.panel = panel
+        self.session = session
         // Starting the camera blocks for a moment, so it happens off the main thread.
         await Task.detached { session.startRunning() }.value
-        defer {
-            panel.close()
-            Task.detached { session.stopRunning() }
-        }
-        for seconds in [3, 2, 1] {
-            label.stringValue = "Photo in \(seconds) · Esc to cancel"
+    }
+
+    @objc func close() {
+        panel?.close()
+        panel = nil
+        if let session { Task.detached { session.stopRunning() } }
+        session = nil
+    }
+
+    /// Photos as base64 JPEGs: one, or a few a second apart to follow movement.
+    func take(count: Int = 1, countdown: Int = 0) async throws -> [String] {
+        try await open()
+        defer { label.stringValue = Self.hint }
+        for seconds in stride(from: countdown, to: 0, by: -1) {
+            label.stringValue = "Photo in \(seconds)"
             try await Task.sleep(nanoseconds: 1_000_000_000)
         }
-        let photo: Data = try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
-            output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
+        var frames: [String] = []
+        for index in 0..<count {
+            if count > 1 { label.stringValue = "Watching \(index + 1) of \(count)" }
+            if index > 0 { try await Task.sleep(nanoseconds: 1_000_000_000) }
+            guard isOpen else { throw CancellationError() }
+            let photo: Data = try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
+            }
+            try Task.checkCancellation()
+            frames.append(try Self.shrink(photo))
         }
-        try Task.checkCancellation()
         NSSound(named: "Pop")?.play()
-        return try Self.shrink(photo)
+        return frames
     }
 
     nonisolated func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {

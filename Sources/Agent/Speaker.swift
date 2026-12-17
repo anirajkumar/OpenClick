@@ -31,6 +31,7 @@ final class Speaker {
         let line = SpokenText.shorten(text, limit: chatty ? 900 : 280, sentences: chatty ? 8 : 2)
         guard !line.isEmpty else { return }
         lastSpoken = line
+        AppLog.write("said", line)
         stop()
         // Other languages go to the Mac's own voices; the cloud voices used here aren't set up for them.
         if language(of: line) == nil, let (provider, voice, _) = cloud, let clip = Self.clip(provider, voice, line),

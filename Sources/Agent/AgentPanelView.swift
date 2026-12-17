@@ -88,6 +88,7 @@ final class AgentWindowController {
 
     /// One-tap kill switch (bar tap / mascot click): stop the task, the voice and any speech.
     func stopEverything() {
+        CameraShot.shared.close()
         if agent.isRunning { agent.stop() }
         ScreenTourOverlay.shared.close()
         // Pause (mic off) but keep the hands-free switch on; a mascot click resumes.
@@ -118,6 +119,7 @@ final class AgentWindowController {
     }
 
     private var pendingMessage: (MessageRequest, Date)?
+    private var wrongChat: (DirectMessage, Date)?
 
     private func startTask(_ text: String) {
         let key = ComputerUseAgent.storedAPIKey()
@@ -281,7 +283,38 @@ final class AgentWindowController {
                 return
             }
             // The words for a message asked for a moment ago.
+            AppLog.write("heard", text)
             var text = DirectMessage.heard(text)
+            if CameraShot.shared.isOpen, CameraRequest.isClose(text) {
+                CameraShot.shared.close()
+                self.say("Camera closed.")
+                return
+            }
+            // "Is this the right one?" about the open WhatsApp chat.
+            if let (waiting, _) = MessagesControl.shared.checking, MessagesControl.shared.isChecking, !self.agent.isRunning {
+                if DirectMessage.isYes(text) {
+                    let reply = self.agent.finalReply
+                    Task { self.say(await MessagesControl.shared.sendToOpenChat(reply: reply)) }
+                    return
+                }
+                MessagesControl.shared.forget()
+                if MessageRequest.isCancel(text), text.lowercased().hasPrefix("no") {
+                    self.pendingMessage = nil
+                    self.wrongChat = (waiting, Date())
+                    self.say("Okay, nothing sent. Who should it go to? Say the full name.")
+                    return
+                }
+                if MessageRequest.isCancel(text) { self.say("Okay, I won't send anything."); return }
+            }
+            if let (waiting, asked) = self.wrongChat {
+                self.wrongChat = nil
+                if Date().timeIntervalSince(asked) < 90 {
+                    if MessageRequest.isCancel(text) { self.say("Okay, I won't send anything."); return }
+                    let corrected = DirectMessage(to: text.trimmingCharacters(in: .punctuationCharacters), words: waiting.words, isWhatsApp: true)
+                    self.handle { await MessagesControl.shared.start(corrected) }
+                    return
+                }
+            }
             // A drafted iMessage waits for your word.
             if MessagesControl.shared.isAsking {
                 if MessageRequest.isCancel(text) { MessagesControl.shared.forget(); self.say("Okay, I won't send anything."); return }
@@ -331,6 +364,11 @@ final class AgentWindowController {
                 self.startTask(text)
                 return
             }
+            if let request = FileSend.parse(text) {
+                SystemControl.forget()
+                self.handle { await MessagesControl.shared.start(request) }
+                return
+            }
             if let direct = DirectMessage.parse(text) {
                 SystemControl.forget()
                 self.handle { await MessagesControl.shared.start(direct) }
@@ -340,6 +378,15 @@ final class AgentWindowController {
                 SystemControl.forget()
                 self.pendingMessage = (message, Date())
                 self.say(message.question)
+                return
+            }
+            // Anything else in WhatsApp: bring it to the front, then let the agent do it.
+            if WhatsAppRequest.matches(text), MessageRequest.parse(text) == nil {
+                if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "net.whatsapp.WhatsApp") {
+                    NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+                }
+                SystemControl.forget()
+                self.startTask(text)
                 return
             }
             // Calendar and reminders stay on the Mac: no key, no AI.
@@ -797,6 +844,7 @@ struct SettingsView: View {
     @AppStorage(WellbeingControl.trackKey) private var trackUsage = false
     @AppStorage(WellbeingControl.limitKey) private var videoLimit = 5
     @State private var nudges = WellbeingControl.shared.nudges
+    @AppStorage(AppLog.key) private var keepLog = false
     @AppStorage(EmailSettings.providerKey) private var emailApp = "mail"
     @AppStorage(EmailSettings.accountsKey) private var emailAccounts = ""
     @AppStorage(SafetyRules.countdownKey) private var countdown = 10
@@ -868,6 +916,7 @@ struct SettingsView: View {
                     agendaCard
                     wellbeingCard
                     emailCard
+                    logCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
                     voiceCard
@@ -1005,6 +1054,18 @@ struct SettingsView: View {
             Button("Forget remembered contacts") { UserDefaults.standard.removeObject(forKey: MessagesControl.choicesKey) }
                 .font(.caption)
             note("When several contacts share a name, OpenClick asks once and remembers your pick.")
+        }
+    }
+
+    private var logCard: some View {
+        card("Troubleshooting log", icon: "doc.text") {
+            Toggle("Keep a log on this Mac", isOn: $keepLog).toggleStyle(.checkbox).font(.system(size: 12))
+            HStack {
+                Button("Show log") { NSWorkspace.shared.activateFileViewerSelecting([AppLog.file]) }
+                Button("Delete log") { AppLog.delete() }
+            }
+            .font(.caption)
+            note("What you said, what OpenClick did and said. It can include names and message words. Never keys or screenshots; it is not uploaded.")
         }
     }
 
