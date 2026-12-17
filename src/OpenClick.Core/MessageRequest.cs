@@ -15,7 +15,7 @@ public record MessageRequest(string To, string? App)
     /// Only when the words to send are missing.
     public static MessageRequest? Parse(string raw)
     {
-        var text = raw.Trim().TrimEnd('.', '!', '?', ' ');
+        var text = DirectMessage.Heard(raw).TrimEnd('.', '!', '?', ' ');
         const string stop = @"(?!(?:saying|that|how|what|why|when|where|i|is|are|a|an|to|on|hi|hello|hey)\b)";
         const string name = @"(him|her|them|(?:this|that|the) (?:person|contact|chat)(?: on (?:the |my )?screen)?|" + stop + @"[\p{L}\d'.]+(?: " + stop + @"[\p{L}\d'.]+){0,2})";
         const string app = @"(?: on (whatsapp|slack|messages|telegram|discord|signal|teams))?";

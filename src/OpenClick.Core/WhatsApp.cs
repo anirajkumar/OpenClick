@@ -8,27 +8,36 @@ public record DirectMessage(string To, string Words)
 {
     public static DirectMessage? Parse(string raw)
     {
-        var text = Regex.Replace(raw.Trim(), "what'?s ?app", "WhatsApp", RegexOptions.IgnoreCase);
-        const string app = @"(?: (?:on|in|via|through) (whatsapp))";
+        var text = Heard(raw);
+        const string app = @"(?: (?:on|in|via|through) (?:whatsapp))";
         const string noun = @"(?:an? )?(?:new )?(?:(?:whatsapp )?(?:text )?message|text|whatsapp(?: message)?)";
-        const string said = @"(?: saying| that says|:),? (.+)$";
-        const string lead = @"^(?:hey click[, ]+)?(?:please |can you |could you )?";
-        // Each form: the opening, who, the app, the words.
+        const string said = @"(?:(?: saying| that says|:|,? and (?:say|tell (?:him|her|them))(?: that)?|,? and the message(?: is)?|,? with the message)[,:.]?) (?<words>.+)$";
+        const string lead = @"^(?:hey click[, ]+)?(?:please |can you |could you |i want (?:you )?to )?";
+        const string follow = @"[,.:]? (?!please$)(?<words>.+)$";
         string[] forms = [lead + "(?:send " + noun + " to|text|whatsapp|message) (?<to>.+?)" + app + "?" + said,
                           lead + "send (?<to>.+?)" + app + "? " + noun + said,
-                          lead + "send " + noun + app + " to (?<to>.+?)" + said];
+                          lead + "send " + noun + app + " to (?<to>.+?)" + said,
+                          lead + "send (?<to>.+?) " + noun + app + said,
+                          // With the app named, the words can simply follow: "message Sam on WhatsApp, I'm late".
+                          lead + "(?:send " + noun + " to|message|whatsapp|text) (?<to>.+?)" + app + follow,
+                          lead + "send (?<to>.+?)" + app + " " + noun + follow,
+                          lead + "send (?<to>.+?) " + noun + app + follow];
         foreach (var form in forms)
         {
             var m = Regex.Match(text, form, RegexOptions.IgnoreCase);
             if (!m.Success) continue;
-            var to = m.Groups["to"].Value;
-            var saying = m.Groups.Cast<Group>().Skip(1).Last(g => g.Name != "to" && g.Success);
-            var opening = text[..saying.Index];
-            if (!ContactChoice.IsName(to) || !opening.Contains("whatsapp", StringComparison.OrdinalIgnoreCase)) continue;
-            return new(to, saying.Value);
+            var (to, words) = (m.Groups["to"].Value, m.Groups["words"]);
+            // Without WhatsApp named before the words, it could mean Slack or a chat on screen.
+            if (!ContactChoice.IsName(to) || !text[..words.Index].Contains("whatsapp", StringComparison.OrdinalIgnoreCase)) continue;
+            return new(to, words.Value);
         }
         return null;
     }
+
+    /// Speech recognition hears "WhatsApp" in several ways.
+    public static string Heard(string raw) =>
+        Regex.Replace(raw.Trim(), @"\bwhat'?s ?app\b|\b(on|in|via) what'?s ?up\b", "$1 WhatsApp", RegexOptions.IgnoreCase)
+            .Replace("  ", " ").Trim();
 
     /// For the agent, when the contacts on this PC can't settle who it is.
     public string Task =>

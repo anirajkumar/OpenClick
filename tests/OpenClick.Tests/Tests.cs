@@ -653,7 +653,7 @@ public class MessageRequestTests
 {
     [Theory]
     [InlineData("Send a message to Priya on WhatsApp.", "Priya", "WhatsApp")]
-    [InlineData("message the person on the screen on whatsapp", "the person on the screen", "whatsapp")]
+    [InlineData("message the person on the screen on whatsapp", "the person on the screen", "WhatsApp")]
     [InlineData("can you send Sam a whatsapp message", "Sam", "WhatsApp")]
     [InlineData("reply to him", "him", null)]
     public void Asks(string said, string to, string? app) => Assert.Equal(new MessageRequest(to, app), MessageRequest.Parse(said));
@@ -732,5 +732,29 @@ public class EmailAndWhatsAppTests
         Assert.Null(ContactChoice.WhatsAppUrl("90000 11234", "hi"));
         Assert.True(ContactChoice.IsSendIt("Send it."));
         Assert.False(ContactChoice.IsSendIt("send it to Sam"));
+    }
+}
+
+public class LooseWhatsAppTests
+{
+    [Theory]
+    [InlineData("Send Murali on whatsapp a message saying i m coming soon. on the way")]
+    [InlineData("send a message on what's app to Murali saying i m coming soon. on the way")]
+    [InlineData("Message Murali on WhatsApp, i m coming soon. on the way")]
+    [InlineData("message Murali on what's up and say i m coming soon. on the way")]
+    [InlineData("Message Murali on Whats app, and the message i m coming soon. on the way")]
+    [InlineData("send a message to Murali on WhatsApp. i m coming soon. on the way")]
+    [InlineData("send Murali a message on WhatsApp i m coming soon. on the way")]
+    [InlineData("I want you to message Murali on WhatsApp saying i m coming soon. on the way")]
+    [InlineData("message Murali on WhatsApp and tell him i m coming soon. on the way")]
+    public void Loose(string said) => Assert.Equal(new DirectMessage("Murali", "i m coming soon. on the way"), DirectMessage.Parse(said));
+
+    [Fact]
+    public void NoWords()
+    {
+        Assert.Null(DirectMessage.Parse("message Murali on WhatsApp"));
+        Assert.Null(DirectMessage.Parse("message Murali on WhatsApp please"));
+        Assert.Equal("what's up with you", DirectMessage.Heard("what's up with you"));
+        Assert.Equal("Murali", MessageRequest.Parse("message Murali on what's up")!.To);
     }
 }
