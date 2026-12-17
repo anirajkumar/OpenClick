@@ -894,3 +894,18 @@ public class ReminderQuestionTests
         Assert.Equal("1 due today: soon. You also have 1 overdue.", list.Reminders(0, Now, d => "x"));
     }
 }
+
+public class NewReminderWordingTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);
+
+    [Theory]
+    [InlineData("OK add a new reminder of…")]
+    [InlineData("okay, so now can you make another reminder")]
+    [InlineData("create a new reminder")]
+    public void Asks(string said) => Assert.Equal(AgendaKind.AskWhat, Agenda.Parse(said, Now)!.Kind);
+
+    [Fact]
+    public void Subject() => Assert.Equal((AgendaKind.Remind, "the rent"),
+        Agenda.Parse("ok add a new reminder of the rent", Now) is { } made ? (made.Kind, made.Title) : default);
+}

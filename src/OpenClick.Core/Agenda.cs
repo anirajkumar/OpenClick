@@ -14,7 +14,7 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
 
     public static Agenda? Parse(string raw, DateTime now)
     {
-        var text = Regex.Replace(raw.Trim().TrimEnd('.', '?', '!', ' '), "^(hey click[, ]+)?(please |can you |could you )?", "", Any);
+        var text = Regex.Replace(raw.Trim().TrimEnd('.', '?', '!', '…', ' '), @"^(hey click[, ]+)?((ok|okay|so|now|please|can you|could you)\b[, ]*)*", "", Any);
         var low = text.ToLowerInvariant().Replace('’', '\'');
         bool Has(string pattern) => Regex.IsMatch(low, pattern);
 
@@ -27,11 +27,12 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
         if (Has(@"^(what|what's|when|when's|which|any|show|read|list|tell me|check|do i have|is there)\b.*\breminders?\b") || Has(@"^(my )?reminders (for )?(today|tomorrow)$"))
             return new(AgendaKind.Reminders, From: Has(@"\btomorrow\b") ? 1 : Has(@"\btoday\b") ? 0 : -1);
 
-        if (Has(@"^(remind me|(set|add|create) a reminder)\b"))
+        if (Has(@"^(remind me|(set|add|create|make) (a |another )?(new )?reminder)\b"))
         {
             var (rest, when) = Split(text, now);
-            rest = Strip(rest, @"^(remind me|(set|add|create) a reminder)\b");
-            rest = Tidy(Strip(rest, @"^\s*(to|about|that|for)\b"));
+            rest = Strip(rest, @"^(remind me|(set|add|create|make) (a |another )?(new )?reminder)\b");
+            rest = Tidy(Strip(rest, @"^\s*(to|about|that|for|of)\b"));
+            rest = Strip(rest, @"(^|\s+)of$");
             return rest.ToLowerInvariant() is "" or "reminder" or "something" or "me" or "a"
                 ? new(AgendaKind.AskWhat, When: when) : new(AgendaKind.Remind, rest, when);
         }
