@@ -39,6 +39,7 @@ public partial class MainWindow : Window
     // Kept in memory only: a task stopped partway, and the lesson last taught.
     private (string Task, List<string> Done)? interrupted;
     private string? lesson;
+    private (MessageRequest Request, DateTime At)? pending;   // waiting for the words of a message
 
     public MainWindow()
     {
@@ -68,7 +69,7 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
+        hooks.EscapePressed += () => Later(() => { pending = null; voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
         hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(TalkStart);
@@ -259,6 +260,16 @@ public partial class MainWindow : Window
     private async Task Run(string task)
     {
         if (running != null) return;
+        // The words for a message asked for a moment ago.
+        if (pending is { } ask)
+        {
+            pending = null;
+            if (DateTime.UtcNow - ask.At < TimeSpan.FromSeconds(90))
+            {
+                if (MessageRequest.IsCancel(task)) { Own(task); Answer("Okay, I won't send anything."); return; }
+                task = ask.Request.Task(task);
+            }
+        }
         // A dialog was just read out: the name of one of its buttons presses it.
         if (DialogReader.Answer(task) is { } done) { Own(task); Answer(done); return; }
         if (DialogChoice.IsAsking(task)) { Own(task); _ = ReadDialog(); return; }
@@ -286,7 +297,8 @@ public partial class MainWindow : Window
         }
         var teaching = Tutorial.IsDemo(task);
         // A lesson or guide comes before every shortcut; so does a resumed task, or they would redo what is done.
-        var plain = !teaching && !Tutorial.Matches(task) && note == null;
+        var messaging = MessageRequest.IsMessaging(task);   // its words must not set off a camera, drawing or tour
+        var plain = !teaching && !messaging && !Tutorial.Matches(task) && note == null;
         // After a question, "ok" is an answer; otherwise there is nothing to do.
         if (Talk.IsAcknowledgment(task) && !asked) return;
         voice.Stop();
@@ -295,6 +307,13 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
+        if (note == null && MessageRequest.Parse(task) is { } message)
+        {
+            power.Cancel();
+            pending = (message, DateTime.UtcNow);
+            Answer(message.Question);
+            return;
+        }
         if (plain && Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
         if (plain && Wellbeing.Parse(task) is { } care) { Answer(watcher.Perform(care)); ShowHome(); return; }
         if (plain && Agenda.Parse(task, DateTime.Now) is { } item) { _ = DoAgenda(item); return; }
@@ -329,7 +348,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; watcher.Clear(); File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; pending = null; watcher.Clear(); File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }
@@ -356,7 +375,7 @@ public partial class MainWindow : Window
             if (facts.Length > 0) facts = "\n\n" + facts;
 
             string? photo = null;
-            if (Camera.Matches(task))
+            if (!messaging && Camera.Matches(task))
             {
                 hud.Say("Taking a photo… press Esc to cancel");
                 photo = await CameraShot.Take(cancel.Token);
@@ -393,7 +412,7 @@ public partial class MainWindow : Window
                 reply = marks.Summary;
                 speak = false;   // each mark is spoken as it appears
             }
-            else if (!teaching && note == null && Diagram.Matches(task))
+            else if (!teaching && !messaging && note == null && Diagram.Matches(task))
             {
                 // A failure is reported, never handed to the screen agent, which would search the web instead.
                 Chirp.Start(settings.Talk);

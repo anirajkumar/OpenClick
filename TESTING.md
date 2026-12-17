@@ -59,7 +59,8 @@
 42. [ ] "Add test tomorrow at 1pm to my calendar", then "what's on my calendar tomorrow". With classic Outlook it appears in Outlook; without it, OpenClick says it used its own calendar. An event 11 minutes ahead alerts at 10.
 43. [ ] "Remind me to drink water every 2 minutes": it repeats while you work, not while you are away 5 minutes. "Stop reminding me". Add a day-and-time reminder on Settings > Wellbeing a few minutes ahead.
 44. [ ] Tick "Track my computer use", limit 3. Watch 4 different YouTube videos or Shorts in Chrome, Edge and Firefox (10 to 20 s each): one warning. "How many videos today", "how much screen time today".
-45. [ ] Uninstall from Settings > Apps removes it.
+45. [ ] With a test chat open in WhatsApp: "message the person on the screen on WhatsApp". It asks what to say; answer "how is the app doing". It asks approval before sending. Repeat and answer "cancel".
+46. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

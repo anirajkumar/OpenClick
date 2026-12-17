@@ -648,3 +648,34 @@ public class ModeWordingTests
     [InlineData("switch to the normal tab")]
     public void NotASwitch(string said) => Assert.Null(Talk.SwitchRequest(said));
 }
+
+public class MessageRequestTests
+{
+    [Theory]
+    [InlineData("Send a message to Priya on WhatsApp.", "Priya", "WhatsApp")]
+    [InlineData("message the person on the screen on whatsapp", "the person on the screen", "whatsapp")]
+    [InlineData("can you send Sam a whatsapp message", "Sam", "WhatsApp")]
+    [InlineData("reply to him", "him", null)]
+    public void Asks(string said, string to, string? app) => Assert.Equal(new MessageRequest(to, app), MessageRequest.Parse(said));
+
+    [Theory]
+    [InlineData("message Sam saying I'm late")]
+    [InlineData("text Sam how is the app doing")]
+    [InlineData("how is the app doing")]
+    [InlineData("send a message to Sam that I'm late")]
+    [InlineData("open messages")]
+    public void DoesNotAsk(string said) => Assert.Null(MessageRequest.Parse(said));
+
+    [Fact]
+    public void Completed()
+    {
+        var request = new MessageRequest("him", "WhatsApp");
+        Assert.Equal("What should I say to them?", request.Question);
+        var full = request.Task("How is the app doing");
+        Assert.Contains("on the screen", full);
+        Assert.EndsWith("How is the app doing", full);
+        Assert.Null(MessageRequest.Parse(full));
+        Assert.True(MessageRequest.IsMessaging(full));
+        Assert.True(MessageRequest.IsCancel("Never mind."));
+    }
+}
