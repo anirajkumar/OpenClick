@@ -80,10 +80,6 @@
 63. [ ] Setup: after upgrading it appears once with your AI already filled in. Go through all five steps; "Test my voice" shows your words, or says what is wrong. Run it again from the tray menu.
 64. [ ] With Hands-free on, click Talk several times quickly, and toggle Hands-free on and off quickly: no "disposed object" message, and voice still works.
 65. [ ] Setup step 4: "Test my voice". If it hears nothing, send back the whole line it shows (reason, microphone, language). Mute the microphone and try again: it should say no sound.
-66. [ ] Uninstall from Settings > Apps removes it.
-
-The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
-Do not send screenshots that show private information, and never send your API key.
 66. [ ] Type “open a new tab”, “scroll down”, “open notepad”, “quit notepad”, “open youtube in chrome”: each happens at once, with no AI step in the list.
 67. [ ] Say “put this on the left”, “maximize this window”, “open Downloads on the right”, and “open google.com on bottom left and youtube on bottom right”.
 68. [ ] In Notepad, hold Shift + Right Ctrl, speak, release: your words are typed there. Right Ctrl alone still gives a command.
@@ -91,3 +87,7 @@ Do not send screenshots that show private information, and never send your API k
 70. [ ] Same page: set Voice input to English, Hindi or Telugu. Click Talk, speak, pause: it sends by itself and understands you. Tap Right Ctrl briefly: nothing is sent.
 71. [ ] Phone remote: turn it on (allow Private networks in the firewall box), Copy link, open it on a phone on the same Wi-Fi. Try a command, the trackpad and Stop. Turn on HTTPS and screen view and try again.
 72. [ ] Turn the phone remote off: the old link no longer loads. Turn on, press New link: the old link says “Wrong or old link”.
+73. [ ] Uninstall from Settings > Apps removes it.
+
+The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
+Do not send screenshots that show private information, and never send your API key.
