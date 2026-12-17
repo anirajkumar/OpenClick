@@ -122,10 +122,13 @@
               <TextBlock Text="Turn on voice and try it" FontSize="22" FontWeight="Bold"/>
               <TextBlock Margin="0,14,0,0" FontWeight="SemiBold" Text="1. Switch on “Online speech recognition”"/>
               <Button Content="Open speech settings" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SpeechSettingsClicked"/>
-              <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="2. Test it"/>
+              <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="2. The language you speak"/>
+              <ComboBox x:Name="SpeechLanguage" Margin="0,8,0,0" DisplayMemberPath="Item2" SelectedValuePath="Item1" SelectionChanged="LanguageChanged" AutomationProperties.Name="Speech language"/>
+              <Button Content="Open sound settings (choose the microphone)" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="SoundSettingsClicked"/>
+              <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="3. Test it"/>
               <Button x:Name="TestVoice" Content="🎤 Test my voice" HorizontalAlignment="Left" Margin="0,8,0,0" Click="TestVoiceClicked"/>
               <TextBlock x:Name="TestResult" Margin="0,8,0,0" Text="Click it and say “hello OpenClick”."/>
-              <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="3. Choose how to talk"/>
+              <TextBlock Margin="0,16,0,0" FontWeight="SemiBold" Text="4. Choose how to talk"/>
               <TextBlock Style="{StaticResource Note}" Text="Always: click 🎤 Talk, or hold Right Ctrl while you speak."/>
               <CheckBox x:Name="SetupHandsFree" Content="Also hands-free: say “Hey Click”, wait for the sound" Foreground="White" Margin="0,8,0,0"/>
               <Button Content="Play a test reply" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,12,0,0" Click="TestReplyClicked"/>

@@ -79,7 +79,8 @@
 62. [ ] Install the next version over this one, and also uninstall (answer No) then install: the key and settings are still there. %APPDATA%\OpenClick\settings.json contains no readable API key.
 63. [ ] Setup: after upgrading it appears once with your AI already filled in. Go through all five steps; "Test my voice" shows your words, or says what is wrong. Run it again from the tray menu.
 64. [ ] With Hands-free on, click Talk several times quickly, and toggle Hands-free on and off quickly: no "disposed object" message, and voice still works.
-65. [ ] Uninstall from Settings > Apps removes it.
+65. [ ] Setup step 4: "Test my voice". If it hears nothing, send back the whole line it shows (reason, microphone, language). Mute the microphone and try again: it should say no sound.
+66. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

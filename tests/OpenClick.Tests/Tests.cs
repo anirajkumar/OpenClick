@@ -997,3 +997,15 @@ public class ConversationTests
         Assert.Contains("speech language", MicProblem.Explain(1, 0x8004503A, "x"));
     }
 }
+
+public class NothingHeardTests
+{
+    [Fact]
+    public void SaysWhy()
+    {
+        Assert.Contains("too quiet", MicProblem.NothingHeard("TooQuiet"));
+        Assert.Contains("internet", MicProblem.NothingHeard("NetworkFailure"));
+        Assert.StartsWith("I heard nothing", MicProblem.NothingHeard(null));
+        Assert.Contains("Unknown", MicProblem.NothingHeard("Unknown"));
+    }
+}

@@ -22,6 +22,7 @@ internal sealed class Settings
     public bool RememberRecent { get; set; }
     public bool Alerts { get; set; }
     public bool HandsFree { get; set; }
+    public string SpeechLanguage { get; set; } = "";
     public bool Mascot3D { get; set; } = true;
     public bool Floating { get; set; }
     public double? MascotX { get; set; }

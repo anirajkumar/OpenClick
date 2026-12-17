@@ -1,5 +1,6 @@
 // Hold-to-talk with Windows' own dictation.
 using System;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Media.SpeechRecognition;
@@ -16,12 +17,39 @@ internal sealed class Speech : IDisposable
     /// Windows ended listening by itself, after a long silence.
     public event Action? Ended;
 
+    /// A language tag such as "en-US"; empty is Windows' own speech language.
+    public string Language { get; set; } = "";
+    /// What Windows last complained about, if anything.
+    public string? Complaint { get; private set; }
+
+    public static (string Tag, string Name)[] Languages()
+    {
+        try { return SpeechRecognizer.SupportedTopicLanguages.Select(l => (l.LanguageTag, l.DisplayName)).ToArray(); }
+        catch (Exception) { return []; }
+    }
+
+    /// The microphone Windows will use and the language it will listen for.
+    public async Task<string> Describe()
+    {
+        var mic = "unknown";
+        try
+        {
+            var id = Windows.Media.Devices.MediaDevice.GetDefaultAudioCaptureId(Windows.Media.Devices.AudioDeviceRole.Default);
+            mic = (await Windows.Devices.Enumeration.DeviceInformation.CreateFromIdAsync(id)).Name;
+        }
+        catch (Exception) { }
+        var language = Language.Length > 0 ? Language : SpeechRecognizer.SystemSpeechLanguage?.LanguageTag ?? "none";
+        return $"Microphone: {mic}. Speech language: {language}.";
+    }
+
     public async Task Start()
     {
         Dispose();
         heard.Clear();
         guess = "";
-        var next = new SpeechRecognizer();
+        Complaint = null;
+        var next = Language.Length > 0 && SpeechRecognizer.SupportedTopicLanguages.FirstOrDefault(l => l.LanguageTag == Language) is { } chosen
+            ? new SpeechRecognizer(chosen) : new SpeechRecognizer();
         recognizer = next;
         // Stopped or restarted while Windows was still loading: that is not an error.
         try { await Listen(next); }
@@ -40,7 +68,15 @@ internal sealed class Speech : IDisposable
             guess = "";
             Heard?.Invoke(heard.ToString().Trim());
         };
-        next.ContinuousRecognitionSession.Completed += (_, _) => { if (recognizer == next) Ended?.Invoke(); };
+        next.RecognitionQualityDegrading += (_, e) => Complaint = e.Problem.ToString();
+        next.ContinuousRecognitionSession.Completed += (_, e) =>
+        {
+            if (recognizer != next) return;
+            // A timeout is ordinary silence, and Success or a cancel is us stopping it.
+            if (e.Status is not (SpeechRecognitionResultStatus.Success or SpeechRecognitionResultStatus.UserCanceled or SpeechRecognitionResultStatus.TimeoutExceeded))
+                Complaint = e.Status.ToString();
+            Ended?.Invoke();
+        };
         if (recognizer == next) await next.ContinuousRecognitionSession.StartAsync();
     }
 

@@ -366,7 +366,23 @@ public partial class MainWindow : Window
         StepTitle.Text = $"Step {next} of 5";
         PageButton.Content = next == 0 ? "Skip setup" : next == 1 ? "Skip: add a key later" : "‹ Back";
         if (next == 3) _ = CheckMicrophone();
+        if (next == 4)
+        {
+            // WPF binds to properties, so give it ones named like the tuple's.
+            SpeechLanguage.ItemsSource = Speech.Languages().Select(l => Tuple.Create(l.Tag, l.Name)).ToList();
+            SpeechLanguage.SelectedValue = settings.SpeechLanguage;
+        }
     }
+
+    private void LanguageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SpeechLanguage.SelectedValue is not string tag) return;
+        speech.Language = settings.SpeechLanguage = tag;
+        settings.Save();
+    }
+
+    private void SoundSettingsClicked(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo("ms-settings:sound") { UseShellExecute = true });
 
     private void CheckMicClicked(object sender, RoutedEventArgs e) => _ = CheckMicrophone();
 
@@ -378,14 +394,15 @@ public partial class MainWindow : Window
     {
         TestVoice.IsEnabled = false;
         TestVoice.Content = "Listening… say something";
-        using var test = new Speech();
+        using var test = new Speech { Language = settings.SpeechLanguage };
         test.Heard += text => Later(() => TestResult.Text = "Hearing: " + text);
         try
         {
             await test.Start();
             await Task.Delay(6000);
             var heard = await test.Stop();
-            TestResult.Text = heard.Length > 0 ? $"✓ It works. I heard: “{heard}”" : "I heard nothing. Check the microphone step, then try again.";
+            TestResult.Text = (heard.Length > 0 ? $"✓ It works. I heard: “{heard}”" : "✗ " + MicProblem.NothingHeard(test.Complaint))
+                + "\n" + await test.Describe();
         }
         catch (Exception error) { TestResult.Text = MicProblem.Explain(await Speech.Microphones(), (uint)error.HResult, error.Message); }
         TestVoice.Content = "🎤 Test my voice";
@@ -1189,6 +1206,7 @@ public partial class MainWindow : Window
         if (!conversing) tour.Close();   // a conversation must not close what you are looking at
         talkStart = DateTime.Now;
         hud.Say("Listening…");
+        speech.Language = settings.SpeechLanguage;
         listening = speech.Start();
     }
 
@@ -1225,7 +1243,8 @@ public partial class MainWindow : Window
             }
             if (text.Length == 0)
             {
-                Hint.Text = "I didn't catch that. Click Talk and try again.";
+                Hint.Text = MicProblem.NothingHeard(speech.Complaint);
+                Note("Error: " + Hint.Text + " " + await speech.Describe());
                 hud.Say(Hint.Text, 4);
                 return;
             }
