@@ -57,6 +57,9 @@ struct ScreenTour: Equatable {
             .trimmingCharacters(in: CharacterSet(charactersIn: " .?!")) + " "
         if t.hasPrefix(" open ") || [" 3d ", " three d ", " 3 d "].contains(where: { t.contains($0) }) { return false }
         if t.contains(" show me where ") || t.contains(" point out ") { return true }
+        // "Mark and show me", "show me by circling it".
+        if t.range(of: #"\b(mark|circle)( it| that| them| those)? and show me\b|\bshow me by (marking|circling|highlighting)\b|\b(mark|circle) (it|that|them) for me\b"#,
+                   options: .regularExpression) != nil { return true }
         let asks = ["explain", "walk me through", "describe", "annotate", "circle", "highlight", "mark"]
         let start = [" ", " please ", " can you "]
         guard asks.contains(where: { verb in start.contains { t.hasPrefix($0 + verb + " ") } }) else { return false }

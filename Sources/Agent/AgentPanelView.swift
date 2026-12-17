@@ -120,6 +120,7 @@ final class AgentWindowController {
 
     private var pendingMessage: (MessageRequest, Date)?
     private var wrongChat: (DirectMessage, Date)?
+    private var pendingReminder: (when: Date?, asked: Date)?
 
     private func startTask(_ text: String) {
         let key = ComputerUseAgent.storedAPIKey()
@@ -288,7 +289,7 @@ final class AgentWindowController {
             }
             // The words for a message asked for a moment ago.
             AppLog.write("heard", text)
-            var text = DirectMessage.heard(text)
+            var text = DirectMessage.heard(WakeWord.strip(text))
             if CameraShot.shared.isOpen, CameraRequest.isClose(text) {
                 CameraShot.shared.close()
                 self.say("Camera closed.")
@@ -394,8 +395,18 @@ final class AgentWindowController {
                 return
             }
             // Calendar and reminders stay on the Mac: no key, no AI.
-            if let request = Agenda.parse(text) {
+            // The answer to "What should I remind you about?".
+            var request = Agenda.parse(text)
+            if let waiting = self.pendingReminder {
+                self.pendingReminder = nil
+                if Date().timeIntervalSince(waiting.asked) < 90, request == nil {
+                    if MessageRequest.isCancel(text) { self.say("Okay, no reminder."); return }
+                    request = Agenda.answer(text, when: waiting.when)
+                }
+            }
+            if let request {
                 SystemControl.forget()
+                if case .askWhat(let when) = request { self.pendingReminder = (when, Date()) }
                 Task { @MainActor in
                     let reply = await AgendaControl.shared.perform(request)
                     self.say(reply)

@@ -5,7 +5,17 @@ enum Agenda: Equatable {
     case remind(title: String, when: Date?)
     case event(title: String, when: Date?)
     case events(days: ClosedRange<Int>)   // 0 is today
-    case reminders
+    case reminders(day: Int?)   // nil: all of them; 0 today, 1 tomorrow
+    case askWhat(when: Date?)   // "set a reminder", with nothing to remind about
+
+    /// The answer to "What should I remind you about?".
+    static func answer(_ said: String, when: Date?, now: Date = Date()) -> Agenda {
+        let text = said.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
+        guard case .remind(let title, let new)? = parse("remind me to " + text, now: now) else {
+            return .remind(title: text, when: when)
+        }
+        return .remind(title: title, when: new ?? when)
+    }
 
     static func parse(_ raw: String, now: Date = Date()) -> Agenda? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
@@ -14,18 +24,21 @@ enum Agenda: Equatable {
         func has(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
 
         // It has to be about your own day: "meeting notes" or "the events page" are something else.
-        let mine = #"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$))\b"#
-        if has(#"^(what|show|read|tell me|do i have)\b"#) && has(mine) {
-            return .events(days: has(#"\btomorrow\b"#) ? 1...1 : has(#"\bweek\b"#) ? 0...6 : 0...0)
+        let mine = #"\b(my (calendar|schedule|agenda)|do i have\b.*\b(meetings?|events?|appointments?)|(meetings|events|appointments)( do i have| (for )?(today|tomorrow|this week)|$)|my (next|upcoming) (meeting|event|appointment))\b"#
+        if has(#"^(what|what's|when|when's|show|read|tell me|do i have)\b"#) && has(mine) {
+            return .events(days: has(#"\btomorrow\b"#) ? 1...1 : has(#"\b(week|next|upcoming)\b"#) ? 0...6 : 0...0)
         }
-        if has(#"^(what|show|read|list|tell me)\b.*\breminders\b"#) { return .reminders }
+        if has(#"^(what|what's|when|when's|which|any|show|read|list|tell me|check|do i have|is there)\b.*\breminders?\b"#) {
+            return .reminders(day: has(#"\btomorrow\b"#) ? 1 : has(#"\btoday\b"#) ? 0 : nil)
+        }
 
         if has(#"^(remind me|(set|add|create) a reminder)\b"#) {
             var (rest, when) = split(text, now: now)
             rest = strip(rest, #"^(remind me|(set|add|create) a reminder)\b"#)
             rest = strip(rest, #"^\s*(to|about|that|for)\b"#)
             rest = tidy(rest)
-            return .remind(title: rest.isEmpty ? "Reminder" : rest, when: when)
+            if ["", "reminder", "something", "me", "a"].contains(rest.lowercased()) { return .askWhat(when: when) }
+            return .remind(title: rest, when: when)
         }
         let adds = has(#"^(add|create|put|schedule|book|set up)\b"#)
         if adds && has(#"\b(to|on|in|into) (my |the )?calendar\b"#) || has(#"^(add|create|schedule|book|set up) (an? )?(meeting|event|appointment)\b"#) {

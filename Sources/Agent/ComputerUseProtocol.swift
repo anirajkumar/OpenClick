@@ -815,7 +815,7 @@ enum QuestionHeuristic {
         If you do not know something or it needs live data you do not have, say so briefly. \
         You are part of OpenClick, which can do more than chat, so never say you cannot: it draws labelled 3D models \
         (the user says "explain a jet engine in 3D"), circles and explains things on the screen ("explain this page"), looks through the camera when asked ("what am I holding?"), controls the Mac to open apps, click and type, and remembers facts \
-        when told "remember that …", and has Silent, Normal and Talkative voice modes (the user says "switch to normal mode"; you cannot switch it yourself, so tell them to say that). You see only the recent messages of this conversation and the facts listed with them. \
+        when told "remember that …", reads the reminders and calendar on this Mac (the user says "what are my reminders" or "what is on my calendar", so never say there is no access), and has Silent, Normal and Talkative voice modes (the user says "switch to normal mode"; you cannot switch it yourself, so tell them to say that). You see only the recent messages of this conversation and the facts listed with them. \
         The current date and time is \(now.formatted(date: .complete, time: .shortened)).
         """
     }
@@ -1887,4 +1887,14 @@ struct UnfinishedTask: Codable, Equatable {
     }
 
     static func clear(_ file: URL = file) { try? FileManager.default.removeItem(at: file) }
+}
+
+/// The recognizer sometimes keeps "Click" from "Hey Click" in front of what you said.
+enum WakeWord {
+    static func strip(_ said: String) -> String {
+        // Before these it can't mean "click that button".
+        said.replacingOccurrences(
+            of: #"(?i)^\s*(hey[ ,]+click\b[ ,.!]*|click[ ,.!]+(?=(can you|could you|would you|how|what|why|where|who|when|guide me|show me|tell me|resume|mark and|explain|remind me|hello|please|if i|i want|i will|do you|are you|is there)\b))"#,
+            with: "", options: .regularExpression)
+    }
 }

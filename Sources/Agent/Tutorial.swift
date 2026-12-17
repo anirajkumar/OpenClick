@@ -48,6 +48,8 @@ struct Tutorial: Equatable {
         let asks = opening + #"(guide me|how (to|do (i|you|we)|can (i|we)|should i)|where (do|can) (i|we)|where to (check|find|change|see)|show me where|(give me )?(a )?(tutorial|step by step)|walk me through how|what are the steps)\b"#
         // "How do I cook rice" wants an answer, not a guide over your screen.
         let asked = t.range(of: opening + #"(guide me|show me where|walk me through how)\b"#, options: .regularExpression) != nil
+        // "How do I switch sessions, can you guide me": the ask comes last.
+        if t.range(of: #"\b(can|could) you guide me( through (it|that|this))?$"#, options: .regularExpression) != nil { return !isDemo(task) }
         return !isDemo(task) && t.range(of: asks, options: .regularExpression) != nil
             && (asked || t.range(of: onComputer, options: .regularExpression) != nil)
             && t.range(of: #"\bhow (to|do (i|you)) (say|pronounce|spell)\b"#, options: .regularExpression) == nil

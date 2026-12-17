@@ -61,11 +61,32 @@ final class AgendaControl {
             let found = events(days.lowerBound == 0 ? Date() : from, to)
             guard !found.isEmpty else { return "Nothing on your calendar then." }
             return "You have \(found.count): " + found.prefix(8).map { "\($0.title ?? "Untitled") at \(say($0.startDate))" }.joined(separator: ", ") + "."
-        case .reminders:
+        case .askWhat:
+            return "What should I remind you about, and when?"
+        case .reminders(let day):
             guard await access(.reminder) else { return Self.denied }
             let open = await openReminders(dueBy: nil)
             guard !open.isEmpty else { return "You have no open reminders." }
-            return "You have \(open.count): " + open.prefix(8).map { $0.title ?? "Untitled" }.joined(separator: ", ") + "."
+            func names(_ list: [EKReminder]) -> String { list.prefix(8).map { $0.title ?? "Untitled" }.joined(separator: ", ") }
+            guard let day else {
+                let upcoming = open.compactMap { reminder in
+                    reminder.dueDateComponents.flatMap(Calendar.current.date(from:)).map { (reminder, $0) }
+                }.filter { $0.1 > Date() }.sorted { $0.1 < $1.1 }
+                guard !upcoming.isEmpty else { return "Nothing is coming up. You have \(open.count) open, including: \(names(open))." }
+                let next = upcoming.prefix(3).map { "\($0.0.title ?? "Untitled"), \(say($0.1))" }.joined(separator: "; ")
+                return "Coming up: \(next). You have \(open.count) open in all."
+            }
+            let calendar = Calendar.current
+            let start = calendar.date(byAdding: .day, value: day, to: calendar.startOfDay(for: Date())) ?? Date()
+            let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+            let dated = open.compactMap { reminder in
+                reminder.dueDateComponents.flatMap(calendar.date(from:)).map { (reminder, $0) }
+            }
+            let due = dated.filter { $0.1 >= start && $0.1 < end }.map(\.0)
+            let overdue = day == 0 ? dated.filter { $0.1 < start }.count : 0
+            let when = day == 0 ? "today" : "tomorrow"
+            let older = overdue == 0 ? "" : " You also have \(overdue) overdue."
+            return (due.isEmpty ? "Nothing is due \(when)." : "\(due.count) due \(when): \(names(due)).") + older
         }
     }
 

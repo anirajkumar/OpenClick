@@ -98,6 +98,8 @@ If a task is cut off (you moved the mouse, pressed Esc, or OpenClick restarted),
 
 With "Remember my recent tasks" on, the first request of each day condenses earlier days into a short summary (one small AI call), so the history stays short.
 
+Say "set a reminder" and OpenClick asks what and when. "My reminders for today" reads only what is due today and counts the overdue ones.
+
 ## Camera
 
 Say "what am I holding?", "how do I look?" or "use the camera …". The preview stays open until you close it (see above); when your question opens it, it counts down from three. Only the photos taken when you ask are sent to your AI provider and are not saved. macOS asks for camera permission the first time.

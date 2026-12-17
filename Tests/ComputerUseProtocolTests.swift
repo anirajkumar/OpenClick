@@ -28,6 +28,7 @@ enum ComputerUseProtocolTests {
         testOfflineVoice()
         testLogAndChat()
         testCameraFlow()
+        testFromTheLog()
         testDailyCompaction()
         testUnfinishedTask()
         testWhatsAppActions()
@@ -727,6 +728,14 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(memory.toCompact(today: "2026-01-02") == nil, "once a day")
     }
 
+    private static func testFromTheLog() {
+        TestSupport.expect(WakeWord.strip("Click resume") == "resume" && WakeWord.strip("Click can you guide me") == "can you guide me", "wake word")
+        TestSupport.expect(WakeWord.strip("click Send") == "click Send" && WakeWord.strip("click the OK button") == "click the OK button", "real clicks")
+        TestSupport.expect(ScreenTour.matches("Can you mark and show me") && ScreenTour.matches("show me by circling it")
+            && !ScreenTour.matches("mark this email as read"), "mark and show")
+        TestSupport.expect(Tutorial.matches("If I have to switch sessions how do I do that can you guide me"), "guide asked last")
+    }
+
     private static func testCameraFlow() {
         TestSupport.expect(CameraRequest.matches("Can you see me?") && CameraRequest.isOpeningOnly("Can you see me?"), "open and wait")
         TestSupport.expect(!CameraRequest.isOpeningOnly("what am I holding") && CameraRequest.isAboutView("what is this"), "asking takes a photo")
@@ -842,7 +851,17 @@ enum ComputerUseProtocolTests {
             TestSupport.expect(title == "Lunch with Priya" && when != nil, "event: \(title)")
         } else { TestSupport.expect(false, "event") }
         TestSupport.expect(Agenda.parse("what's on my calendar tomorrow") == .events(days: 1...1), "list")
-        TestSupport.expect(Agenda.parse("show my reminders") == .reminders, "reminders")
+        TestSupport.expect(Agenda.parse("show my reminders") == .reminders(day: nil), "reminders")
+        TestSupport.expect(Agenda.parse("What are my reminders for today") == .reminders(day: 0), "today's")
+        for said in ["What's my upcoming reminder", "when is my next reminder", "do I have any reminder"] {
+            TestSupport.expect(Agenda.parse(said) == .reminders(day: nil), "one reminder: \(said)")
+        }
+        TestSupport.expect(Agenda.parse("what's my next meeting") == .events(days: 0...6), "next meeting")
+        for said in ["Set a reminder", "Can you add a reminder"] {
+            TestSupport.expect(Agenda.parse(said) == .askWhat(when: nil), "asks what: \(said)")
+        }
+        TestSupport.expect(Agenda.parse("set a reminder in 10 minutes", now: now) == .askWhat(when: now.addingTimeInterval(600)), "keeps the time")
+        TestSupport.expect(Agenda.answer("call Sam.", when: now, now: now) == .remind(title: "call Sam", when: now), "answer")
         for said in ["open Calendar", "how do I add an event to my calendar", "add this to my notes", "remember that I like tea"] {
             TestSupport.expect(Agenda.parse(said) == nil, "not agenda: \(said)")
         }
