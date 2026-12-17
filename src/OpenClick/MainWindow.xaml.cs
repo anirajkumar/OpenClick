@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -198,6 +199,8 @@ public partial class MainWindow : Window
         Note("Task: " + task);
 
         // Handled on this PC: no model, nothing sent.
+        if (Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
+        if (UsageQuestion.Parse(task) is { } usage) { AnswerUsage(usage); return; }
         if (PcCommands.Parse(task) is { } system)
         {
             _ = RunSystem(system);
@@ -246,7 +249,7 @@ public partial class MainWindow : Window
             Hide();   // give focus back to the app you were in
             hud.Say("Working… press Esc to stop");
             await Task.Delay(350, cancel.Token);
-            var client = new ModelClient(current);
+            var client = new ModelClient(current) { Used = Count };
             void Progress(string line) => Later(() => { Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
             var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(5) ? earlier : "";
@@ -333,6 +336,31 @@ public partial class MainWindow : Window
         var what = command == SystemCommand.ShutDown ? "shut down" : command == SystemCommand.Restart ? "restart" : "sign you out";
         // Spoken aloud, but never heard back: the microphone only opens on Right Ctrl, which stops speech first.
         Answer($"Should I {what}? You have thirty seconds to answer.");
+        ShowHome();
+    }
+
+    private readonly object counting = new();
+
+    private void Count(string model, string reply)
+    {
+        lock (counting)
+        {
+            try
+            {
+                var log = Store.Read<UsageLog>(Settings.UsageFile) ?? new();
+                log.Add(reply, model, DateTime.Now);
+                Store.Write(Settings.UsageFile, log);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // a lost count must not stop the task
+        }
+    }
+
+    private void AnswerUsage(UsageQuestion question)
+    {
+        var reply = question.Answer(Store.Read<UsageLog>(Settings.UsageFile) ?? new(), settings.Current.Provider.ToString(),
+            settings.Current.Model, DateTime.Now, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek);
+        Answer(reply, speak: false);
+        _ = voice.Say(reply.Split('\n')[0], settings.Talk);
         ShowHome();
     }
 

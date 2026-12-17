@@ -11,6 +11,9 @@ public class ModelClient(ModelSettings settings, HttpMessageHandler? handler = n
     // No redirects: a redirect must never carry the key to another host.
     private readonly HttpClient http = new(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(180) };
 
+    /// (model, reply) after each successful request, for counting tokens.
+    public Action<string, string>? Used { get; init; }
+
     public async Task<string> Send(string body, Action<string> onRetry, CancellationToken cancel)
     {
         var claude = settings.Provider == ProviderKind.Claude;
@@ -54,7 +57,13 @@ public class ModelClient(ModelSettings settings, HttpMessageHandler? handler = n
             {
                 var reply = claude ? data : ChatCompletions.Response(data);
                 if (!response.IsSuccessStatusCode) Protocol.ParseResponse(reply);   // throws the service's own message
-                if (response.IsSuccessStatusCode) return reply;
+                if (response.IsSuccessStatusCode)
+                {
+                    var asked = claude ? System.Text.Json.Nodes.JsonNode.Parse(body)?["model"]?.ToString() ?? settings.Model
+                        : $"{settings.Provider}/{settings.Model}";
+                    Used?.Invoke(asked, reply);
+                    return reply;
+                }
             }
             catch (ApiException) when (!response.IsSuccessStatusCode && !data.TrimStart().StartsWith('{') && !data.TrimStart().StartsWith('[')) { }
             throw new ApiException($"The AI service answered with error {status}.");

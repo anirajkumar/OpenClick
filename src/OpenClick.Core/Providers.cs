@@ -198,6 +198,17 @@ public static class ChatCompletions
         }
         var stop = Str(choices[0]!["finish_reason"]) == "content_filter" || Str(message["refusal"]) != null ? "refusal"
             : usedTools ? "tool_use" : "end_turn";
-        return new JsonObject { ["content"] = content, ["stop_reason"] = stop }.ToJsonString();
+        var result = new JsonObject { ["content"] = content, ["stop_reason"] = stop };
+        if (root["usage"] is JsonObject used)
+        {
+            static int Number(JsonNode? n) => n is JsonValue v && v.TryGetValue(out int i) ? i : 0;
+            var cached = Number((used["prompt_tokens_details"] as JsonObject)?["cached_tokens"]);
+            result["usage"] = new JsonObject
+            {
+                ["input_tokens"] = Math.Max(0, Number(used["prompt_tokens"]) - cached),
+                ["output_tokens"] = Number(used["completion_tokens"]), ["cache_read_input_tokens"] = cached,
+            };
+        }
+        return result.ToJsonString();
     }
 }

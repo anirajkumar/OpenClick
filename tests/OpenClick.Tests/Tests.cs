@@ -382,3 +382,48 @@ public class DialogChoiceTests
         Assert.False(DialogChoice.IsAsking("what does this page say"));
     }
 }
+
+public class UsageTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);   // a Thursday
+
+    [Theory]
+    [InlineData("How much money has the API used today?", UsageKind.Cost, UsagePeriod.Today)]
+    [InlineData("tokens used this week", UsageKind.Tokens, UsagePeriod.Week)]
+    [InlineData("usage report for last month", UsageKind.Breakdown, UsagePeriod.LastMonth)]
+    [InlineData("how much have I spent yesterday", UsageKind.Cost, UsagePeriod.Yesterday)]
+    [InlineData("how many API requests so far", UsageKind.Requests, UsagePeriod.All)]
+    public void Questions(string said, UsageKind kind, UsagePeriod period) =>
+        Assert.Equal(new UsageQuestion(kind, period), UsageQuestion.Parse(said));
+
+    [Theory]
+    [InlineData("how much money is a flight to Pune")]
+    [InlineData("open the API documentation")]
+    public void OrdinaryTasksGoToTheAssistant(string said) => Assert.Null(UsageQuestion.Parse(said));
+
+    [Fact]
+    public void CountsAndPrices()
+    {
+        var log = new UsageLog();
+        var reply = """{"usage":{"input_tokens":1000000,"output_tokens":1000000}}""";
+        log.Add(reply, "claude-haiku-5-5", Now);
+        log.Add(reply, "claude-haiku-5-5", Now.AddDays(-1));
+        var today = new UsageQuestion(UsageKind.Cost).Answer(log, "Claude", "m", Now);
+        Assert.StartsWith("AI usage today: about $0.60. That's 1 request and 2,000,000 tokens.", today);
+        Assert.Contains("$1.20", new UsageQuestion(UsageKind.Cost, UsagePeriod.Week).Answer(log, "Claude", "m", Now));
+        log.Add(reply, "OpenAI/unknown", Now);
+        Assert.Contains("plus models I have no price for", new UsageQuestion(UsageKind.Cost).Answer(log, "Claude", "m", Now));
+        Assert.DoesNotContain("$", new UsageQuestion(UsageKind.Last).Answer(log, "Claude", "m", Now));
+        log.Add("not json", "x", Now);
+        Assert.True(Help.Matches("What can you do?"));
+    }
+
+    [Fact]
+    public void OtherProvidersReportTokens()
+    {
+        var reply = ChatCompletions.Response("""{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":4}}}""");
+        var log = new UsageLog();
+        log.Add(reply, "OpenAI/x", Now);
+        Assert.Equal(new Count(1, 6, 2, 4, 0), log.Last);
+    }
+}

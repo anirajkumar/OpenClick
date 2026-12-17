@@ -48,7 +48,8 @@
 32. [ ] With Wi-Fi off, hold Right Ctrl and speak: note whether voice works (we expect it needs the internet).
 33. [ ] In Notepad, type something unsaved and close it. Type "what does this dialog say": it reads the question and buttons. Say a button's name: it is pressed. "yes" alone presses nothing.
 34. [ ] With that unsaved Notepad open, "restart" then "yes": note whether OpenClick reads the dialog, or Windows closes OpenClick or shows its own blocking screen first.
-35. [ ] Uninstall from Settings > Apps removes it.
+35. [ ] After a few AI tasks, type "how much have I spent today" and "usage report for this month": numbers appear, with no new AI call. "What can you do" lists these.
+36. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
