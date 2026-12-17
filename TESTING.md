@@ -56,7 +56,9 @@
 40. [ ] Start a longer task, move the mouse, then type or say "resume": it carries on without repeating finished steps.
 41. [ ] Tick "Remind me about events and reminders". "Remind me to stretch in 2 minutes": a card appears and is spoken, once. "Show my reminders", "clear my reminders".
 42. [ ] "Add test tomorrow at 1pm to my calendar", then "what's on my calendar tomorrow". With classic Outlook it appears in Outlook; without it, OpenClick says it used its own calendar. An event 11 minutes ahead alerts at 10.
-43. [ ] Uninstall from Settings > Apps removes it.
+43. [ ] "Remind me to drink water every 2 minutes": it repeats while you work, not while you are away 5 minutes. "Stop reminding me". Add a day-and-time reminder on Settings > Wellbeing a few minutes ahead.
+44. [ ] Tick "Track my computer use", limit 3. Watch 4 different YouTube videos or Shorts in Chrome, Edge and Firefox (10 to 20 s each): one warning. "How many videos today", "how much screen time today".
+45. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

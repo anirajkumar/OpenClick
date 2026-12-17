@@ -566,3 +566,43 @@ public class AgendaTests
         Assert.Empty(list.Due(Now));
     }
 }
+
+public class WellbeingTests
+{
+    [Theory]
+    [InlineData("remind me to drink water every 30 minutes", "drink water", 30)]
+    [InlineData("Remind me to stand up every hour.", "stand up", 60)]
+    [InlineData("remind me to blink every half an hour", "blink", 30)]
+    public void Intervals(string said, string title, int minutes) =>
+        Assert.Equal(new Wellbeing(WellbeingKind.Every, title, minutes), Wellbeing.Parse(said));
+
+    [Fact]
+    public void Weekly()
+    {
+        var made = Wellbeing.Parse("remind me to exercise every Monday and Thursday at 7 am")!;
+        Assert.Equal(("exercise", "Mon, Thu at 7:00"), (made.Title, made.Schedule!.Text));
+        Assert.Equal("weekdays at 9:30", Wellbeing.Parse("remind me every weekday at 9:30 to stretch")!.Schedule!.Text);
+        Assert.True(made.Schedule.IsDue(new DateTime(2026, 12, 17, 7, 5, 0)));    // a Thursday
+        Assert.False(made.Schedule.IsDue(new DateTime(2026, 12, 17, 7, 15, 0)));
+        Assert.Null(Wellbeing.Parse("remind me to call Sam on Friday at 5pm"));
+    }
+
+    [Fact]
+    public void Others()
+    {
+        Assert.Null(Wellbeing.Parse("stop reminding me")!.Title);
+        Assert.Equal("drink water", Wellbeing.Parse("stop reminding me to drink water")!.Title);
+        Assert.Equal(WellbeingKind.ScreenTime, Wellbeing.Parse("how much screen time today")!.Kind);
+        Assert.Equal(WellbeingKind.Videos, Wellbeing.Parse("how many reels have I seen")!.Kind);
+        Assert.Null(Wellbeing.Parse("show my reminders"));
+        Assert.Equal("youtube.com/abc", Wellbeing.VideoId("youtube.com/watch?v=abc&t=2"));
+        Assert.Equal("instagram.com/xy", Wellbeing.VideoId("https://www.instagram.com/reels/xy/"));
+        Assert.Null(Wellbeing.VideoId("youtube.com/results?search_query=a"));
+        Assert.Null(Wellbeing.VideoId("evilyoutube.com/shorts/a"));
+        Assert.Equal([6, 11], Enumerable.Range(1, 15).Where(n => Wellbeing.Warns(n, 5)));
+        var day = new Day();
+        Assert.True(day.Watched("a"));
+        Assert.False(day.Watched("a"));
+        Assert.DoesNotContain("a", day.Videos);
+    }
+}

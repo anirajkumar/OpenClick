@@ -158,6 +158,7 @@ public static class Help
         • Guides: "how do I ...", then "next", "back", "repeat", "show me", "you do it", "close the guide"
         • Lessons: "show me how to ..." does it while explaining, then "let me try"; "resume" after a stop
         • Calendar, without AI: "remind me to call Sam at 5pm", "add lunch tomorrow at 1pm to my calendar", "what's on my calendar this week", "show my reminders", "clear my reminders"
+        • Wellbeing, without AI: "remind me to stand up every 45 minutes", "remind me to stretch every weekday at 9:30", "stop reminding me", "how much screen time today", "how many videos today"
         • With AI: tasks on screen, "explain this page", "explain a jet engine in 3D", "what am I holding?"
         """;
 }

@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private readonly OfflineOverlay offline;
     private readonly GuideWindow guide;
     private readonly Calendar calendar;
+    private readonly Watcher watcher;
     // Kept in memory only: a task stopped partway, and the lesson last taught.
     private (string Task, List<string> Done)? interrupted;
     private string? lesson;
@@ -57,6 +58,7 @@ public partial class MainWindow : Window
         tour = new(voice);
         calendar = new(line => _ = voice.Say(line, settings.Talk));
         calendar.Alerts(Settings.Load().Alerts);
+        watcher = new(calendar.Alert);
         guide = new(Follow, mark => tour.Show(new ScreenTour("", [mark]), settings.Talk, quiet: true), () => tour.Close(),
             line => _ = voice.Say(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
@@ -112,6 +114,7 @@ public partial class MainWindow : Window
         PointerChoice.ItemsSource = new[] { "sensitive", "standard", "assistive" };
         PointerChoice.SelectedItem = settings.Pointer;
         Fill();
+        FillCare();
         ShowPage(0);
         Home.Visibility = Visibility.Collapsed;
         Setup.Visibility = Visibility.Visible;
@@ -172,7 +175,7 @@ public partial class MainWindow : Window
 
     private int page;
 
-    private void PageClicked(object sender, RoutedEventArgs e) => ShowPage((page + 1) % 3);
+    private void PageClicked(object sender, RoutedEventArgs e) => ShowPage((page + 1) % 4);
 
     private void ShowPage(int next)
     {
@@ -180,7 +183,57 @@ public partial class MainWindow : Window
         PageAI.Visibility = page == 0 ? Visibility.Visible : Visibility.Collapsed;
         PageMore.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
         PageSafety.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : "‹ Back to your AI";
+        PageCare.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : page == 2 ? "Wellbeing ›" : "‹ Back to your AI";
+    }
+
+    private static readonly (string Title, int Minutes)[] Presets = [("drink water", 60), ("stand up", 45), ("rest your eyes", 20)];
+    private bool filling;
+
+    private void FillCare()
+    {
+        filling = true;
+        CheckBox[] boxes = [Water, Stand, Eyes];
+        for (var i = 0; i < boxes.Length; i++) boxes[i].IsChecked = watcher.Care.Nudges.ContainsKey(Presets[i].Title);
+        Track.IsChecked = watcher.Care.Track;
+        Limit.ItemsSource = new[] { 3, 5, 10, 15, 20 };
+        Limit.SelectedItem = watcher.Care.VideoLimit;
+        if (Days.Children.Count == 0)
+            foreach (var day in Enum.GetValues<DayOfWeek>())
+                Days.Children.Add(new CheckBox { Content = day.ToString()[..3], Tag = day, Foreground = Brushes.White, Margin = new(0, 0, 10, 6) });
+        Set.Children.Clear();
+        foreach (var (title, text) in watcher.Lines().ToList())
+        {
+            var remove = new Button { Content = "Remove  " + text, Padding = new(10, 4, 10, 4), Margin = new(0, 0, 0, 4), Background = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)) };
+            remove.Click += (_, _) => { watcher.Care.Nudges.Remove(title); watcher.Care.Schedules.Remove(title); watcher.Save(); FillCare(); };
+            Set.Children.Add(remove);
+        }
+        filling = false;
+    }
+
+    private void CareChanged(object sender, RoutedEventArgs e)
+    {
+        if (filling) return;
+        CheckBox[] boxes = [Water, Stand, Eyes];
+        var i = Array.IndexOf(boxes, sender);
+        if (i >= 0 && boxes[i].IsChecked == true) watcher.Care.Nudges[Presets[i].Title] = Presets[i].Minutes;
+        else if (i >= 0) watcher.Care.Nudges.Remove(Presets[i].Title);
+        if (sender == Track) { watcher.Care.Track = Track.IsChecked == true; if (!watcher.Care.Track) watcher.Clear(); }
+        if (Limit.SelectedItem is int limit) watcher.Care.VideoLimit = limit;
+        watcher.Save();
+        FillCare();
+    }
+
+    private void AddSchedule(object sender, RoutedEventArgs e)
+    {
+        var title = NudgeTitle.Text.Trim().ToLowerInvariant();
+        var days = Days.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (DayOfWeek)c.Tag).ToArray();
+        if (title.Length == 0 || days.Length == 0 || !TimeSpan.TryParse(NudgeTime.Text.Trim(), CultureInfo.InvariantCulture, out var at)
+            || at < TimeSpan.Zero || at >= TimeSpan.FromDays(1) || !NudgeTime.Text.Contains(':'))
+        { NudgeProblem.Text = "Type what, tick at least one day, and give the time like 09:30 or 18:00."; return; }
+        NudgeProblem.Text = NudgeTitle.Text = "";
+        watcher.Perform(new Wellbeing(WellbeingKind.Weekly, title, Schedule: new Schedule(days, at.Hours, at.Minutes)));
+        FillCare();
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();
@@ -243,6 +296,7 @@ public partial class MainWindow : Window
 
         // Handled on this PC: no model, nothing sent.
         if (plain && Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
+        if (plain && Wellbeing.Parse(task) is { } care) { Answer(watcher.Perform(care)); ShowHome(); return; }
         if (plain && Agenda.Parse(task, DateTime.Now) is { } item) { _ = DoAgenda(item); return; }
         if (plain && UsageQuestion.Parse(task) is { } usage) { AnswerUsage(usage); return; }
         if (PcCommands.Parse(task) is { } system)
@@ -275,7 +329,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { interrupted = null; lesson = null; watcher.Clear(); File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }

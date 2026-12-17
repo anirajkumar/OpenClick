@@ -7,7 +7,7 @@ A port of [OpenClick for Mac](https://github.com/anirajkumar/OpenClick). Also he
 normal and talkative modes; local memory; screen walkthroughs; 3D explanations (the last 20 are saved);
 a small mascot beside the pointer while it uses the mouse;
 camera questions ("what am I holding?"); PC commands that work offline (shut down, restart, sleep,
-sign out, Wi-Fi, Bluetooth and Nearby Sharing settings), and a sad mascot when the internet drops; reading a dialog aloud and pressing the button you name; AI usage and estimated cost, answered on the PC from token counts; a Safety page, with a countdown card before it sends, deletes, pays or types a password; "how do I" guides that follow your clicks, speaking each next step and circling it on screen; reminders and calendar (its own list, plus classic Outlook); "show me how to" lessons that do it while explaining, and "resume" after a stop. Not yet here: wake word, instant commands, phone remote.
+sign out, Wi-Fi, Bluetooth and Nearby Sharing settings), and a sad mascot when the internet drops; reading a dialog aloud and pressing the button you name; AI usage and estimated cost, answered on the PC from token counts; a Safety page, with a countdown card before it sends, deletes, pays or types a password; "how do I" guides that follow your clicks, speaking each next step and circling it on screen; reminders and calendar (its own list, plus classic Outlook); repeating wellbeing nudges, and opt-in screen time and video limits; "show me how to" lessons that do it while explaining, and "resume" after a stop. Not yet here: wake word, instant commands, phone remote.
 
 ## Build
 

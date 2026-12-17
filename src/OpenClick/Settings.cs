@@ -29,6 +29,8 @@ internal sealed class Settings
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenClick", name);
 
     private static string Path_ => InFolder("settings.json");
+    public static string CareFile => InFolder("wellbeing.json");
+    public static string DayFile => InFolder("today.json");
     public static string AgendaFile => InFolder("agenda.json");
     public static string UsageFile => InFolder("usage.json");
     public static string MemoryFile => InFolder("memory.json");

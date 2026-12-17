@@ -88,7 +88,7 @@ internal sealed class Calendar
         if (lines.Count > 0) Alert(string.Join("\n", lines));
     }
 
-    private void Alert(string text)
+    public void Alert(string text)
     {
         card?.Close();
         card = new Window

@@ -69,6 +69,26 @@
             <ComboBox x:Name="PointerChoice" AutomationProperties.Name="Pointer tolerance"/>
             <TextBlock Style="{StaticResource Note}" Text="How far you can move the mouse before the task stops. Esc always stops it."/>
           </StackPanel>
+          <StackPanel x:Name="PageCare" Visibility="Collapsed">
+            <TextBlock Text="Wellbeing" FontSize="22" FontWeight="Bold"/>
+            <TextBlock Style="{StaticResource Note}" Text="Changes here apply at once. Or say “remind me to drink water every 30 minutes”."/>
+            <CheckBox x:Name="Water" Content="Drink water every hour" Foreground="White" Margin="0,8,0,0" Click="CareChanged"/>
+            <CheckBox x:Name="Stand" Content="Stand up every 45 minutes" Foreground="White" Margin="0,6,0,0" Click="CareChanged"/>
+            <CheckBox x:Name="Eyes" Content="Rest your eyes every 20 minutes" Foreground="White" Margin="0,6,0,0" Click="CareChanged"/>
+            <TextBlock Text="On chosen days" FontWeight="SemiBold" Margin="0,12,0,4"/>
+            <TextBox x:Name="NudgeTitle" AutomationProperties.Name="Remind me to"/>
+            <WrapPanel x:Name="Days" Margin="0,8,0,0"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Add" Padding="14,6" Margin="8,0,0,0" Click="AddSchedule"/>
+              <TextBox x:Name="NudgeTime" Text="09:00" AutomationProperties.Name="Time"/>
+            </DockPanel>
+            <TextBlock x:Name="NudgeProblem" Foreground="#FF7B7B"/>
+            <StackPanel x:Name="Set" Margin="0,4,0,0"/>
+            <CheckBox x:Name="Track" Content="Track my computer use" Foreground="White" Margin="0,10,0,0" Click="CareChanged"/>
+            <TextBlock Style="{StaticResource Note}" Text="App time and a video count for today, kept on this PC. Videos are read from the browser's address bar."/>
+            <TextBlock Text="Warn after this many videos a day" Margin="0,8,0,4"/>
+            <ComboBox x:Name="Limit" SelectionChanged="CareChanged" AutomationProperties.Name="Video limit"/>
+          </StackPanel>
         </Grid>
       </Viewbox>
     </DockPanel>
