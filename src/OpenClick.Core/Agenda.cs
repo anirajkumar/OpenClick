@@ -1,0 +1,162 @@
+// "Remind me to…", "add … to my calendar", "what's on my calendar". Ported from the Mac app's Agenda.swift.
+// Parsed on the PC, no AI. .NET has no date detector, so only the plain ways of saying a time below are read.
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace OpenClick.Core;
+
+public enum AgendaKind { Remind, Event, Events, Reminders, Clear }
+
+/// Days: 0 is today.
+public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, int From = 0, int To = 0)
+{
+    private const RegexOptions Any = RegexOptions.IgnoreCase;
+
+    public static Agenda? Parse(string raw, DateTime now)
+    {
+        var text = Regex.Replace(raw.Trim().TrimEnd('.', '?', '!', ' '), "^(hey click[, ]+)?(please |can you |could you )?", "", Any);
+        var low = text.ToLowerInvariant().Replace('’', '\'');
+        bool Has(string pattern) => Regex.IsMatch(low, pattern);
+
+        if (Has(@"^(what('s| is| do i have)|show( me)?|read|tell me|do i have)\b.*\b(calendar|schedule|agenda|meetings?|events?|appointments?)\b"))
+            return Has(@"\btomorrow\b") ? new(AgendaKind.Events, From: 1, To: 1) : new(AgendaKind.Events, To: Has(@"\bweek\b") ? 6 : 0);
+        if (Has(@"^(clear|delete|remove) (all )?(my )?reminders$")) return new(AgendaKind.Clear);
+        if (Has(@"^(what|show|read|list|tell me)\b.*\breminders\b")) return new(AgendaKind.Reminders);
+
+        if (Has(@"^(remind me|(set|add|create) a reminder)\b"))
+        {
+            var (rest, when) = Split(text, now);
+            rest = Strip(rest, @"^(remind me|(set|add|create) a reminder)\b");
+            rest = Tidy(Strip(rest, @"^\s*(to|about|that|for)\b"));
+            return new(AgendaKind.Remind, rest.Length == 0 ? "Reminder" : rest, when);
+        }
+        var adds = Has(@"^(add|create|put|schedule|book|set up)\b");
+        if (adds && Has(@"\b(to|on|in|into) (my |the )?calendar\b") || Has(@"^(add|create|schedule|book|set up) (an? )?(meeting|event|appointment)\b"))
+        {
+            var (rest, when) = Split(text, now);
+            rest = Strip(rest, @"\b(to|on|in|into) (my |the )?calendar\b");
+            rest = Strip(rest, @"^(add|create|put|schedule|book|set up)\b");
+            rest = Strip(rest, @"^\s*(an? )?(new )?(event|calendar event)\b");
+            rest = Tidy(Strip(rest, @"^\s*(an?|called|named|for)\b"));
+            return new(AgendaKind.Event, rest.Length == 0 ? "Event" : char.ToUpper(rest[0]) + rest[1..], when);
+        }
+        return null;
+    }
+
+    private static string Strip(string text, string pattern) => Regex.Replace(text, pattern, "", Any).Trim();
+
+    private static string Tidy(string text) =>
+        Strip(Strip(string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries)), @"\s+(at|on|by|for)$"), @"^(to|about)\s+");
+
+    private const string Months = "january|february|march|april|may|june|july|august|september|october|november|december";
+
+    /// Takes the time out of the sentence.
+    private static (string Left, DateTime? When) Split(string text, DateTime now)
+    {
+        var rest = text;
+        Match? Take(string pattern)
+        {
+            var m = Regex.Match(rest, pattern, Any);
+            if (!m.Success) return null;
+            rest = rest.Remove(m.Index, m.Length);
+            return m;
+        }
+
+        if (Take(@"\bin (\d{1,4}|an?|one) (minute|hour|day)s?\b") is { } later)
+        {
+            var count = int.TryParse(later.Groups[1].Value, out var n) ? n : 1;
+            var unit = later.Groups[2].Value.ToLowerInvariant();
+            return (rest, unit == "minute" ? now.AddMinutes(count) : unit == "hour" ? now.AddHours(count) : now.AddDays(count));
+        }
+
+        DateTime? day = null;
+        var evening = false;
+        var dated = Take($@"\b(?:on )?(?:the )?(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?({Months})\b") is { } dm ? (dm.Groups[1].Value, dm.Groups[2].Value)
+            : Take($@"\b(?:on )?({Months}) (\d{{1,2}})(?:st|nd|rd|th)?\b") is { } md ? (md.Groups[2].Value, md.Groups[1].Value)
+            : ((string, string)?)null;
+        if (dated is var (number, month))
+        {
+            var m = DateTime.ParseExact(month, "MMMM", CultureInfo.InvariantCulture).Month;
+            var d = int.Parse(number);
+            if (d >= 1 && d <= DateTime.DaysInMonth(now.Year, m))
+            {
+                day = new DateTime(now.Year, m, d);
+                if (day < now.Date) day = day.Value.AddYears(1);
+            }
+        }
+        else if (Take(@"\b(today|tonight|tomorrow)( morning| afternoon| evening| night)?\b") is { } word)
+        {
+            day = word.Groups[1].Value.Equals("tomorrow", StringComparison.OrdinalIgnoreCase) ? now.Date.AddDays(1) : now.Date;
+            evening = Regex.IsMatch(word.Value, "tonight|afternoon|evening|night", Any);
+        }
+        else if (Take(@"\b(?:on |next )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b") is { } week)
+        {
+            var wanted = Enum.Parse<DayOfWeek>(week.Groups[1].Value, true);
+            var ahead = ((int)wanted - (int)now.DayOfWeek + 7) % 7;
+            day = now.Date.AddDays(ahead == 0 ? 7 : ahead);
+        }
+
+        TimeSpan? time = null;
+        if (Take(@"\b(?:at )?(noon|midday|midnight)\b") is { } named)
+            time = TimeSpan.FromHours(named.Groups[1].Value.Equals("midnight", StringComparison.OrdinalIgnoreCase) ? 0 : 12);
+        else if ((Take(@"\b(?:at )?(\d{1,2})(?::(\d{2}))? ?([ap])\.?m\b\.?") ?? Take(@"\bat (\d{1,2})(?::(\d{2}))?()\b") ?? Take(@"\b(\d{1,2}):(\d{2})()\b")) is { } clock)
+        {
+            var hour = int.Parse(clock.Groups[1].Value);
+            var minute = clock.Groups[2].Success && clock.Groups[2].Value.Length > 0 ? int.Parse(clock.Groups[2].Value) : 0;
+            var half = clock.Groups[3].Value.ToLowerInvariant();
+            if (half == "p" && hour < 12) hour += 12;
+            if (half == "a" && hour == 12) hour = 0;
+            // "At 5" with no am or pm means the afternoon; so does "tonight at 9".
+            if (half.Length == 0 && hour < 12 && (evening || hour is >= 1 and <= 6 && !clock.Groups[1].Value.StartsWith('0'))) hour += 12;
+            if (hour < 24 && minute < 60) time = new TimeSpan(hour, minute, 0);
+        }
+
+        if (day == null && time == null) return (text, null);
+        var when = (day ?? now.Date) + (time ?? TimeSpan.FromHours(evening ? 19 : 9));
+        if (day == null && when <= now) when = when.AddDays(1);
+        return (rest, when);
+    }
+}
+
+public class Item
+{
+    public string Title { get; set; } = "";
+    public DateTime? When { get; set; }
+    public bool IsEvent { get; set; }
+    public bool Told { get; set; }
+}
+
+/// OpenClick's own reminders and events, kept on this PC.
+public class AgendaList
+{
+    public List<Item> Items { get; set; } = [];
+
+    public void Add(Item item, DateTime now)
+    {
+        Items.RemoveAll(i => i.IsEvent && i.When < now.AddDays(-1));
+        Items.Add(item);
+        if (Items.Count > 500) Items.RemoveRange(0, Items.Count - 500);
+    }
+
+    /// What to speak up about now; each is marked so that it is said once.
+    public List<string> Due(DateTime now)
+    {
+        var lines = new List<string>();
+        foreach (var item in Items.Where(i => !i.Told && i.When != null))
+        {
+            var away = item.When!.Value - now;
+            var due = item.IsEvent ? away > TimeSpan.Zero && away <= TimeSpan.FromMinutes(10)
+                                   : away <= TimeSpan.Zero && away > TimeSpan.FromMinutes(-30);
+            if (!due) continue;
+            item.Told = true;
+            lines.Add(item.IsEvent ? Soon(item.Title, away) : "Reminder: " + item.Title);
+        }
+        return lines;
+    }
+
+    public static string Soon(string title, TimeSpan away)
+    {
+        var minutes = Math.Max(1, (int)away.TotalMinutes);
+        return $"In {minutes} minute{(minutes == 1 ? "" : "s")}: {title}";
+    }
+}

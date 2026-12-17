@@ -54,7 +54,9 @@
 38. [ ] Type "how do I change my wallpaper": a guide opens and circles the first action. Click it: after a moment the next step is spoken and circled, through to "you did it". Try a wrong click, back, repeat, show me, next, close. Clicking inside the guide does not trigger a new look. Untick "Follow my screen": the full written guide, no circles. Check circles at 150% scaling.
 39. [ ] "Show me how to change my wallpaper": it says each step and circles the spot before doing it. Move the mouse to stop, then "let me try": a guide opens. In the guide, "you do it" starts a lesson.
 40. [ ] Start a longer task, move the mouse, then type or say "resume": it carries on without repeating finished steps.
-41. [ ] Uninstall from Settings > Apps removes it.
+41. [ ] Tick "Remind me about events and reminders". "Remind me to stretch in 2 minutes": a card appears and is spoken, once. "Show my reminders", "clear my reminders".
+42. [ ] "Add test tomorrow at 1pm to my calendar", then "what's on my calendar tomorrow". With classic Outlook it appears in Outlook; without it, OpenClick says it used its own calendar. An event 11 minutes ahead alerts at 10.
+43. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

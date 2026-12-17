@@ -522,3 +522,47 @@ public class FollowTests
         Assert.Equal(25, Tutorial.MaxLooks);
     }
 }
+
+public class AgendaTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0);   // a Thursday
+
+    private static DateTime At(int day, int hour, int minute = 0) => new(2026, 12, day, hour, minute, 0);
+
+    [Theory]
+    [InlineData("remind me to call Sam at 5pm", "call Sam", 17, 17, 0)]
+    [InlineData("Remind me to stretch in 10 minutes.", "stretch", 17, 12, 10)]
+    [InlineData("remind me to pay rent tomorrow", "pay rent", 18, 9, 0)]
+    [InlineData("remind me at 9 to check mail", "check mail", 18, 9, 0)]
+    [InlineData("set a reminder for Monday at 14:30 to submit the form", "submit the form", 21, 14, 30)]
+    [InlineData("remind me to water plants tonight at 8", "water plants", 17, 20, 0)]
+    [InlineData("please remind me to ring mum at 5", "ring mum", 17, 17, 0)]
+    public void Reminders(string said, string title, int day, int hour, int minute) =>
+        Assert.Equal(new Agenda(AgendaKind.Remind, title, At(day, hour, minute)), Agenda.Parse(said, Now));
+
+    [Fact]
+    public void EventsAndQuestions()
+    {
+        Assert.Equal(new Agenda(AgendaKind.Event, "Lunch with Ana", At(18, 13)), Agenda.Parse("add lunch with Ana tomorrow at 1pm to my calendar", Now));
+        Assert.Equal(new Agenda(AgendaKind.Event, "Dentist", At(22, 10)), Agenda.Parse("put dentist on 22 December at 10am in the calendar", Now));
+        Assert.Null(Agenda.Parse("schedule a meeting", Now)!.When);
+        Assert.Equal(new Agenda(AgendaKind.Events, From: 1, To: 1), Agenda.Parse("what's on my calendar tomorrow?", Now));
+        Assert.Equal(6, Agenda.Parse("show my meetings this week", Now)!.To);
+        Assert.Equal(AgendaKind.Reminders, Agenda.Parse("show my reminders", Now)!.Kind);
+        Assert.Equal(AgendaKind.Clear, Agenda.Parse("clear my reminders", Now)!.Kind);
+        Assert.Null(Agenda.Parse("open the calendar app", Now));
+        Assert.Null(Agenda.Parse("add milk to the list", Now));
+    }
+
+    [Fact]
+    public void EachAlertOnce()
+    {
+        var list = new AgendaList();
+        list.Add(new() { Title = "tea", When = Now }, Now);
+        list.Add(new() { Title = "call", When = Now.AddMinutes(8), IsEvent = true }, Now);
+        list.Add(new() { Title = "later", When = Now.AddHours(2), IsEvent = true }, Now);
+        list.Add(new() { Title = "long ago", When = Now.AddHours(-1) }, Now);
+        Assert.Equal(["Reminder: tea", "In 8 minutes: call"], list.Due(Now));
+        Assert.Empty(list.Due(Now));
+    }
+}

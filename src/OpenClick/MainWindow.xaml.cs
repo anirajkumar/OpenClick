@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private readonly PowerGate power = new();
     private readonly OfflineOverlay offline;
     private readonly GuideWindow guide;
+    private readonly Calendar calendar;
     // Kept in memory only: a task stopped partway, and the lesson last taught.
     private (string Task, List<string> Done)? interrupted;
     private string? lesson;
@@ -54,6 +55,8 @@ public partial class MainWindow : Window
             if (size >= 50) Face.Height = size;
         };
         tour = new(voice);
+        calendar = new(line => _ = voice.Say(line, settings.Talk));
+        calendar.Alerts(Settings.Load().Alerts);
         guide = new(Follow, mark => tour.Show(new ScreenTour("", [mark]), settings.Talk, quiet: true), () => tour.Close(),
             line => _ = voice.Say(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
@@ -101,6 +104,7 @@ public partial class MainWindow : Window
         CustomUrl.Text = settings.CustomUrl;
         VoiceMode.SelectedItem = settings.Talk;
         Recent.IsChecked = settings.RememberRecent;
+        Alerts.IsChecked = settings.Alerts;
         AskFirst.IsChecked = settings.AskFirst;
         AllowControl.IsChecked = settings.AllowControl;
         Countdown.ItemsSource = new[] { 3, 5, 10, 15, 20, 30 };
@@ -155,11 +159,13 @@ public partial class MainWindow : Window
         settings.SetupDone = true;
         settings.Talk = VoiceMode.SelectedItem is TalkMode mode ? mode : TalkMode.Normal;
         settings.RememberRecent = Recent.IsChecked == true;
+        settings.Alerts = Alerts.IsChecked == true;
         settings.AskFirst = AskFirst.IsChecked == true;
         settings.AllowControl = AllowControl.IsChecked == true;
         settings.Countdown = Countdown.SelectedItem as int? ?? 10;
         settings.Pointer = PointerChoice.SelectedItem as string ?? "standard";
         settings.Save();
+        calendar.Alerts(settings.Alerts);
         Key.Password = "";
         ShowHome();
     }
@@ -237,6 +243,7 @@ public partial class MainWindow : Window
 
         // Handled on this PC: no model, nothing sent.
         if (plain && Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
+        if (plain && Agenda.Parse(task, DateTime.Now) is { } item) { _ = DoAgenda(item); return; }
         if (plain && UsageQuestion.Parse(task) is { } usage) { AnswerUsage(usage); return; }
         if (PcCommands.Parse(task) is { } system)
         {
@@ -474,6 +481,13 @@ public partial class MainWindow : Window
             settings.Current.Model, DateTime.Now, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek);
         Answer(reply, speak: false);
         _ = voice.Say(reply.Split('\n')[0], settings.Talk);
+        ShowHome();
+    }
+
+    private async Task DoAgenda(Agenda item)
+    {
+        try { Answer(await calendar.Perform(item)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Answer("I couldn't save that: " + e.Message); }
         ShowHome();
     }
 

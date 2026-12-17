@@ -18,6 +18,7 @@ internal sealed class Settings
     public bool SetupDone { get; set; }
     public TalkMode Talk { get; set; } = TalkMode.Normal;
     public bool RememberRecent { get; set; }
+    public bool Alerts { get; set; }
     public bool GuidePoints { get; set; } = true;
     public bool AskFirst { get; set; } = true;
     public int Countdown { get; set; } = 10;
@@ -28,6 +29,7 @@ internal sealed class Settings
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenClick", name);
 
     private static string Path_ => InFolder("settings.json");
+    public static string AgendaFile => InFolder("agenda.json");
     public static string UsageFile => InFolder("usage.json");
     public static string MemoryFile => InFolder("memory.json");
     public static string ModelsFile => InFolder("models.json");

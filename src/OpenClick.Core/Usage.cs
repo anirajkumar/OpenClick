@@ -157,6 +157,7 @@ public static class Help
         • AI use: "how much have I spent today", "tokens used this week", "usage report for this month", "what did the last request cost", "which model am I using"
         • Guides: "how do I ...", then "next", "back", "repeat", "show me", "you do it", "close the guide"
         • Lessons: "show me how to ..." does it while explaining, then "let me try"; "resume" after a stop
+        • Calendar, without AI: "remind me to call Sam at 5pm", "add lunch tomorrow at 1pm to my calendar", "what's on my calendar this week", "show my reminders", "clear my reminders"
         • With AI: tasks on screen, "explain this page", "explain a jet engine in 3D", "what am I holding?"
         """;
 }

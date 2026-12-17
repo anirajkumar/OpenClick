@@ -50,6 +50,8 @@
           <TextBlock Text="Voice" Margin="0,12,0,4"/>
           <ComboBox x:Name="VoiceMode" AutomationProperties.Name="Voice"/>
           <TextBlock Style="{StaticResource Note}" Text="You can also say or type: silent mode, normal mode, talkative mode."/>
+          <CheckBox x:Name="Alerts" Content="Remind me about events and reminders" Foreground="White" Margin="0,12,0,0"/>
+          <TextBlock Style="{StaticResource Note}" Text="While OpenClick is running. Reads its own list and classic Outlook (while open), not the new Outlook, Windows Calendar, Google or Microsoft To Do."/>
           <CheckBox x:Name="Recent" Content="Remember recent tasks" Foreground="White" Margin="0,12,0,0"/>
           <TextBlock Style="{StaticResource Note}" Text="Say “remember …” to save a fact, “forget everything” to clear it. Saved facts (and recent tasks, if ticked) go with requests to your AI provider."/>
           <TextBlock Style="{StaticResource Note}" Text="Ask “what am I holding?” and OpenClick takes one photo after a 3-second countdown (Esc cancels). The photo goes to your AI provider and is not saved."/>
