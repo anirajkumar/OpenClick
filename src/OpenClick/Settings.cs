@@ -5,6 +5,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using OpenClick.Core;
 
 namespace OpenClick;
@@ -50,7 +51,14 @@ internal sealed class Settings
 
     public static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path_)) ?? new(); }
+        try
+        {
+            var text = File.ReadAllText(Path_);
+            var settings = JsonSerializer.Deserialize<Settings>(text) ?? new();
+            // Versions up to 0.17.0 also wrote the key unprotected, under "Current": write the file again without it.
+            if (text.Contains("\"Current\":")) settings.Save();
+            return settings;
+        }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }
 
@@ -73,5 +81,7 @@ internal sealed class Settings
     public string Model(ProviderKind provider) =>
         Models.TryGetValue(provider, out var model) && model.Length > 0 ? model : provider.DefaultModel();
 
+    // Never saved: it holds the key unprotected.
+    [JsonIgnore]
     public ModelSettings Current => new(Provider, Model(Provider), Key(Provider), CustomUrl);
 }

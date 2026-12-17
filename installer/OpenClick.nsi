@@ -44,7 +44,10 @@ SectionEnd
 Section "Uninstall"
   nsExec::Exec 'taskkill /F /IM OpenClick.exe'
   RMDir /r "$INSTDIR"
-  RMDir /r "$APPDATA\OpenClick"  ; settings and the encrypted keys
+  ; Kept unless asked: removing the old version before a new one must not lose your setup.
+  MessageBox MB_YESNO|MB_DEFBUTTON2 "Also delete your OpenClick settings and saved API keys?$\n$\nChoose No if you are installing a newer version." /SD IDNO IDNO keep
+  RMDir /r "$APPDATA\OpenClick"
+  keep:
   Delete "$SMPROGRAMS\OpenClick.lnk"
   Delete "$DESKTOP\OpenClick.lnk"
   DeleteRegKey HKCU "${UNINSTALL}"

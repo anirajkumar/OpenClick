@@ -112,7 +112,7 @@ public partial class MainWindow : Window
         if (settings.HandsFree) SetHandsFree(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
 
-        if (!settings.SetupDone) ShowSettings();
+        if (!settings.SetupDone) { ShowSettings(); ShowStep(0); }
     }
 
     private void Later(Action action) => Dispatcher.BeginInvoke(action);
@@ -241,6 +241,9 @@ public partial class MainWindow : Window
         PointerChoice.SelectedItem = settings.Pointer;
         Fill();
         FillCare();
+        step = null;
+        StepWelcome.Visibility = StepPrivacy.Visibility = StepVoice.Visibility = StepReady.Visibility = Visibility.Collapsed;
+        NextButton.Content = "Save and continue";
         ShowPage(0);
         Home.Visibility = Visibility.Collapsed;
         Setup.Visibility = Visibility.Visible;
@@ -271,13 +274,21 @@ public partial class MainWindow : Window
 
     private void SaveClicked(object sender, RoutedEventArgs e)
     {
+        if (step is { } at) { NextStep(at); return; }
         ShowPage(0);   // any problem is shown there
+        if (!SaveAI()) return;
+        SaveRest();
+    }
+
+    /// The provider, key and model from the form; false, with the problem shown, if they will not do.
+    private bool SaveAI()
+    {
         var p = Chosen;
         var key = Key.Password.Trim();
-        if (p.NeedsKey() && key.Length == 0 && settings.Key(p).Length == 0) { Problem.Text = "Paste your API key first."; return; }
+        if (p.NeedsKey() && key.Length == 0 && settings.Key(p).Length == 0) { Problem.Text = "Paste your API key first."; return false; }
         if (p == ProviderKind.Custom && Providers.CustomEndpoint(CustomUrl.Text) == null)
-        { Problem.Text = "The address must start with https:// (http:// only for localhost)."; return; }
-        if (Model.Text.Trim().Length == 0) { Problem.Text = "Type a model name."; return; }
+        { Problem.Text = "The address must start with https:// (http:// only for localhost)."; return false; }
+        if (Model.Text.Trim().Length == 0) { Problem.Text = "Type a model name."; return false; }
 
         // A custom key belongs to one server: a new address must not receive the old key.
         if (p == ProviderKind.Custom && CustomUrl.Text.Trim() != settings.CustomUrl) settings.Keys.Remove(p);
@@ -285,6 +296,13 @@ public partial class MainWindow : Window
         settings.Models[p] = Model.Text.Trim() == p.DefaultModel() ? "" : Model.Text.Trim();
         if (p == ProviderKind.Custom) settings.CustomUrl = CustomUrl.Text.Trim();
         if (key.Length > 0) settings.SetKey(p, key);
+        settings.Save();   // quitting partway through setup must not lose the key
+        Key.Password = "";
+        return true;
+    }
+
+    private void SaveRest()
+    {
         settings.SetupDone = true;
         settings.Talk = VoiceMode.SelectedItem is TalkMode mode ? mode : TalkMode.Normal;
         settings.RememberRecent = Recent.IsChecked == true;
@@ -313,7 +331,54 @@ public partial class MainWindow : Window
 
     private int page;
 
-    private void PageClicked(object sender, RoutedEventArgs e) => ShowPage((page + 1) % 4);
+    private void PageClicked(object sender, RoutedEventArgs e)
+    {
+        if (step is not { } at) ShowPage((page + 1) % 4);
+        else if (at == 0) FinishSetup();
+        else ShowStep(at == 1 ? 2 : at - 1);
+    }
+
+    private int? step;   // the first-run setup, while it is showing
+
+    private void ShowStep(int next)
+    {
+        step = next;
+        StepWelcome.Visibility = next == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageAI.Visibility = next == 1 ? Visibility.Visible : Visibility.Collapsed;
+        StepPrivacy.Visibility = next == 2 ? Visibility.Visible : Visibility.Collapsed;
+        StepVoice.Visibility = next == 3 ? Visibility.Visible : Visibility.Collapsed;
+        StepReady.Visibility = next == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PageMore.Visibility = PageSafety.Visibility = PageCare.Visibility = Visibility.Collapsed;
+        NextButton.Content = next == 0 ? "Get started" : next == 2 ? "I understand" : next == 4 ? "Done" : "Continue";
+        PageButton.Content = next == 0 ? "Skip setup" : next == 1 ? "Skip: add a key later" : "‹ Back";
+        if (next == 3) _ = CheckMicrophone();
+    }
+
+    private async Task CheckMicrophone() =>
+        SetupMic.Text = await Speech.Microphones() is 0 ? "No microphone found. Plug one in to talk." : "Microphone: ready when you are.";
+
+    private void TestReplyClicked(object sender, RoutedEventArgs e) => _ = Speak("Hi, I'm Clicky. Ready when you are.", TalkMode.Normal, force: true);
+
+    private void NextStep(int at)
+    {
+        if (at == 1 && !SaveAI()) return;
+        if (at < 4) { ShowStep(at + 1); return; }
+        FinishSetup();
+    }
+
+    private void FinishSetup()
+    {
+        step = null;
+        StepReady.Visibility = StepWelcome.Visibility = StepPrivacy.Visibility = StepVoice.Visibility = Visibility.Collapsed;
+        NextButton.Content = "Save and continue";
+        settings.SetupDone = true;
+        settings.HandsFree = SetupHandsFree.IsChecked == true;
+        settings.Floating = SetupFloating.IsChecked == true;
+        settings.Save();
+        SetHandsFree(settings.HandsFree);
+        ShowHome();
+        Render();
+    }
 
     private void ShowPage(int next)
     {

@@ -75,7 +75,9 @@
 58. [ ] Turn Hands-free on. Say "Hey Click", wait for the sound, say "what time is it". Say another command without the wake words. Say "stop listening" (quiet), then "stop listening" again (microphone off). Leave it a minute after waking: it goes back to waiting for "Hey Click". Note any false wake-ups.
 59. [ ] Floating mascot (tray menu > Floating mascot): drag it, quit and reopen: same place. Click it, speak, pause: it sends. During a task it is faded and clicks pass through it. A reminder with the window closed appears in its bubble.
 60. [ ] Minimise or close the window: the top bar slides in. Click it to talk; watch it show your words, each step and the reply. Start a task that clicks near the top of the screen: the bar must not block it. Ask "what's on my screen": the AI must not mention the mascot or bar.
-61. [ ] Uninstall from Settings > Apps removes it.
+61. [ ] First run (delete %APPDATA%\OpenClick first): welcome, AI, privacy, voice, ready; Back and Skip work; after Done it does not appear again.
+62. [ ] Install the next version over this one, and also uninstall (answer No) then install: the key and settings are still there. %APPDATA%\OpenClick\settings.json contains no readable API key.
+63. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
