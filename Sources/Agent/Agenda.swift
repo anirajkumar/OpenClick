@@ -32,9 +32,9 @@ enum Agenda: Equatable {
             return .reminders(day: has(#"\btomorrow\b"#) ? 1 : has(#"\btoday\b"#) ? 0 : nil)
         }
 
-        if has(#"^(remind me|(set|add|create|make|put) (a |an |one )?(new |another )?reminder)\b"#) {
+        if has(#"^(remind me|(set|add|create|make|put) ((a|an|one|more|new|another|second|quick) ){0,3}reminder)\b"#) {
             var (rest, when) = split(text, now: now)
-            rest = strip(rest, #"^(remind me|(set|add|create|make|put) (a |an |one )?(new |another )?reminder)\b"#)
+            rest = strip(rest, #"^(remind me|(set|add|create|make|put) ((a|an|one|more|new|another|second|quick) ){0,3}reminder)\b"#)
             rest = strip(rest, #"^\s*(to|about|that|for|of)\b"#)
             rest = tidy(rest)
             if ["", "reminder", "something", "me", "a"].contains(rest.lowercased()) { return .askWhat(when: when) }
