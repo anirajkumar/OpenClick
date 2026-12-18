@@ -13,6 +13,10 @@ public class GuardTests
         Assert.Equal(GuardAsk.StartSilent, GuardCommand.Parse("silent guard"));
         Assert.Equal(GuardAsk.Stop, GuardCommand.Parse("I'm back"));
         Assert.Equal(GuardAsk.Stop, GuardCommand.Parse("stop guarding"));
+        foreach (var said in new[] { "Hey Click, I'm back", "hey clicky I am back", "I'm back now", "I'm back, thanks", "I have returned", "stand down", "end the watchman role" })
+            Assert.Equal(GuardAsk.Stop, GuardCommand.Parse(said));
+        foreach (var said in GuardText.Returns) Assert.Equal(GuardAsk.Stop, GuardCommand.Parse(said));
+        Assert.Null(GuardCommand.Parse("I'm back at five"));
         Assert.Null(GuardCommand.Parse("watch a video"));
         Assert.Null(GuardCommand.Parse("how does guard mode work"));
     }

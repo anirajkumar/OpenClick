@@ -11,12 +11,13 @@ public static class GuardCommand
 {
     public static GuardAsk? Parse(string raw)
     {
-        var text = raw.ToLowerInvariant().Replace('’', '\'').Trim().Trim('.', ',', '!', '?', ' ');
-        text = Regex.Replace(text, @"^((hey click|ok|okay|now|please|can you|could you)\b[,. ]*)+", "");
+        var text = raw.ToLowerInvariant().Replace('’', '\'').Replace(",", "").Trim().Trim('.', ',', '!', '?', ' ');
+        text = Regex.Replace(text, $@"^(({string.Join('|', Conversation.WakePhrases)}|ok|okay|now|please|can you|could you)\b[,. ]*)+", "");
         bool Is(string pattern) => Regex.IsMatch(text, "^(" + pattern + ")$");
         const string mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)";
         if (Is($"(stop|end|exit|turn off|switch off|disable) (the )?({mode}|watching( my (laptop|pc|computer))?)")
-            || Is("unlock( (the |my )?(laptop|pc|computer|guard))?|i'?m back|i am back")) return GuardAsk.Stop;
+            || Is("unlock( (the |my )?(laptop|pc|computer|guard))?|(i'?m|i am) back( (now|again|thanks|thank you|clicky?))*")
+            || Is("i have returned|stand down|(stop|end) ((the |your )?(watchman( (role|mode|duty))?|watch( duty)?))")) return GuardAsk.Stop;
         const string thing = "(my |the |this )?(laptop|pc|computer|desk)";
         const string tail = "( (silently|quietly|secretly|please|for me|in silent mode|in spy mode|while i[' a-z]*))*";
         if (!Is($@"((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) {thing}{tail}")
@@ -47,6 +48,10 @@ public class Presence
 
 public static class GuardText
 {
+    /// Said in one breath after "Hey Click": Windows' wake listener only hears phrases it is given.
+    public static readonly string[] Returns = ["hey click i'm back", "hey click i am back", "hey click i'm back now", "hey click i have returned",
+        "hey click stand down", "hey click stop guarding", "hey click stop the watchman", "hey click unlock"];
+
     public static string Greeting(string owner) => $"Hi, {(owner.Length == 0 ? "the owner" : owner)} can't come to the laptop right now. Can I take a message?";
 
     public const string Warning = "Please don't touch this laptop. I've taken a photo.";

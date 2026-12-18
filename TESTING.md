@@ -93,7 +93,8 @@
 76. [ ] While covered: Ctrl+Shift+Esc opens Task Manager, and Ctrl+Alt+Del then Lock and sign in ends the guard. Alt+Tab, the Windows key and Alt+F4 do nothing.
 77. [ ] Sit in front of the camera: it greets you once and takes one spoken message. Press a key or unplug the charger: a warning. After unlocking you get the summary and messages; photos are in %LOCALAPPDATA%\\OpenClick\\Guard.
 78. [ ] Say “silent guard”: black screen, no sound; a photo is saved for each arrival. A reminder due meanwhile appears only after unlocking.
-79. [ ] Uninstall from Settings > Apps removes it.
+79. [ ] With Hands-free off, start Guard mode and say “Hey Click, I'm back” in one breath: the sign-in check appears. Also try “Hey Click”, wait, “stand down”. Afterwards Hands-free is still off.
+80. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

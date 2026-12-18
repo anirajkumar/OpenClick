@@ -133,6 +133,7 @@ public partial class MainWindow
     private async void GuardTick()
     {
         if (!watching) return;
+        _ = GuardListen();
         // Task Manager must be usable: step out of its way.
         var topmost = FrontProcess() != "taskmgr";
         foreach (var window in covers) if (window.Topmost != topmost) window.Topmost = topmost;
@@ -156,15 +157,41 @@ public partial class MainWindow
         finally { looking = false; }
     }
 
-    private async Task Greet()
+    /// Listens for "Hey Click" while guarding, whatever the hands-free setting; that setting is not changed.
+    private async Task GuardListen()
     {
-        SavePhoto();
-        await GuardSay(GuardText.Greeting(Environment.UserName));
+        if (hooks.Unlocking || voice.Speaking) { StopWake(); return; }
+        if (talkStart != default || ending || (waking && !wake.Ended)) return;
+        waking = true;
+        try { await wake.Start(heard => Later(() => _ = GuardWoken(heard)), GuardText.Returns); }
+        catch (Exception) { }   // no speech on this PC: "Owner: unlock" still works
+    }
+
+    private async Task GuardWoken(string heard)
+    {
+        if (!waking || !watching || hooks.Unlocking) return;
+        StopWake();
+        if (GuardCommand.Parse(heard) == GuardAsk.Stop) { Unlock(); return; }
+        if (Conversation.IsStop(heard)) return;
+        if (!silentGuard) System.Media.SystemSounds.Asterisk.Play();
+        await TakeWords();
+    }
+
+    private async Task TakeWords()
+    {
         if (!watching || hooks.Unlocking || talkStart != default) return;
         takingMessage = byButton = speech.AutoStop = true;
         TalkStart();
         try { await listening; }
         catch (Exception) { await TalkEnd(false); takingMessage = false; }
+    }
+
+    private async Task Greet()
+    {
+        SavePhoto();
+        await GuardSay(GuardText.Greeting(Environment.UserName));
+        StopWake();
+        await TakeWords();
     }
 
     private void Visitor(string said)
@@ -258,6 +285,7 @@ public partial class MainWindow
     {
         countdown?.Cancel();
         watch.Stop();
+        StopWake();
         guarding = watching = takingMessage = hooks.Guarding = hooks.Unlocking = false;
         foreach (var window in covers) window.Close();
         covers.Clear();

@@ -44,7 +44,7 @@ public partial class MainWindow
     /// Keeps the microphone doing the one thing it should right now.
     private async void Reconcile()
     {
-        if (guarding) { StopWake(); return; }
+        if (guarding) return;   // the guard looks after the microphone itself
         if (talk.Idle(DateTime.UtcNow) && running == null)
         {
             talk.End();
