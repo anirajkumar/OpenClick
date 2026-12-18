@@ -35,7 +35,7 @@ final class ListeningHUD {
 
     /// Where the status capsule sits (below the menu-bar mascot, top centre). The window animates to and from here.
     func barRect() -> NSRect {
-        let size = NSSize(width: 280, height: 50)
+        let size = NSSize(width: 360, height: 50)
         let screen = (NSScreen.main ?? NSScreen.screens.first)?.frame ?? .zero
         if let icon = StatusItemController.shared.iconFrame {
             return NSRect(x: icon.midX - size.width / 2, y: icon.minY - size.height - 4, width: size.width, height: size.height)
@@ -73,7 +73,7 @@ final class ListeningHUD {
         // "Say Hey Click" (or hides when nothing is listening).
         if hasResult && !agent.isRunning {
             guard hideTimer == nil else { return }
-            hideTimer = Timer.scheduledTimer(withTimeInterval: 7, repeats: false) { [weak self] _ in
+            hideTimer = Timer.scheduledTimer(withTimeInterval: 7 + Double(min(agent.finalReply.count, 140)) / 20, repeats: false) { [weak self] _ in
                 Task { @MainActor in
                     self?.hideTimer = nil
                     AgentWindowController.shared.agent.dismissResult()
@@ -87,7 +87,7 @@ final class ListeningHUD {
 
     private func show() {
         if panel == nil {
-            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 72),
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 72),
                             styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
             p.level = .statusBar
@@ -145,28 +145,27 @@ private struct StatusBulbView: View {
 
     private var look: Look {
         if voice.muted && !agent.isRunning {
-            let reply = agent.finalReply.isEmpty ? "Speaking…" : String(agent.finalReply.prefix(140))
+            let reply = agent.finalReply.isEmpty ? "Speaking…" : String(agent.finalReply.prefix(140)).replacingOccurrences(of: "\n", with: " ")
             return Look(text: reply, color: .green, pulse: 0.8)
         }
         if voice.sleeping && !voice.micOpen && !agent.isRunning {
-            return Look(text: "Stopped listening · tap to resume", color: .gray, pulse: 0)
+            return Look(text: "Paused · tap to resume", color: .gray, pulse: 0)
         }
         if !agent.isRunning && (voice.awake || voice.listening) {
             return Look(text: voice.heard.isEmpty ? "Listening…" : "“\(voice.heard)”", color: Brand.orange, pulse: 1.4)
         }
         switch agent.phase {
         case .running: return Look(text: ActivityText.from(log: agent.log), color: Brand.pink, pulse: 1.0)
-        case .finished: return Look(text: agent.finalReply.isEmpty ? "Done" : String(agent.finalReply.prefix(140)), color: .green, pulse: 0)
+        case .finished: return Look(text: agent.finalReply.isEmpty ? "Done" : String(agent.finalReply.prefix(140)).replacingOccurrences(of: "\n", with: " "), color: .green, pulse: 0)
         case .stopped(let r): return Look(text: r, color: .yellow, pulse: 0)
         case .failed(let m): return Look(text: m, color: .red, pulse: 0)
         case .idle: break
         }
         if !voice.micOpen {
-            let text = voice.handsFree ? "Paused · tap to resume listening" : "Not listening · tap to start"
+            let text = voice.handsFree ? "Paused · tap to resume" : "Tap to start listening"
             return Look(text: text, color: .gray, pulse: 0)
         }
-        let idle = voice.ambient.isEmpty ? "Say “Hey Click”…" : "Say “Hey Click” · heard “\(voice.ambient)”"
-        return Look(text: idle, color: Brand.orange.opacity(0.6), pulse: 0.5)
+        return Look(text: "Say “Hey Click”…", color: Brand.orange.opacity(0.6), pulse: 0.5)
     }
 
     private var working: Bool { agent.isRunning || (voice.micOpen && voice.speaking) }
@@ -178,12 +177,16 @@ private struct StatusBulbView: View {
             Capsule().fill(Brand.orange.opacity(0.7)).frame(width: 3, height: 8)
             HStack(spacing: 10) {
                 MascotBadge(color: l.color, pulse: l.pulse, working: working)
-                Text(l.text)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    // Your own words keep the newest end in view; everything else reads from the start.
+                    if !agent.isRunning && (voice.awake || voice.listening) {
+                        Text(l.text).lineLimit(1).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Ticker(text: l.text).id(l.text)
+                    }
+                }
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
                 if voice.micOpen { WaveformBars(level: voice.level).scaleEffect(0.6).frame(width: 40) }
                 // What a tap does: stop while it listens or works, otherwise start / resume listening.
                 Image(systemName: voice.micOpen || agent.isRunning ? "stop.fill" : (voice.handsFree ? "play.fill" : "mic.fill"))
@@ -204,8 +207,33 @@ private struct StatusBulbView: View {
             )
             .animation(.easeInOut(duration: 0.2), value: l.text)
         }
-        .frame(width: 280)
+        .frame(width: 360)
         .padding(.horizontal, 10)
+    }
+}
+
+/// One line. What doesn't fit slides past once, after a moment to read the start.
+private struct Ticker: View {
+    let text: String
+    @State private var shownAt = Date()
+
+    private var width: CGFloat {
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        let rounded = font.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 13) } ?? font
+        return ceil((text as NSString).size(withAttributes: [.font: rounded]).width) + 4
+    }
+
+    var body: some View {
+        GeometryReader { room in
+            let extra = max(0, width - room.size.width)
+            TimelineView(.animation(paused: extra == 0)) { now in
+                Text(text).lineLimit(1).fixedSize()
+                    .offset(x: -min(extra, max(0, now.date.timeIntervalSince(shownAt) - 1.5) * 55))
+                    .frame(width: room.size.width, height: room.size.height, alignment: .leading)
+            }
+        }
+        .frame(height: 18)
+        .clipped()
     }
 }
 

@@ -43,6 +43,11 @@ enum SystemActionExecutor {
     }
 
     private static func quit(named name: String) async -> String {
+        if SelfName.matches(name) {
+            // Long enough to say goodbye first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { NSApp.terminate(nil) }
+            return "Goodbye, boss!"
+        }
         let own = Bundle.main.bundleIdentifier
         let apps = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0.bundleIdentifier != own

@@ -28,6 +28,7 @@ enum ComputerUseProtocolTests {
         testOfflineVoice()
         testLogAndChat()
         testCameraFlow()
+        testQuitMyself()
         testTimer()
         testFromTheLog()
         testDailyCompaction()
@@ -744,6 +745,13 @@ enum ComputerUseProtocolTests {
         }
         TestSupport.expect(Agenda.parse("cancel the timer") == .cancelTimer && Agenda.parse("how do I set a timer in Clock") == nil, "timer control")
         TestSupport.expect(Agenda.clock(120) == "02:00.000" && Agenda.clock(3_661.5) == "1:01:01.500" && Agenda.clock(-1) == "00:00.000", "clock")
+    }
+
+    private static func testQuitMyself() {
+        for said in ["yourself", "Open Click app", "the OpenClick application", "open click."] {
+            TestSupport.expect(SelfName.matches(said), "me: \(said)")
+        }
+        TestSupport.expect(!SelfName.matches("WhatsApp") && !SelfName.matches("Click Up"), "other apps")
     }
 
     private static func testCameraFlow() {

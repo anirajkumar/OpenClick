@@ -1898,3 +1898,12 @@ enum WakeWord {
             with: "", options: .regularExpression)
     }
 }
+
+/// "Quit yourself", "quit Open Click app": the app meant is this one.
+enum SelfName {
+    static func matches(_ name: String) -> Bool {
+        let n = name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
+            .replacingOccurrences(of: #"^(the|this) | (app|application|now|please)$"#, with: "", options: .regularExpression)
+        return ["yourself", "your self", "openclick", "open click", "clicky", "this"].contains(n)
+    }
+}
