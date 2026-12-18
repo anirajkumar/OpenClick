@@ -196,3 +196,23 @@ public static class Dictation
         return text.Length == 0 ? null : text;
     }
 }
+
+/// "Quit yourself", "close Open Click app": OpenClick itself, not another app.
+public static class SelfQuit
+{
+    public static bool Matches(string raw)
+    {
+        var text = string.Join(" ", new string(raw.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return Regex.IsMatch(text, "^((hey click|ok|okay|please|can you|could you|would you) )*(quit|close|exit) " +
+            "(yourself|(the )?(open ?click|clicky)( app| application)?)( please| now)?$");
+    }
+}
+
+/// The one-line top bar: a long message waits a moment, then scrolls sideways once.
+public static class Ticker
+{
+    public const double Wait = 1.2, Speed = 60;
+    public static double Offset(double seconds, double overflow) => Math.Clamp((seconds - Wait) * Speed, 0, Math.Max(0, overflow));
+    public static double Duration(double overflow) => Wait + Math.Max(0, overflow) / Speed + 1;
+}

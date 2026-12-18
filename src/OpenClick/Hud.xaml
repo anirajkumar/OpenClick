@@ -22,7 +22,9 @@
         <TextBlock x:Name="Glyph" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
       <StackPanel x:Name="Bars" DockPanel.Dock="Right" Orientation="Horizontal" Margin="6,0" Height="20" VerticalAlignment="Center"/>
-      <TextBlock x:Name="Message" Foreground="White" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" MaxHeight="34" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+      <ScrollViewer x:Name="Line" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" VerticalAlignment="Center" Focusable="False">
+        <TextBlock x:Name="Message" Foreground="White" FontSize="12" FontWeight="SemiBold" TextWrapping="NoWrap"/>
+      </ScrollViewer>
     </DockPanel>
   </Border>
 </Window>

@@ -87,7 +87,9 @@
 70. [ ] Same page: set Voice input to English, Hindi or Telugu; try each service with its key. Click Talk, speak, pause: it sends by itself and understands you. Tap Right Ctrl briefly: nothing is sent.
 71. [ ] Phone remote: turn it on (allow Private networks in the firewall box), Copy link, open it on a phone on the same Wi-Fi. Try a command, the trackpad and Stop. Turn on HTTPS and screen view and try again.
 72. [ ] Turn the phone remote off: the old link no longer loads. Turn on, press New link: the old link says “Wrong or old link”.
-73. [ ] Uninstall from Settings > Apps removes it.
+73. [ ] Say or type “quit yourself” and “quit Open Click app”: it says “Goodbye, boss!” and closes (tray icon gone). “quit notepad” still closes only Notepad.
+74. [ ] With the window minimised, the top bar stays one line: a long reply scrolls sideways once; while you talk the newest words stay visible.
+75. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

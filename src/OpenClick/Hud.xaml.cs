@@ -3,13 +3,14 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using OpenClick.Core;
 
 namespace OpenClick;
 
 public partial class Hud : Window
 {
     private string? message;
-    private DateTime until;
+    private DateTime until, since;
     private bool passing;
     public event Action? Tapped;
 
@@ -41,7 +42,15 @@ public partial class Hud : Window
             if (IsVisible) Hide();
             return;
         }
-        Message.Text = text;
+        var one = text.ReplaceLineEndings(" ");
+        if (Message.Text != one) { Message.Text = one; since = DateTime.UtcNow; Line.ScrollToHorizontalOffset(0); }
+        // While you speak the newest words stay in view; a reply scrolls through once.
+        if (listening) Line.ScrollToRightEnd();
+        else
+        {
+            Line.ScrollToHorizontalOffset(Ticker.Offset((DateTime.UtcNow - since).TotalSeconds, Line.ScrollableWidth));
+            if (message != null && until != DateTime.MaxValue && since.AddSeconds(Ticker.Duration(Line.ScrollableWidth)) is var read && read > until) until = read;
+        }
         Glyph.Text = listening || running || speaking ? "\uE71A" : "\uE720";
         var brush = new SolidColorBrush(colour);
         Ring.Stroke = Pulse.Stroke = brush;

@@ -100,7 +100,7 @@ public partial class MainWindow : Window
         speech.Heard += text => Later(() =>
         {
             if (running != null || talkStart == default) return;
-            hud.Say("Listening… " + text);
+            hud.Say("“" + text + "”");
             if (!byButton) return;
             Hint.Text = "Listening… " + text;
             // Like the Mac's tap to talk: a pause after you speak sends it.
@@ -537,7 +537,7 @@ public partial class MainWindow : Window
         Face.Mood = mood;
         mascot?.Update(mood, listens, busy);
         var away = !IsVisible || WindowState == WindowState.Minimized;
-        var idle = !settings.Bar ? null : listens ? "Listening…" : waking ? "Say “Hey Click”, or click to talk" : "Click to talk";
+        var idle = !settings.Bar ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
         hud.Update(away, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking);
         var t = Environment.TickCount64 / 1000.0;
         foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
@@ -557,6 +557,7 @@ public partial class MainWindow : Window
     {
         if (running != null) { Stop("Stopped."); return; }
         if (voice.Speaking) { voice.Stop(); return; }
+        if (settings.HandsFree && !handsFree.IsEnabled) { SetHandsFree(true); return; }
         MicClicked(this, new RoutedEventArgs());
     }
 
@@ -616,11 +617,21 @@ public partial class MainWindow : Window
         LogScroll.ScrollToEnd();
     }
 
+    private async Task Quit()
+    {
+        Note("Goodbye, boss!");
+        hud.Say("Goodbye, boss!", 4);
+        // Never wait long on a voice: you asked it to go.
+        await Task.WhenAny(Speak("Goodbye, boss!", settings.Talk), Task.Delay(4000));
+        Application.Current.Shutdown();
+    }
+
     private async Task Run(string task)
     {
         if (running != null) return;
         task = WakeWord.Strip(task);
         if (task.Length == 0) return;
+        if (SelfQuit.Matches(task)) { await Quit(); return; }
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
         if (messages.Checking is { } toCheck)

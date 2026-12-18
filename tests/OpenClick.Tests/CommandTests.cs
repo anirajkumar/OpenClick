@@ -73,3 +73,22 @@ public class CommandTests
         Assert.Null(PointerCommand.Parse("m x 1"));
     }
 }
+
+public class QuitAndTickerTests
+{
+    [Fact]
+    public void OnlyOpenClickItself()
+    {
+        foreach (var said in new[] { "Quit yourself", "quit Open Click app", "please close OpenClick", "exit Clicky." }) Assert.True(SelfQuit.Matches(said), said);
+        foreach (var said in new[] { "quit chrome", "close this", "how do I quit OpenClick", "close clicky's window" }) Assert.False(SelfQuit.Matches(said), said);
+    }
+
+    [Fact]
+    public void TickerScrollsOnceAfterAPause()
+    {
+        Assert.Equal(0, Ticker.Offset(1, 100));
+        Assert.Equal(60, Ticker.Offset(Ticker.Wait + 1, 100), 3);
+        Assert.Equal(100, Ticker.Offset(99, 100));
+        Assert.Equal(0, Ticker.Offset(99, -5));
+    }
+}
