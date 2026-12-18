@@ -1,0 +1,66 @@
+// The words and rules of Guard mode, after the Mac's. Pure, so it is tested without a camera.
+using System;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace OpenClick.Core;
+
+public enum GuardAsk { Start, StartSilent, Stop }
+
+public static class GuardCommand
+{
+    public static GuardAsk? Parse(string raw)
+    {
+        var text = raw.ToLowerInvariant().Replace('’', '\'').Trim().Trim('.', ',', '!', '?', ' ');
+        text = Regex.Replace(text, @"^((hey click|ok|okay|now|please|can you|could you)\b[,. ]*)+", "");
+        bool Is(string pattern) => Regex.IsMatch(text, "^(" + pattern + ")$");
+        const string mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)";
+        if (Is($"(stop|end|exit|turn off|switch off|disable) (the )?({mode}|watching( my (laptop|pc|computer))?)")
+            || Is("unlock( (the |my )?(laptop|pc|computer|guard))?|i'?m back|i am back")) return GuardAsk.Stop;
+        const string thing = "(my |the |this )?(laptop|pc|computer|desk)";
+        const string tail = "( (silently|quietly|secretly|please|for me|in silent mode|in spy mode|while i[' a-z]*))*";
+        if (!Is($@"((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) {thing}{tail}")
+            && !Is($@"((start|turn on|switch on|enable|activate) )?(the )?((silent |spy )guard( mode)?|guard mode|spy mode){tail}")) return null;
+        return Regex.IsMatch(text, @"\b(silent|silently|quietly|secretly|spy)\b") ? GuardAsk.StartSilent : GuardAsk.Start;
+    }
+}
+
+/// Turns a stream of "is there a face?" looks into arrivals.
+public class Presence
+{
+    private int seen;
+    private DateTime lastSeen;
+    private bool here;
+
+    /// True once per visitor: two looks in a row, after nobody for half a minute.
+    public bool Look(bool face, DateTime now)
+    {
+        if (here && (now - lastSeen).TotalSeconds > 30) (here, seen) = (false, 0);
+        if (!face) { seen = 0; return false; }
+        if (++seen < 2) return false;
+        lastSeen = now;
+        var arrived = !here;
+        here = true;
+        return arrived;
+    }
+}
+
+public static class GuardText
+{
+    public static string Greeting(string owner) => $"Hi, {(owner.Length == 0 ? "the owner" : owner)} can't come to the laptop right now. Can I take a message?";
+
+    public const string Warning = "Please don't touch this laptop. I've taken a photo.";
+
+    public static string Summary(int visitors, int touches, int messages)
+    {
+        if (visitors == 0 && touches == 0 && messages == 0) return "Welcome back. Nobody came by.";
+        var text = $"Welcome back. {visitors} visitor{(visitors == 1 ? "" : "s")}";
+        if (touches > 0) text += ", someone touched the laptop";
+        if (messages > 0) text += $", {messages} message{(messages == 1 ? "" : "s")}";
+        return text + ".";
+    }
+
+    /// Whether a visitor's answer is worth keeping.
+    public static bool IsMessage(string said) =>
+        said.ToLowerInvariant().Trim().Trim('.', ',', '!', '?') is not ("" or "no" or "no thanks" or "no thank you" or "nope" or "nothing" or "stop" or "cancel");
+}

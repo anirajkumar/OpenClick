@@ -151,6 +151,7 @@ public partial class MainWindow
     {
         static (string, string, byte[]) Text(string text, string status = "200 OK") => (status, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text));
         var body = Encoding.UTF8.GetString(request.Body).Trim();
+        if (guarding) return Text("Guard mode is on. Unlock it on the PC.");
         switch (request.Method, request.Path)
         {
             case ("GET", "/status"):

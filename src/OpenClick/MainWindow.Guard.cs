@@ -1,0 +1,269 @@
+// Guard mode: covers every screen while you are away, watches by camera, and tells you who came.
+// Faces are found on this PC and nothing is sent. It can always be escaped with Ctrl+Alt+Del.
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using OpenClick.Core;
+using Windows.Security.Credentials.UI;
+using Screen = System.Windows.Forms.Screen;
+
+namespace OpenClick;
+
+public partial class MainWindow
+{
+    [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+
+    private bool guarding, watching, silentGuard, takingMessage, looking;
+    private readonly List<Window> covers = [];
+    private readonly List<string> visitorWords = [];
+    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromSeconds(1) };
+    private GuardCamera? eye;
+    private Presence presence = new();
+    private CancellationTokenSource? countdown;
+    private TextBlock? coverLine;
+    private int visitors, touches;
+    private bool onPower, touchPending;
+    private DateTime lastTouch;
+
+    private static string Photos => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClick", "Guard");
+
+    private void SetUpGuard()
+    {
+        watch.Tick += (_, _) => GuardTick();
+        hooks.Touched += () => Later(Touch);
+        // Signing in to Windows proves it is you, however the lock happened.
+        SessionSwitchEventHandler signedIn = (_, e) => { if (e.Reason == SessionSwitchReason.SessionUnlock) Later(() => { if (guarding) Welcome(); }); };
+        SystemEvents.SessionSwitch += signedIn;
+        Application.Current.Exit += (_, _) => SystemEvents.SessionSwitch -= signedIn;
+        ClearOldPhotos();
+    }
+
+    private async Task StartGuard(bool silent)
+    {
+        if (!hooks.Ready) { Answer("I can't watch the keyboard and mouse, so I'm not guarding."); return; }
+        (guarding, silentGuard, visitors, touches) = (true, silent, 0, 0);
+        visitorWords.Clear();
+        var cancel = countdown = new CancellationTokenSource();
+        try
+        {
+            var camera = new GuardCamera();
+            eye = camera;
+            await camera.Open();
+            if (cancel.IsCancellationRequested) { camera.Dispose(); return; }
+            _ = GuardSay($"{(silent ? "Silent guard" : "Guard mode")} starts in ten seconds. I'll keep photos; no alerts are sent. To stop, say stop guarding.");
+            await Task.Delay(10_000, cancel.Token);
+            Arm();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            EndGuard();
+            Answer("I can't use the camera, so I'm not guarding. Allow camera access for desktop apps in Windows Settings.");
+        }
+    }
+
+    private void Arm()
+    {
+        voice.Stop();
+        tour.Close();
+        guide.Stop();
+        CameraShot.Close();
+        _ = TalkEnd(false);
+        Hide();   // the settings page would stop a visitor's message being heard
+        watching = hooks.Guarding = true;
+        presence = new();
+        lastTouch = default;
+        onPower = OnPower();
+        ClearOldPhotos();
+        Cover();
+        SetThreadExecutionState(0x80000003);   // keep the PC and its screen awake
+        watch.Start();
+    }
+
+    private void Cover()
+    {
+        coverLine = null;
+        foreach (var screen in Screen.AllScreens)
+        {
+            var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            if (!silentGuard)
+            {
+                panel.Children.Add(new Mascot { Height = 160 });
+                var line = new TextBlock { Text = GuardText.Greeting(Environment.UserName), Foreground = Brushes.White, FontSize = 30, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 700, Margin = new(0, 24, 0, 0) };
+                coverLine ??= line;
+                panel.Children.Add(line);
+                panel.Children.Add(new TextBlock { Text = "This laptop is being watched by its camera.", Foreground = Brushes.Gray, Margin = new(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+            }
+            var unlock = new Button { Content = "Owner: unlock", Margin = new(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Opacity = silentGuard ? 0.25 : 0.7 };
+            unlock.Click += (_, _) => Unlock();
+            panel.Children.Add(unlock);
+            var window = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Background = Brushes.Black, Content = panel, Title = "OpenClick Guard" };
+            window.Closing += Stay;
+            var bounds = screen.Bounds;
+            // Physical pixels, so every screen is covered whatever its scaling.
+            window.SourceInitialized += (s, _) => Native.SetWindowPos(new WindowInteropHelper((Window)s!).Handle, new IntPtr(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0040);
+            covers.Add(window);
+            window.Show();
+            Native.SetWindowPos(new WindowInteropHelper(window).Handle, new IntPtr(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0040);
+        }
+        covers.FirstOrDefault()?.Activate();
+    }
+
+    private void Stay(object? sender, CancelEventArgs e) => e.Cancel = watching;
+
+    private async Task GuardSay(string text)
+    {
+        if (coverLine != null) coverLine.Text = text;
+        if (!silentGuard) await Speak(text, TalkMode.Talkative, force: true);
+    }
+
+    private async void GuardTick()
+    {
+        if (!watching) return;
+        // Task Manager must be usable: step out of its way.
+        var topmost = FrontProcess() != "taskmgr";
+        foreach (var window in covers) if (window.Topmost != topmost) window.Topmost = topmost;
+        if (hooks.Unlocking) return;
+        var power = OnPower();
+        if (onPower && !power) Intruder();
+        onPower = power;
+        if (looking || eye == null) return;
+        looking = true;
+        try
+        {
+            var face = await eye.SeesFace();
+            if (watching && presence.Look(face, DateTime.UtcNow))
+            {
+                visitors++;
+                if (silentGuard) SavePhoto();
+                else await Greet();
+            }
+        }
+        catch (Exception) { }   // a missed look; touches are still noticed
+        finally { looking = false; }
+    }
+
+    private async Task Greet()
+    {
+        SavePhoto();
+        await GuardSay(GuardText.Greeting(Environment.UserName));
+        if (!watching || hooks.Unlocking || talkStart != default) return;
+        takingMessage = byButton = speech.AutoStop = true;
+        TalkStart();
+        try { await listening; }
+        catch (Exception) { await TalkEnd(false); takingMessage = false; }
+    }
+
+    private void Visitor(string said)
+    {
+        if (GuardCommand.Parse(said) == GuardAsk.Stop) { Unlock(); return; }
+        if (!watching || silentGuard || !GuardText.IsMessage(said)) return;
+        visitorWords.Add(said);
+        SavePhoto();
+        _ = GuardSay("Thank you. I'll pass that on.");
+    }
+
+    /// A moment's grace: reaching for "Owner: unlock" is not an intruder.
+    private async void Touch()
+    {
+        if (!watching || touchPending || hooks.Unlocking) return;
+        touchPending = true;
+        await Task.Delay(2000);
+        touchPending = false;
+        if (watching && !hooks.Unlocking) Intruder();
+    }
+
+    private void Intruder()
+    {
+        if ((DateTime.UtcNow - lastTouch).TotalSeconds < 20) return;
+        lastTouch = DateTime.UtcNow;
+        touches++;
+        SavePhoto();
+        if (!silentGuard) _ = GuardSay(GuardText.Warning);
+    }
+
+    private void SavePhoto()
+    {
+        if (eye?.Last is not { } jpeg) return;
+        try
+        {
+            Directory.CreateDirectory(Photos);
+            File.WriteAllBytes(Path.Combine(Photos, $"guard-{DateTime.Now:yyyy-MM-dd-HH.mm.ss}.jpg"), jpeg);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void ClearOldPhotos()
+    {
+        try
+        {
+            if (!Directory.Exists(Photos)) return;
+            foreach (var file in Directory.GetFiles(Photos, "guard-*.jpg"))
+                if (DateTime.Now - File.GetCreationTime(file) > TimeSpan.FromDays(3)) File.Delete(file);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static bool OnPower() => System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus != System.Windows.Forms.PowerLineStatus.Offline;
+
+    /// Windows Hello or PIN; without it, lock Windows and let signing in end the guard.
+    private async void Unlock()
+    {
+        if (!guarding) return;
+        if (!watching) { EndGuard(); Answer("Okay, not guarding."); return; }   // still counting down: you're right there
+        if (hooks.Unlocking) return;
+        hooks.Unlocking = true;
+        _ = TalkEnd(false);
+        voice.Stop();
+        try
+        {
+            if (await UserConsentVerifier.CheckAvailabilityAsync() != UserConsentVerifierAvailability.Available) { LockWorkStation(); return; }
+            var owner = new WindowInteropHelper(covers[0]).Handle;
+            var asked = UserConsentVerifierInterop.RequestVerificationForWindowAsync(owner, "Stop guarding this PC").AsTask();
+            // A sign-in box left open must not blind the guard.
+            if (await Task.WhenAny(asked, Task.Delay(30_000)) == asked && await asked == UserConsentVerificationResult.Verified) { Welcome(); return; }
+            lastTouch = default;
+            Intruder();
+        }
+        catch (Exception) { LockWorkStation(); }
+        finally { hooks.Unlocking = false; }
+    }
+
+    private void Welcome()
+    {
+        if (!watching) { EndGuard(); return; }
+        var summary = GuardText.Summary(visitors, touches, visitorWords.Count);
+        var detail = string.Join("\n", visitorWords.Select(m => $"“{m}”"));
+        if (visitors + touches > 0) detail += (detail.Length > 0 ? "\n" : "") + "Photos: " + Photos;
+        EndGuard();
+        Note(detail.Length > 0 ? summary + "\n" + detail : summary);
+        ShowHome();
+        _ = Speak(summary, settings.Talk);
+    }
+
+    private void EndGuard()
+    {
+        countdown?.Cancel();
+        watch.Stop();
+        guarding = watching = takingMessage = hooks.Guarding = hooks.Unlocking = false;
+        foreach (var window in covers) window.Close();
+        covers.Clear();
+        coverLine = null;
+        eye?.Dispose();
+        eye = null;
+        SetThreadExecutionState(0x80000000);
+    }
+}

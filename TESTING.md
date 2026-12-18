@@ -89,7 +89,11 @@
 72. [ ] Turn the phone remote off: the old link no longer loads. Turn on, press New link: the old link says “Wrong or old link”.
 73. [ ] Say or type “quit yourself” and “quit Open Click app”: it says “Goodbye, boss!” and closes (tray icon gone). “quit notepad” still closes only Notepad.
 74. [ ] With the window minimised, the top bar stays one line: a long reply scrolls sideways once; while you talk the newest words stay visible.
-75. [ ] Uninstall from Settings > Apps removes it.
+75. [ ] Guard mode (save your work first). Say “guard my laptop”: 10 s countdown, then every screen is covered. “Owner: unlock” asks for Windows Hello, or locks Windows if Hello is not set up; signing in ends the guard.
+76. [ ] While covered: Ctrl+Shift+Esc opens Task Manager, and Ctrl+Alt+Del then Lock and sign in ends the guard. Alt+Tab, the Windows key and Alt+F4 do nothing.
+77. [ ] Sit in front of the camera: it greets you once and takes one spoken message. Press a key or unplug the charger: a warning. After unlocking you get the summary and messages; photos are in %LOCALAPPDATA%\\OpenClick\\Guard.
+78. [ ] Say “silent guard”: black screen, no sound; a photo is saved for each arrival. A reminder due meanwhile appears only after unlocking.
+79. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -110,6 +110,7 @@ public partial class MainWindow : Window
         quiet.Tick += (_, _) => _ = TalkEnd(true);
         speech.Ended += () => Later(() => _ = TalkEnd(true));
         handsFree.Tick += (_, _) => Reconcile();
+        SetUpGuard();
         ApplyVoices();
         StartRemote();
         if (settings.HandsFree) SetHandsFree(true);
@@ -138,6 +139,8 @@ public partial class MainWindow : Window
     /// A due reminder: said by this window's mascot, or in a bubble if the window is minimised or closed.
     private async void Remind(string text)
     {
+        // Private: it waits until you are back.
+        while (guarding) await Task.Delay(3000);
         // Not over the screen a task is working on.
         while (running != null) await Task.Delay(3000);
         due = (due == null ? "Hey Boss! " : due + "\n") + text;
@@ -536,7 +539,7 @@ public partial class MainWindow : Window
         var mood = due != null ? "happy" : busy ? "working" : listens ? "listening" : phase == "Finished" ? "happy" : phase == "Stopped" ? "sad" : "idle";
         Face.Mood = mood;
         mascot?.Update(mood, listens, busy);
-        var away = !IsVisible || WindowState == WindowState.Minimized;
+        var away = !guarding && (!IsVisible || WindowState == WindowState.Minimized);
         var idle = !settings.Bar ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
         hud.Update(away, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking);
         var t = Environment.TickCount64 / 1000.0;
@@ -631,6 +634,9 @@ public partial class MainWindow : Window
         if (running != null) return;
         task = WakeWord.Strip(task);
         if (task.Length == 0) return;
+        // While guarding, nothing but "unlock" is obeyed.
+        if (guarding) { if (GuardCommand.Parse(task) == GuardAsk.Stop) Unlock(); return; }
+        if (GuardCommand.Parse(task) is GuardAsk.Start or GuardAsk.StartSilent) { Own(task); _ = StartGuard(GuardCommand.Parse(task) == GuardAsk.StartSilent); return; }
         if (SelfQuit.Matches(task)) { await Quit(); return; }
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
@@ -1223,6 +1229,7 @@ public partial class MainWindow : Window
     private void TalkStart()
     {
         if (talkStart != default || running != null || (IsVisible && Setup.Visibility == Visibility.Visible)) return;
+        if (guarding && !takingMessage) return;
         StopWake();
         voice.Stop();   // or the microphone would hear it
         if (!conversing) tour.Close();   // a conversation must not close what you are looking at
@@ -1258,6 +1265,7 @@ public partial class MainWindow : Window
             }
             finally { ending = false; }
             if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Clear(); return; }
+            if (guarding) { takingMessage = false; hud.Clear(); Visitor(text); return; }
             if (hands)
             {
                 if (text.Length == 0) return;
@@ -1281,6 +1289,7 @@ public partial class MainWindow : Window
         catch (Exception e)
         {
             speech.Dispose();
+            if (guarding) { takingMessage = false; return; }   // no settings or errors on a guarded screen
             var message = MicProblem.Explain(await Speech.Microphones(), (uint)e.HResult, e.Message);
             Hint.Text = message;
             Note(message);

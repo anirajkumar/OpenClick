@@ -16,6 +16,13 @@ internal sealed class InputHooks : IDisposable
 
     public event Action? EscapePressed, MouseTaken, TalkStarted, TalkEnded, TalkCancelled, DictateStarted;
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    /// While guarding: keys go no further, and any key, click, scroll or real movement is a touch.
+    public bool Guarding { get; set; }
+    /// The sign-in box is open, so typing must reach it.
+    public bool Unlocking { get; set; }
+    public event Action? Touched;
+    private double guardTravel;
+
     /// A click or Enter outside OpenClick. Only that it happened, never what was typed.
     public event Action? Acted;
 
@@ -43,6 +50,15 @@ internal sealed class InputHooks : IDisposable
             if ((key.flags & 0x10) == 0)
             {
                 var down = wParam is 0x100 or 0x104;
+                if (Guarding)
+                {
+                    if (Unlocking) return Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+                    if (down) Touched?.Invoke();
+                    // Ctrl+Shift+Esc still opens Task Manager, so a fault here can never lock you out.
+                    bool ctrl = GetAsyncKeyState(0x11) < 0, shift = GetAsyncKeyState(0x10) < 0;
+                    var pass = key.vkCode is 0x10 or 0x11 or 0xA0 or 0xA1 or 0xA2 or 0xA3 || (key.vkCode == Escape && ctrl && shift);
+                    return pass ? Native.CallNextHookEx(IntPtr.Zero, code, wParam, lParam) : 1;
+                }
                 if (down && key.vkCode == Escape) EscapePressed?.Invoke();
                 if (down && key.vkCode == 0x0D && !Ours(Native.GetForegroundWindow())) Acted?.Invoke();
                 if (key.vkCode == RightCtrl)
@@ -61,7 +77,17 @@ internal sealed class InputHooks : IDisposable
         if (code >= 0)
         {
             var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
-            if ((info.flags & 0x01) == 0)
+            if ((info.flags & 0x01) == 0 && Guarding)
+            {
+                if (wParam == 0x200)
+                {
+                    Native.GetCursorPos(out var was);
+                    guardTravel += Math.Abs(info.pt.X - was.X) + Math.Abs(info.pt.Y - was.Y);
+                    if (guardTravel > 400) { guardTravel = 0; if (!Unlocking) Touched?.Invoke(); }
+                }
+                else if (!Unlocking && wParam is 0x201 or 0x204 or 0x207 or 0x20A) Touched?.Invoke();
+            }
+            else if ((info.flags & 0x01) == 0)
             {
                 if (wParam == 0x200)   // move: a nudge is ignored, a real movement stops
                 {
