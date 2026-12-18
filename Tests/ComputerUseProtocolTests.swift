@@ -11,6 +11,7 @@ enum ComputerUseProtocolTests {
         testSpokenText()
         testFastCommands()
         testQuestions()
+        testGuard()
         testWindowRestore()
         testRepeatGuard()
         testScreenTour()
@@ -1043,6 +1044,34 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(FastCommandParser.needsBrowser("cmd+r") && !FastCommandParser.needsBrowser("cmd+c"), "browser only")
         TestSupport.expect(FastCommandParser.isBrowser(bundleID: "com.google.Chrome"), "chrome")
         TestSupport.expect(!FastCommandParser.isBrowser(bundleID: "com.apple.mail"), "mail")
+    }
+
+    private static func testGuard() {
+        TestSupport.expectEqual(GuardCommand.parse("Guard my laptop."), .start(silent: false))
+        TestSupport.expectEqual(GuardCommand.parse("Hey Click, keep an eye on my Laptop"), .start(silent: false))
+        TestSupport.expectEqual(GuardCommand.parse("silently guard my Mac"), .start(silent: true))
+        TestSupport.expectEqual(GuardCommand.parse("start spy mode"), .start(silent: true))
+        TestSupport.expectEqual(GuardCommand.parse("stop guarding"), .stop)
+        for said in ["I'm back", "Hey Click, I am back..", "I’m back now", "stop the watchman role"] {
+            TestSupport.expectEqual(GuardCommand.parse(said), .stop)
+        }
+        TestSupport.expect(GuardCommand.parse("watch my computer usage") == nil, "usage tracking is not guarding")
+        TestSupport.expect(GuardCommand.parse("how do I guard my laptop from viruses") == nil, "a question")
+        var presence = Presence()
+        let start = Date(timeIntervalSince1970: 1_000)
+        TestSupport.expect(!presence.look(face: true, now: start), "one look is not enough")
+        TestSupport.expect(presence.look(face: true, now: start + 1), "arrived")
+        TestSupport.expect(!presence.look(face: true, now: start + 2), "same visitor")
+        TestSupport.expect(!presence.look(face: false, now: start + 3), "looked away")
+        TestSupport.expect(!presence.look(face: true, now: start + 4), "first look back")
+        TestSupport.expect(!presence.look(face: true, now: start + 5), "still the same visitor")
+        TestSupport.expect(!presence.look(face: true, now: start + 100), "first look")
+        TestSupport.expect(presence.look(face: true, now: start + 101), "a new visitor")
+        TestSupport.expectEqual(GuardText.address("+91 98765-43210"), "+919876543210")
+        TestSupport.expectEqual(GuardText.address("a@example.com"), "a@example.com")
+        TestSupport.expect(GuardText.address("Ravi") == nil, "not an address")
+        TestSupport.expect(!GuardText.isMessage("No thanks."), "declined")
+        TestSupport.expectEqual(GuardText.summary(visitors: 2, touches: 0, messages: 1), "Welcome back. 2 visitors, 1 message.")
     }
 
     private static func testWindowRestore() {

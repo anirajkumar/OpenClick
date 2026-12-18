@@ -205,6 +205,8 @@ final class AgendaControl: ObservableObject {
 
     /// The mascot you already have says it: the window comes forward with the whole message, read aloud.
     func alert(_ message: String) {
+        // Reminders are private: not for a visitor's eyes or ears.
+        if GuardControl.shared.armed { GuardControl.shared.hold { [weak self] in self?.alert(message) }; return }
         let text = "Hey Boss!\n" + message
         announcement = text
         if AgentWindowController.shared.isOnScreen { AgentWindowController.shared.show() }

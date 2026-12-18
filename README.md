@@ -72,6 +72,12 @@ Say "remind me to call Sam at 5 pm", "add lunch tomorrow at 1 to my calendar", "
 
 Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings) and "stop reminding me". Nudges count only time you are at the computer. For set days, say "remind me to call mom every Monday at 6 pm" (or "every weekday at 9:30", "every day at 22:30"), or add them in Settings; these fire while OpenClick is running. Tick "Track my computer use" to ask "how long have I been on the computer today" and to be warned after more than 5 videos a day. It reads the front browser page's address to spot videos; today's app time and a video count (addresses only as fingerprints) stay on your Mac. Videos in phone apps, desktop apps or autoplaying feeds are not counted, and it does not read Apple's Screen Time.
 
+## Guard mode
+
+Say "guard my laptop" or "keep an eye on my laptop", and after ten seconds OpenClick covers the screen and watches through the camera. It greets whoever turns up, offers to take a message, and warns anyone who touches the keyboard or trackpad or unplugs the charger. "Silent guard" keeps the screen black, says nothing and takes photos. Say "Hey Click, I'm back" (or press "Owner: unlock"), then confirm with Touch ID or your Mac password.
+
+Faces are detected on your Mac. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works. Secretly photographing people is restricted in some places.
+
 ## Email and messages
 
 "Search my mail for the invoice" or "write an email to Sam about Friday" uses the built-in Mail app (say Gmail or Outlook to use those). It leaves a draft; say "send it" to send, and approve the card. What it reads on screen in your mail goes to your AI provider like any screenshot.

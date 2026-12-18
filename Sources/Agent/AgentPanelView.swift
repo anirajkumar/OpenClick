@@ -96,6 +96,15 @@ final class AgentWindowController {
         Speaker.shared.stop()
     }
 
+    /// Nothing of yours keeps running or showing when the guard takes over.
+    func stopForGuard() {
+        CameraShot.shared.close()
+        if agent.isRunning { agent.stop() }
+        ScreenTourOverlay.shared.close()
+        SystemControl.forget()
+        MessagesControl.shared.forget()
+    }
+
     /// Tap on the top bar: stop while it listens or works; start listening when it isn't.
     func barTapped() {
         let voice = VoiceCommandController.shared
@@ -248,6 +257,13 @@ final class AgentWindowController {
         TutorialGuide.shared.follow = { [weak self] question in await self?.agent.follow(question) }
         voice.onCommand = { [weak self] text in
             guard let self else { return }
+            // Guarding: visitors can leave a message or ask to unlock, and nothing else.
+            if GuardControl.shared.armed { GuardControl.shared.heard(WakeWord.strip(text)); return }
+            if case .start(let silent) = GuardCommand.parse(WakeWord.strip(text)) {
+                self.stopForGuard()
+                GuardControl.shared.start(silent: silent)
+                return
+            }
             if RepeatRequest.matches(text) {
                 let last = Speaker.shared.lastSpoken
                 Speaker.shared.say(last.isEmpty ? "I haven't said anything yet." : last, force: true)
@@ -429,7 +445,7 @@ final class AgentWindowController {
             if let words = DictationCommand.text(from: text) { self.dictate(words); return }
             self.startTask(text)
         }
-        voice.onDictation = { [weak self] words in self?.dictate(words) }
+        voice.onDictation = { [weak self] words in if !GuardControl.shared.armed { self?.dictate(words) } }
         let remote = PhoneRemote.shared
         remote.onCommand = { [weak voice] text in voice?.onCommand?(text) }
         remote.onStop = { [weak self] in
@@ -795,6 +811,33 @@ enum PermissionLinks {
 
 
 /// Keys and voice. Keys are stored in the app's private 0600 settings file and sent only to their own provider.
+/// Settings: where alerts go, and buttons to start guarding.
+private struct GuardFields: View {
+    var close: () -> Void
+    @AppStorage(GuardControl.alertKey) private var alertTo = ""
+    @State private var status = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Your iPhone number or Apple ID for alerts", text: $alertTo).textFieldStyle(.roundedBorder).font(.system(size: 12))
+            Text("Say “guard my laptop”, or “silent guard”. Photos stay in Pictures › OpenClick Guard for three days; alerts send them by iMessage. Unlock with Touch ID or your password. Keep the lid open. Tell people they may be photographed where the law requires it.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Send test alert") {
+                    guard let to = GuardText.address(alertTo) else { status = "Enter a phone number with country code, or an email."; return }
+                    status = "Sending…"
+                    GuardControl.send("Test alert from your Mac.", photo: nil, to: to) { ok in
+                        status = ok ? "Sent. Check that your iPhone buzzed." : "Messages didn’t send it. Allow OpenClick to control Messages, and sign in to iMessage."
+                    }
+                }
+                Button("Guard now") { close(); VoiceCommandController.shared.onCommand?("guard my laptop") }
+                Button("Silent guard") { close(); VoiceCommandController.shared.onCommand?("silent guard") }
+            }
+            if !status.isEmpty { Text(status).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 /// Reminders on chosen days at a chosen time.
 private struct ScheduleFields: View {
     @State private var schedules = WellbeingControl.shared.schedules
@@ -937,6 +980,7 @@ struct SettingsView: View {
                 VStack(spacing: 10) {
                     claudeCard
                     safetyCard
+                    card("Guard mode", icon: "eye.fill") { GuardFields(close: { save(); close() }) }
                     agendaCard
                     wellbeingCard
                     emailCard

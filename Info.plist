@@ -25,7 +25,7 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>OpenClick needs the microphone to hear your voice commands. If you choose Telugu or Hindi, commands are sent to Cartesia to be transcribed.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>OpenClick asks System Events to shut down, restart or log out, only when you ask and confirm.</string>
+    <string>OpenClick asks System Events to shut down, restart or log out, only when you ask and confirm, and asks Messages to send you Guard mode alerts.</string>
     <key>NSContactsUsageDescription</key>
     <string>OpenClick looks up the person you ask it to message.</string>
     <key>NSCalendarsUsageDescription</key>
@@ -37,7 +37,7 @@
     <key>NSRemindersFullAccessUsageDescription</key>
     <string>OpenClick reads and adds reminders when you ask, and tells you when they are due.</string>
     <key>NSCameraUsageDescription</key>
-    <string>OpenClick takes one photo when you ask it to look at something, and sends it to your AI provider.</string>
+    <string>OpenClick takes a photo when you ask it to look at something, and sends it to your AI provider. In Guard mode it watches for visitors and can send their photo to you.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>OpenClick uses speech recognition to understand your voice commands.</string>
     <key>NSAccessibilityUsageDescription</key>

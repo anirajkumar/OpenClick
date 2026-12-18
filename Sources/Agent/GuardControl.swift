@@ -1,0 +1,361 @@
+import AppKit
+import AVFoundation
+import IOKit.ps
+import LocalAuthentication
+import SwiftUI
+import Vision
+
+/// Guard mode: watches through the camera while you're away, covers the screen, greets or stays
+/// silent, and messages you a photo. Faces are detected on this Mac; only your alerts leave it.
+@MainActor
+final class GuardControl: ObservableObject {
+    static let shared = GuardControl()
+    static let alertKey = "OpenClickGuardAlertTo"
+    private static let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("OpenClick Guard", isDirectory: true)
+
+    /// True from "guard my laptop" until you unlock: the app obeys nothing else meanwhile.
+    @Published private(set) var armed = false
+    @Published private(set) var silent = false
+    @Published private(set) var line = ""
+
+    private var watching = false
+    private var camera: GuardCamera?
+    private var windows: [NSWindow] = []
+    private var events: Any?
+    private var timer: Timer?
+    private var starting: Task<Void, Never>?
+    private var touching: Task<Void, Never>?
+    private var alerting: Task<Void, Never>?
+    private var activity: NSObjectProtocol?
+    private var presence = Presence()
+    private var pointerTravel: CGFloat = 0
+    private var lastAlert = Date.distantPast
+    private var lastTouch = Date.distantPast
+    private var onPower = false
+    private var wasHandsFree = false
+    private var unlocking = false
+    private var visitors = 0, touches = 0
+    private var messages: [String] = []
+    private var held: [() -> Void] = []
+
+    private var owner: String { NSFullUserName().split(separator: " ").first.map(String.init) ?? "" }
+    private var alertTo: String? { GuardText.address(UserDefaults.standard.string(forKey: Self.alertKey) ?? "") }
+
+    /// Reminders and the like are private: they wait until you're back.
+    func hold(_ announce: @escaping () -> Void) { held.append(announce) }
+
+    func start(silent: Bool) {
+        guard !armed else { return }
+        armed = true
+        self.silent = silent
+        visitors = 0; touches = 0; messages = []
+        starting = Task {
+            let camera = GuardCamera()
+            guard await AVCaptureDevice.requestAccess(for: .video), camera.prepare() else {
+                armed = false
+                say("I can't use the camera, so I'm not guarding. Allow it in Privacy and Security.")
+                return
+            }
+            let note = alertTo == nil ? " There's no number for alerts yet, so I'll only keep photos." : ""
+            say("\(silent ? "Silent guard" : "Guard mode") starts in ten seconds.\(note)")
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled else { return }
+            arm(camera)
+        }
+    }
+
+    private func arm(_ camera: GuardCamera) {
+        self.camera = camera
+        camera.start()
+        watching = true
+        presence = Presence()
+        pointerTravel = 0
+        lastAlert = .distantPast
+        onPower = Self.isOnPower()
+        line = GuardText.greeting(owner: owner)
+        Self.clearOldPhotos()
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Guard mode")
+        cover()
+        // The mic stays on so "Hey Click, I'm back" works; your own setting returns afterwards.
+        wasHandsFree = VoiceCommandController.shared.handsFree
+        listen()
+        let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved]
+        events = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            MainActor.assumeIsolated { self?.input(event) }
+            // Keys go no further: ⌘Q must not end the guard.
+            return event.type == .keyDown ? nil : event
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    private func cover() {
+        for screen in NSScreen.screens {
+            let window = CoverWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.level = .screenSaver
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .black
+            window.acceptsMouseMovedEvents = true
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            window.contentView = NSHostingView(rootView: GuardCover(control: self))
+            window.setFrame(screen.frame, display: true)
+            window.makeKeyAndOrderFront(nil)
+            windows.append(window)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        // Force Quit stays available, so a fault here can never lock you out of your own Mac.
+        NSApp.presentationOptions = [.hideDock, .hideMenuBar, .disableProcessSwitching]
+    }
+
+    private func input(_ event: NSEvent) {
+        guard !unlocking else { return }
+        if event.type == .mouseMoved {
+            pointerTravel += abs(event.deltaX) + abs(event.deltaY)
+            guard pointerTravel > 400 else { return }
+        }
+        pointerTravel = 0
+        // A moment's grace: reaching for "unlock" is not an intruder.
+        guard touching == nil else { return }
+        touching = Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled else { return }
+            touching = nil
+            touched()
+        }
+    }
+
+    private func tick() {
+        guard watching, !unlocking else { return }
+        listen()
+        let power = Self.isOnPower()
+        if onPower && !power { touched() }
+        onPower = power
+        guard let camera, presence.look(face: camera.seesFace) else { return }
+        visitors += 1
+        if silent {
+            report("Someone is at your Mac.")
+        } else {
+            say(GuardText.greeting(owner: owner))
+            listenAfterSpeaking()
+        }
+    }
+
+    private func listen() {
+        let voice = VoiceCommandController.shared
+        if !voice.handsFree || voice.sleeping { voice.resume() }
+    }
+
+    private func touched() {
+        guard Date().timeIntervalSince(lastTouch) > 20 else { return }
+        lastTouch = Date()
+        touches += 1
+        if !silent { say(GuardText.warning) }
+        report("Someone touched your Mac.")
+    }
+
+    /// Takes the photo now; sends it after a moment, so unlocking it yourself sends nothing.
+    private func report(_ text: String) {
+        let photo = camera?.save(in: Self.folder)
+        guard alerting == nil, Date().timeIntervalSince(lastAlert) > 60 else { return }
+        alerting = Task {
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled else { return }
+            lastAlert = Date()
+            alerting = nil
+            if let alertTo { Self.send(text, photo: photo, to: alertTo) }
+        }
+    }
+
+    private func listenAfterSpeaking() {
+        Task {
+            while Speaker.shared.isSpeaking { try? await Task.sleep(nanoseconds: 300_000_000) }
+            guard watching, !silent, !unlocking, !VoiceCommandController.shared.listening else { return }
+            VoiceCommandController.shared.tapToTalk()
+        }
+    }
+
+    /// Everything heard or typed while guarding ends here.
+    func heard(_ text: String) {
+        if GuardCommand.parse(text) == .stop { unlock(); return }
+        guard watching, !silent, GuardText.isMessage(text) else { return }
+        messages.append(text)
+        say("Thank you. I'll pass that on.")
+        if let alertTo { Self.send("A visitor left a message: \(text)", photo: camera?.save(in: Self.folder), to: alertTo) }
+    }
+
+    /// Touch ID or your Mac password.
+    func unlock() {
+        guard armed else { return }
+        // Still counting down: you're right there.
+        if !watching { finish(); say("Okay, not guarding."); return }
+        guard !unlocking else { return }
+        unlocking = true
+        touching?.cancel(); touching = nil
+        Speaker.shared.stop()
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { finish(); return }
+        windows.forEach { $0.level = .floating }   // the password box must be on top
+        // A password box left open must not blind the guard.
+        Task { try? await Task.sleep(nanoseconds: 30_000_000_000); context.invalidate() }
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "stop guarding your Mac") { [weak self] ok, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.unlocking = false
+                if ok { self.welcome(); return }
+                self.windows.forEach { $0.level = .screenSaver; $0.makeKeyAndOrderFront(nil) }
+                self.lastTouch = .distantPast
+                self.touched()
+            }
+        }
+    }
+
+    private func welcome() {
+        let summary = GuardText.summary(visitors: visitors, touches: touches, messages: messages.count)
+        let detail = messages.map { "“\($0)”" }.joined(separator: "\n")
+        let waiting = held
+        finish()
+        AgentWindowController.shared.agent.showReply(detail.isEmpty ? summary : summary + "\n" + detail)
+        Speaker.shared.say(summary)
+        waiting.forEach { $0() }
+    }
+
+    private func finish() {
+        starting?.cancel(); alerting?.cancel(); alerting = nil
+        touching?.cancel(); touching = nil
+        timer?.invalidate(); timer = nil
+        if let events { NSEvent.removeMonitor(events) }
+        events = nil
+        camera?.stop(); camera = nil
+        if watching && !wasHandsFree { VoiceCommandController.shared.handsFree = false }
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+        NSApp.presentationOptions = []
+        windows.forEach { $0.close() }
+        windows = []
+        held = []
+        watching = false
+        unlocking = false
+        armed = false
+    }
+
+    private func say(_ text: String) {
+        line = text
+        Speaker.shared.say(text, force: !silent)
+    }
+
+    private static func isOnPower() -> Bool {
+        let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        return (IOPSGetProvidingPowerSourceType(info).takeUnretainedValue() as String) == kIOPSACPowerValue
+    }
+
+    /// Photos are kept three days.
+    static func clearOldPhotos() {
+        let files = FileManager.default
+        for url in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        where url.lastPathComponent.hasPrefix("guard-") {
+            let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
+            if Date().timeIntervalSince(made) > 3 * 86_400 { try? files.removeItem(at: url) }
+        }
+    }
+
+    /// iMessage through the Messages app. The words and address are passed as arguments, never as script.
+    static func send(_ text: String, photo: URL?, to address: String, done: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        let script = """
+        on run argv
+            tell application "Messages"
+                set buddy to participant (item 1 of argv) of (1st account whose service type = iMessage)
+                send (item 2 of argv) to buddy
+                if (count of argv) > 2 then send (POSIX file (item 3 of argv)) to buddy
+            end tell
+        end run
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script, address, "OpenClick: " + text] + (photo.map { [$0.path] } ?? [])
+        process.terminationHandler = { finished in
+            let ok = finished.terminationStatus == 0
+            Task { @MainActor in done?(ok) }
+        }
+        do { try process.run() } catch { Task { @MainActor in done?(false) } }
+    }
+}
+
+/// The camera, looked at about once a second for a face. Nothing is recorded.
+private final class GuardCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    private let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "openclick.guard.camera")
+    private let lock = NSLock()
+    private var frame: CVPixelBuffer?
+    private var face = false
+    private var lookedAt = Date.distantPast
+
+    var seesFace: Bool { lock.lock(); defer { lock.unlock() }; return face }
+
+    /// False when there is no camera to use.
+    func prepare() -> Bool {
+        let output = AVCaptureVideoDataOutput()
+        session.sessionPreset = .high
+        guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input), session.canAddOutput(output) else { return false }
+        session.addInput(input)
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: queue)
+        session.addOutput(output)
+        return true
+    }
+
+    func start() { queue.async { self.session.startRunning() } }
+    func stop() { queue.async { self.session.stopRunning() } }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard Date().timeIntervalSince(lookedAt) > 0.8, let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        lookedAt = Date()
+        let request = VNDetectFaceRectanglesRequest()
+        try? VNImageRequestHandler(cvPixelBuffer: pixels).perform([request])
+        lock.lock(); defer { lock.unlock() }
+        frame = pixels
+        face = !(request.results ?? []).isEmpty
+    }
+
+    /// The latest frame as a JPEG only you can read.
+    func save(in folder: URL) -> URL? {
+        lock.lock(); let pixels = frame; lock.unlock()
+        guard let pixels else { return nil }
+        let image = CIImage(cvPixelBuffer: pixels)
+        guard let jpeg = CIContext().jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB()) else { return nil }
+        let files = FileManager.default
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd-HH.mm.ss"
+        let url = folder.appendingPathComponent("guard-\(formatter.string(from: Date())).jpg")
+        return files.createFile(atPath: url.path, contents: jpeg, attributes: [.posixPermissions: 0o600]) ? url : nil
+    }
+}
+
+private final class CoverWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+
+private struct GuardCover: View {
+    @ObservedObject var control: GuardControl
+
+    var body: some View {
+        VStack(spacing: 24) {
+            if !control.silent {
+                MascotView(size: 160, mood: "happy")
+                Text(control.line)
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .multilineTextAlignment(.center).frame(maxWidth: 700)
+                Text("This laptop is being watched by its camera.")
+                    .font(.system(size: 14)).foregroundStyle(.secondary)
+            }
+            Button("Owner: unlock") { control.unlock() }
+                .buttonStyle(.plain).foregroundStyle(.white.opacity(control.silent ? 0.25 : 0.6))
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+}
