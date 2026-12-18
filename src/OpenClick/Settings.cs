@@ -60,6 +60,8 @@ internal sealed class Settings
     public static string UsageFile => InFolder("usage.json");
     public static string MemoryFile => InFolder("memory.json");
     public static string ModelsFile => InFolder("models.json");
+    public static string ModelsFolder => InFolder("3D Models");
+    public string DiagramBackground { get; set; } = "studio";
 
     public static Settings Load()
     {

@@ -84,7 +84,7 @@ public partial class MainWindow : Window
             line => _ = Speak(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
         offline = new(line => _ = Speak(line, settings.Talk));
-        models = new(line => _ = Speak(line, settings.Talk, force: true), voice.Stop);
+        models = new(line => _ = Speak(line, settings.Talk, force: true), voice.Stop, () => settings.DiagramBackground, chosen => { settings.DiagramBackground = chosen; settings.Save(); });
         foreach (var mode in Enum.GetValues<TalkMode>()) VoiceMode.Items.Add(mode);
         foreach (var mail in Enum.GetValues<MailProvider>()) MailApp.Items.Add(mail);
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
@@ -459,6 +459,12 @@ public partial class MainWindow : Window
         if (page is 3 or 5) FillCare();
     }
 
+    private static string? OwnModel(string task)
+    {
+        try { return Directory.Exists(Settings.ModelsFolder) ? ModelFile.Match(task, Directory.GetFiles(Settings.ModelsFolder)) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private void SettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();
 
     private void SpeechSettingsClicked(object sender, RoutedEventArgs e) =>
@@ -750,6 +756,15 @@ public partial class MainWindow : Window
             ShowMode();
             settings.Save();
             Answer($"{mode} mode.");
+            return;
+        }
+        // The user's own model file comes first: no key and no AI request.
+        if (plain && !Camera.Matches(task) && OwnModel(task) is { } own)
+        {
+            var named = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(Path.GetFileNameWithoutExtension(own));
+            models.Show(new Diagram(named, "Your own 3D model.", []), model: own);
+            Keep(task, $"I showed your own 3D model of {named}.");
+            Answer("Your own 3D model.");
             return;
         }
         if (plain && !Camera.Matches(task) && new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)

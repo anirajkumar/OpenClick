@@ -13,9 +13,10 @@ using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 
 namespace OpenClick;
 
-internal sealed class DiagramWindow(Action<string> say, Action hush)
+internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string> backdrop, Action<string> keepBackdrop)
 {
     private Window? window;
+    private string? file;   // the user's own model, shown instead of drawn shapes
 
     public void Close()
     {
@@ -23,8 +24,9 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         window = null;
     }
 
-    public void Show(Diagram diagram, bool floating = false)
+    public void Show(Diagram diagram, bool floating = true, string? model = null)
     {
+        file = model;
         // Stay on the screen it was on.
         var area = SystemParameters.WorkArea;
         var centre = window is { IsVisible: true }
@@ -37,7 +39,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
             Title = diagram.Title, FontFamily = new FontFamily("Segoe UI"), Foreground = Brushes.White, Topmost = true,
             Width = floating ? area.Width * 0.65 : Math.Min(800, area.Width), MinWidth = Math.Min(360, area.Width),
             MinHeight = Math.Min(420, area.Height), Height = floating ? area.Height * 0.85 : Math.Min(700, area.Height),
-            Background = floating ? Brushes.Transparent : (Brush)Application.Current.Resources["Night"],
+            Background = floating ? Brushes.Transparent : Backdrop(),
         };
         if (floating) { next.WindowStyle = WindowStyle.None; next.AllowsTransparency = true; }
         else Overlay.DarkTitleBar(next);
@@ -49,6 +51,71 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         window = next;
         next.Show();
         next.Activate();
+    }
+
+    private Brush Backdrop()
+    {
+        static Brush Fade(Color from, Color to) => new LinearGradientBrush(from, to, 90);
+        var chosen = backdrop();
+        if (chosen == "space")
+        {
+            var sky = new DrawingGroup();
+            sky.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(5, 5, 23)), null, new RectangleGeometry(new Rect(0, 0, 1000, 1000))));
+            var stars = new GeometryGroup();
+            for (var i = 0; i < 220; i++)   // the same stars every time
+                stars.Children.Add(new EllipseGeometry(new System.Windows.Point(i * 7919 % 997, i * 104_729 % 991), i % 3 * 0.5 + 0.8, i % 3 * 0.5 + 0.8));
+            sky.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0xB3, 255, 255, 255)), null, stars));
+            return new DrawingBrush(sky) { Stretch = Stretch.UniformToFill };
+        }
+        if (chosen == "sunset")
+            return new LinearGradientBrush(new GradientStopCollection { new(Color.FromRgb(41, 26, 89), 0), new(Color.FromRgb(191, 77, 102), 0.55), new(Color.FromRgb(242, 153, 77), 1) }, 90);
+        if (chosen != "studio")
+            try
+            {
+                var picture = new System.Windows.Media.Imaging.BitmapImage();
+                picture.BeginInit();
+                picture.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                picture.DecodePixelWidth = 1600;
+                picture.UriSource = new Uri(chosen, UriKind.Absolute);
+                picture.EndInit();
+                return new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+            }
+            catch (Exception) { }   // moved or unreadable: the studio does
+        return new RadialGradientBrush(Color.FromRgb(115, 115, 115), Color.FromRgb(20, 20, 20)) { RadiusX = 0.8, RadiusY = 0.8 };
+    }
+
+    private Button BackdropButton(Diagram diagram, bool floating)
+    {
+        var menu = new ContextMenu();
+        void Item(string text, Action click)
+        {
+            var item = new MenuItem { Header = text, Foreground = Brushes.Black };
+            item.Click += (_, _) => click();
+            menu.Items.Add(item);
+        }
+        void Use(string name) { keepBackdrop(name); Show(diagram, false, file); }
+        Item("None (float on screen)", () => Show(diagram, true, file));
+        Item("Studio", () => Use("studio"));
+        Item("Space", () => Use("space"));
+        Item("Sunset", () => Use("sunset"));
+        Item("My picture…", () =>
+        {
+            var picker = new Microsoft.Win32.OpenFileDialog { Filter = "Pictures|*.jpg;*.jpeg;*.png;*.bmp" };
+            if (picker.ShowDialog() == true) Use(picker.FileName);
+        });
+        menu.Items.Add(new Separator());
+        Item("My 3D models folder…", () =>
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(Settings.ModelsFolder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Settings.ModelsFolder) { UseShellExecute = true });
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
+        });
+        Button button = null!;
+        button = Pill("Background ▾", true, () => { menu.PlacementTarget = button; menu.IsOpen = true; });
+        return button;
     }
 
     private static Button Pill(string text, bool filled, Action click)
@@ -68,7 +135,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         title.Content = new TextBlock { Text = "✥  " + diagram.Title, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
         title.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         title.PreviewMouseLeftButtonDown += (_, e) => { host.DragMove(); e.Handled = true; };   // the handle
-        var toggle = Pill(floating ? "Show panel" : "Float on screen", true, () => Show(diagram, !floating));
+        var toggle = BackdropButton(diagram, floating);
         var close = Pill("Close", false, host.Close);
         DockPanel.SetDock(close, Dock.Right);
         DockPanel.SetDock(toggle, Dock.Right);
@@ -117,35 +184,49 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         buttons.Children.Add(Pill("✕", false, () => { hush(); Pick(-1); }));
         Pick(-1);
 
-        root.Children.Add(Scene(host, diagram, i => Pick(i)));   // fills what is left
+        var own = file == null ? null : ModelFile.Load(file);
+        if (file != null && own == null) { text.Text = "I couldn't read that model file."; card.Visibility = Visibility.Visible; }
+        root.Children.Add(Scene(host, diagram, own, i => Pick(i)));   // fills what is left
         return root;
     }
 
-    private static FrameworkElement Scene(Window host, Diagram diagram, Action<int> picked)
+    private static FrameworkElement Scene(Window host, Diagram diagram, List<ModelPiece>? own, Action<int> picked)
     {
         var model = new Model3DGroup();
         var partOf = new Dictionary<GeometryModel3D, int>();
         var shapes = diagram.Parts.SelectMany((part, i) => part.Shapes.Select(shape => (shape, i)))
             .OrderByDescending(s => s.shape.Opacity);   // see-through ones last, or they hide what is inside
         var bounds = 3.0;
-        foreach (var (shape, index) in shapes)
+        GeometryModel3D Solid(List<(double X, double Y, double Z)> points, List<int> triangles, Color color, double opacity, Transform3D place)
         {
-            var (points, triangles) = Core.Mesh.Build(shape);
             var mesh = new MeshGeometry3D
             {
                 Positions = new Point3DCollection(points.Select(p => new Point3D(p.X, p.Y, p.Z))),
                 TriangleIndices = new Int32Collection(triangles),
             };
-            var brush = new SolidColorBrush(Hex(shape.Color)) { Opacity = shape.Opacity };
-            var material = new DiffuseMaterial(brush);
+            var material = new MaterialGroup();
+            material.Children.Add(new DiffuseMaterial(new SolidColorBrush(color) { Opacity = opacity }));
+            material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromArgb(0x50, 255, 255, 255)), 30));
+            var geometry = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = place };
+            model.Children.Add(geometry);
+            return geometry;
+        }
+        foreach (var (shape, index) in shapes)
+        {
+            var (points, triangles) = Core.Mesh.Build(shape);
             var place = new Transform3DGroup();
             foreach (var (axis, degrees) in new[] { (new Vector3D(0, 0, 1), shape.Rotation[2]), (new Vector3D(0, 1, 0), shape.Rotation[1]), (new Vector3D(1, 0, 0), shape.Rotation[0]) })
                 place.Children.Add(new RotateTransform3D(new AxisAngleRotation3D(axis, degrees)));
             place.Children.Add(new TranslateTransform3D(shape.Position[0], shape.Position[1], shape.Position[2]));
-            var geometry = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = place };
+            var geometry = Solid(points, triangles, Hex(shape.Color), shape.Opacity, place);
             partOf[geometry] = index;
-            model.Children.Add(geometry);
-            bounds = Math.Max(bounds, Math.Max(Math.Abs(shape.Position[0]) + shape.Size[0] / 2, Math.Abs(shape.Position[1]) + shape.Size[1] / 2));
+            var box = geometry.Bounds;
+            bounds = Math.Max(bounds, new[] { -box.X, box.X + box.SizeX, -box.Y, box.Y + box.SizeY }.Max());
+        }
+        if (own != null)
+        {
+            foreach (var piece in own) Solid(piece.Points, piece.Triangles, Hex(piece.Color), 1, Transform3D.Identity);
+            bounds = 4.5;
         }
 
         var turn = Matrix3D.Identity;
@@ -158,8 +239,11 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
         var distance = bounds * 4.2;
         var camera = new PerspectiveCamera(new Point3D(0, 0, distance), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), fieldOfView);
         var world = new Model3DGroup();
-        world.Children.Add(new AmbientLight(Color.FromRgb(0x70, 0x70, 0x70)));
-        world.Children.Add(new DirectionalLight(Color.FromRgb(0xB0, 0xB0, 0xB0), new Vector3D(-0.5, -0.7, -1)));
+        // Soft studio lighting: key, fill and rim, so surfaces read as solid.
+        world.Children.Add(new AmbientLight(Color.FromRgb(0x58, 0x58, 0x58)));
+        world.Children.Add(new DirectionalLight(Color.FromRgb(0xA8, 0xA8, 0xA8), new Vector3D(-0.5, -0.7, -1)));
+        world.Children.Add(new DirectionalLight(Color.FromRgb(0x38, 0x38, 0x3C), new Vector3D(0.9, -0.2, -0.5)));
+        world.Children.Add(new DirectionalLight(Color.FromRgb(0x50, 0x4C, 0x48), new Vector3D(-0.5, -0.3, 0.8)));
         world.Children.Add(model);
         var view = new Viewport3D { Camera = camera };
         view.Children.Add(new ModelVisual3D { Content = world });
@@ -192,7 +276,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush)
             for (var i = 0; i < diagram.Parts.Count; i++)
             {
                 var all = diagram.Parts[i].Shapes;
-                var middle = turn.Transform(new Point3D(all.Average(s => s.Position[0]), all.Average(s => s.Position[1]), all.Average(s => s.Position[2])));
+                var middle = turn.Transform(new Point3D(all.Average(s => s.Centre[0]), all.Average(s => s.Centre[1]), all.Average(s => s.Centre[2])));
                 names[i].Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
                 var size = names[i].DesiredSize;
                 var left = i % 2 == 0 ? Math.Max(0, width - size.Width) : 0;

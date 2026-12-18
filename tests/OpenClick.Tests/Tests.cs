@@ -189,6 +189,26 @@ public class FeatureTests
         Assert.Single(d.Parts[0].Shapes);
         Assert.Equal(20, d.Parts[0].Shapes[0].Size[0]);
         Assert.Null(Diagram.Parse("no json"));
+        var fancy = Diagram.Parse("""
+            {"title":"t","parts":[{"name":"a","shapes":[
+            {"shape":"lathe","points":[[0,0],[1,1],[0,2]]},{"shape":"pipe","size":[0.4,1,1],"points":[[0,0,0],[0,2,0],[2,2,0]]},
+            {"shape":"slab","size":[2,4,0.2],"corner":9},{"shape":"pipe","points":[[0,0,0]]}]}]}
+            """)!;
+        Assert.Equal(3, fancy.Parts[0].Shapes.Count);
+        foreach (var shape in fancy.Parts[0].Shapes)
+        {
+            var (points, triangles) = Mesh.Build(shape);
+            Assert.All(triangles, i => Assert.InRange(i, 0, points.Count - 1));
+            Assert.All(points, p => Assert.True(double.IsFinite(p.X + p.Y + p.Z)));
+        }
+        Assert.Equal("iphone 13.obj", ModelFile.Match("show me an iPhone 13 in 3D", ["iphone.stl", "iphone 13.obj", "heart.obj"]));
+        Assert.Null(ModelFile.Match("show me a heart in 3D", ["heart.glb"]));
+        var file = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.obj");
+        File.WriteAllText(file, "v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n");
+        Assert.Equal(4.5, ModelFile.Load(file)![0].Points.Max(p => p.X), 3);
+        File.WriteAllText(file, "f 1 2 9\n");
+        Assert.Null(ModelFile.Load(file));
+        File.Delete(file);
         Assert.Null(Diagram.Parse("{broken}"));
         Assert.Null(Diagram.Parse("""{"parts":"x"}"""));
     }

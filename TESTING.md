@@ -99,7 +99,10 @@
 82. [ ] Say “I'm stepping out for a while, just keep an eye on my laptop”: the Guard countdown starts. With no guard running, “I'm back” says it wasn't in Guard mode.
 83. [ ] Settings, Wellbeing: turn each habit on and off, change its interval, add a voice nudge and see it listed. Add a reminder with each preset; Save is greyed with a reason when something is missing; delete it. Nothing is cut off or tiny.
 84. [ ] Settings, Computer use: turn tracking on, use two apps, reopen the page: total, top apps and the video bar show. Change the limit; clear today's record.
-85. [ ] Uninstall from Settings > Apps removes it.
+85. [ ] “Show me a human heart in 3D”: it floats with no background, turns by dragging, and clicking empty space reaches what is behind. Try “iPhone 15 in 3D”.
+86. [ ] Background ▾: Studio, Space, Sunset, My picture, then None. The choice is remembered.
+87. [ ] Background ▾, My 3D models folder: put a heart.obj or heart.stl there and ask for the heart in 3D: your file is shown.
+88. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
