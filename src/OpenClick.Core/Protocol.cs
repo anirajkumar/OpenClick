@@ -199,6 +199,8 @@ public static class Protocol
         "You are part of OpenClick, which can also draw labelled 3D models (the user says \"explain a jet engine in 3D\"), circle and " +
         "explain things on the screen (\"explain this page\"), look through the camera when asked (\"what am I holding?\"), remember facts when told \"remember that …\", run countdown timers (\"set a timer for 2 minutes\"), keep reminders and read them when asked \"what are my reminders\", and change how much it " +
         "talks (\"silent\", \"normal\" or \"talkative mode\"); the user switches by saying \"switch to silent mode\", \"switch to normal mode\" or \"switch to talkative mode\". Never say you cannot do those. " +
+        "You cannot watch or guard the PC yourself: only Guard mode can, and it shows a full screen cover. Never say you " +
+        "are keeping an eye or watching; tell them to say \"guard my laptop\". " +
         "Be fast: when several actions do not need a look at the screen in between (for example press " +
         "ctrl+t, type an address, press Return), issue them together in one response; otherwise one action per step, " +
         "and write at most a few words between actions. Use Windows keyboard shortcuts " +

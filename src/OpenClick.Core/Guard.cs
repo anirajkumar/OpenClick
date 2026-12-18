@@ -12,14 +12,16 @@ public static class GuardCommand
     public static GuardAsk? Parse(string raw)
     {
         var text = raw.ToLowerInvariant().Replace('’', '\'').Replace(",", "").Trim().Trim('.', ',', '!', '?', ' ');
-        text = Regex.Replace(text, $@"^(({string.Join('|', Conversation.WakePhrases)}|ok|okay|now|please|can you|could you)\b[,. ]*)+", "");
+        text = Regex.Replace(text, $@"^(({string.Join('|', Conversation.WakePhrases)}|ok|okay|now|please|can you|could you|click|so|and|just)\b[,. ]*)+", "");
+        // "I'm stepping out for a while, just keep an eye on my laptop".
+        text = Regex.Replace(text, @"^(i'?m|i am|i'?ll be|i will be|i have to|i need to|i'?ve got to)\b[a-z' ]*\b(away|out|off|break|leaving|lunch|moment|minute|while)\b.*?(?=\b((silently|quietly|secretly) )?(guard|protect|watch|keep (an |a )?eye)\b)", "");
         bool Is(string pattern) => Regex.IsMatch(text, "^(" + pattern + ")$");
         const string mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)";
         if (Is($"(stop|end|exit|turn off|switch off|disable) (the )?({mode}|watching( my (laptop|pc|computer))?)")
             || Is("unlock( (the |my )?(laptop|pc|computer|guard))?|(i'?m|i am) back( (now|again|thanks|thank you|clicky?))*")
             || Is("i have returned|stand down|(stop|end) ((the |your )?(watchman( (role|mode|duty))?|watch( duty)?))")) return GuardAsk.Stop;
         const string thing = "(my |the |this )?(laptop|pc|computer|desk)";
-        const string tail = "( (silently|quietly|secretly|please|for me|in silent mode|in spy mode|while i[' a-z]*))*";
+        const string tail = "( (silently|quietly|secretly|please|for me|in silent mode|in spy mode|for (a )?(while|bit|moment|few minutes)|(while|until|till) i[' a-z]*))*";
         if (!Is($@"((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) {thing}{tail}")
             && !Is($@"((start|turn on|switch on|enable|activate) )?(the )?((silent |spy )guard( mode)?|guard mode|spy mode){tail}")) return null;
         return Regex.IsMatch(text, @"\b(silent|silently|quietly|secretly|spy)\b") ? GuardAsk.StartSilent : GuardAsk.Start;

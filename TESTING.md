@@ -96,7 +96,8 @@
 79. [ ] With Hands-free off, start Guard mode and say “Hey Click, I'm back” in one breath: the sign-in check appears. Also try “Hey Click”, wait, “stand down”. Afterwards Hands-free is still off.
 80. [ ] Settings, last page: without classic Outlook it says alerts can't be sent. With it, enter your address and press “Send test alert”: the mail arrives.
 81. [ ] Guard mode with an address set: touch the laptop, wait: one email with a photo after about 10 s. Unlock within 10 s: no email. Leave a spoken message: it arrives at once. “Silent guard”: an email per arrival, at most one a minute. Note any Outlook security prompt.
-82. [ ] Uninstall from Settings > Apps removes it.
+82. [ ] Say “I'm stepping out for a while, just keep an eye on my laptop”: the Guard countdown starts. With no guard running, “I'm back” says it wasn't in Guard mode.
+83. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

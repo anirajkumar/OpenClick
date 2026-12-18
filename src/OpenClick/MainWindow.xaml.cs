@@ -637,6 +637,7 @@ public partial class MainWindow : Window
         // While guarding, nothing but "unlock" is obeyed.
         if (guarding) { if (GuardCommand.Parse(task) == GuardAsk.Stop) Unlock(); return; }
         if (GuardCommand.Parse(task) is GuardAsk.Start or GuardAsk.StartSilent) { Own(task); _ = StartGuard(GuardCommand.Parse(task) == GuardAsk.StartSilent); return; }
+        if (GuardCommand.Parse(task) == GuardAsk.Stop) { Own(task); Answer("Welcome back. I wasn't in Guard mode, so I have nothing to report."); return; }
         if (SelfQuit.Matches(task)) { await Quit(); return; }
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
