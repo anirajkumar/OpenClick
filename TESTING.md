@@ -97,7 +97,9 @@
 80. [ ] Settings, last page: without classic Outlook it says alerts can't be sent. With it, enter your address and press “Send test alert”: the mail arrives.
 81. [ ] Guard mode with an address set: touch the laptop, wait: one email with a photo after about 10 s. Unlock within 10 s: no email. Leave a spoken message: it arrives at once. “Silent guard”: an email per arrival, at most one a minute. Note any Outlook security prompt.
 82. [ ] Say “I'm stepping out for a while, just keep an eye on my laptop”: the Guard countdown starts. With no guard running, “I'm back” says it wasn't in Guard mode.
-83. [ ] Uninstall from Settings > Apps removes it.
+83. [ ] Settings, Wellbeing: turn each habit on and off, change its interval, add a voice nudge and see it listed. Add a reminder with each preset; Save is greyed with a reason when something is missing; delete it. Nothing is cut off or tiny.
+84. [ ] Settings, Computer use: turn tracking on, use two apps, reopen the page: total, top apps and the video bar show. Change the limit; clear today's record.
+85. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -129,7 +129,7 @@ public class Day
     /// True when this video is new today.
     public bool Watched(string id) => Videos.Add(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)), 0, 8));
 
-    private static string Span(int seconds)
+    public static string Span(int seconds)
     {
         var minutes = seconds / 60;
         return minutes < 60 ? $"{minutes} minute{(minutes == 1 ? "" : "s")}" : $"{minutes / 60} h {minutes % 60} min";

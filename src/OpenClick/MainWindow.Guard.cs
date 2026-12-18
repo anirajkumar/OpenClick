@@ -38,7 +38,7 @@ public partial class MainWindow
     private bool onPower, touchPending;
     private DateTime lastTouch, lastAlert;
     private CancellationTokenSource? alerting;
-    private int unsent;
+    private int sent, unsent;
 
     private static string Photos => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClick", "Guard");
 
@@ -56,7 +56,7 @@ public partial class MainWindow
     private async Task StartGuard(bool silent)
     {
         if (!hooks.Ready) { Answer("I can't watch the keyboard and mouse, so I'm not guarding."); return; }
-        (guarding, silentGuard, visitors, touches, unsent, lastAlert) = (true, silent, 0, 0, 0, default);
+        (guarding, silentGuard, visitors, touches, sent, unsent, lastAlert) = (true, silent, 0, 0, 0, 0, default);
         visitorWords.Clear();
         var cancel = countdown = new CancellationTokenSource();
         try
@@ -104,7 +104,7 @@ public partial class MainWindow
             if (!silentGuard)
             {
                 panel.Children.Add(new Mascot { Height = 160 });
-                var line = new TextBlock { Text = GuardText.Greeting(Environment.UserName), Foreground = Brushes.White, FontSize = 30, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 700, Margin = new(0, 24, 0, 0) };
+                var line = new TextBlock { Text = GuardText.Greeting(OwnerName), Foreground = Brushes.White, FontSize = 30, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 700, Margin = new(0, 24, 0, 0) };
                 coverLine ??= line;
                 panel.Children.Add(line);
                 panel.Children.Add(new TextBlock { Text = "This laptop is being watched by its camera.", Foreground = Brushes.Gray, Margin = new(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
@@ -191,7 +191,7 @@ public partial class MainWindow
     private async Task Greet()
     {
         SavePhoto();
-        await GuardSay(GuardText.Greeting(Environment.UserName));
+        await GuardSay(GuardText.Greeting(OwnerName));
         StopWake();
         await TakeWords();
     }
@@ -226,6 +226,17 @@ public partial class MainWindow
         Report("Someone touched your PC.", photo);
     }
 
+    private static string OwnerName
+    {
+        get
+        {
+            var name = new System.Text.StringBuilder(256);
+            var size = (uint)name.Capacity;
+            // 3 = the display name; local accounts often have none.
+            return GuardText.FirstName(Native.GetUserNameEx(3, name, ref size) ? name.ToString() : Environment.UserName);
+        }
+    }
+
     private string? AlertAddress => Outlook.Installed ? GuardText.Address(settings.GuardAlertTo) : null;
 
     /// Sent after a moment, so unlocking it yourself sends nothing; at most one a minute.
@@ -245,6 +256,7 @@ public partial class MainWindow
     {
         if (AlertAddress is not { } to) return;
         if (!await Task.Run(() => Outlook.Send(to, "OpenClick Guard", body, photo))) { unsent++; return; }
+        sent++;
         if (watching && !silentGuard && !hooks.Unlocking && talkStart == default) await GuardSay(told);
     }
 
@@ -300,10 +312,10 @@ public partial class MainWindow
     private void Welcome()
     {
         if (!watching) { EndGuard(); return; }
-        var summary = GuardText.Summary(visitors, touches, visitorWords.Count);
+        var summary = GuardText.Summary(visitors, touches, visitorWords.Count, sent, unsent);
         var detail = string.Join("\n", visitorWords.Select(m => $"“{m}”"));
         if (visitors + touches > 0) detail += (detail.Length > 0 ? "\n" : "") + "Photos: " + Photos;
-        if (unsent > 0) detail += (detail.Length > 0 ? "\n" : "") + $"{unsent} alert(s) could not be sent. Check Outlook.";
+        if (unsent > 0) detail += (detail.Length > 0 ? "\n" : "") + "Check that classic Outlook is open and signed in.";
         EndGuard();
         Note(detail.Length > 0 ? summary + "\n" + detail : summary);
         ShowHome();

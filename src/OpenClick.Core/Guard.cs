@@ -54,6 +54,10 @@ public static class GuardText
     public static readonly string[] Returns = ["hey click i'm back", "hey click i am back", "hey click i'm back now", "hey click i have returned",
         "hey click stand down", "hey click stop guarding", "hey click stop the watchman", "hey click unlock"];
 
+    /// The first word of a full name that isn't just an initial: "A. Niraj Kumar" is Niraj.
+    public static string FirstName(string full) =>
+        full.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim('.', ',', '\'', '"', '(', ')')).FirstOrDefault(w => w.Length > 1) ?? "";
+
     public static string Greeting(string owner) => $"Hi, {(owner.Length == 0 ? "the owner" : owner)} can't come to the laptop right now. Can I take a message?";
 
     /// One email address and nothing else: Outlook would read a list of names as several people.
@@ -62,13 +66,16 @@ public static class GuardText
 
     public const string Warning = "Please don't touch this laptop. I've taken a photo.";
 
-    public static string Summary(int visitors, int touches, int messages)
+    public static string Summary(int visitors, int touches, int messages, int sent = 0, int failed = 0)
     {
         if (visitors == 0 && touches == 0 && messages == 0) return "Welcome back. Nobody came by.";
         var text = $"Welcome back. {visitors} visitor{(visitors == 1 ? "" : "s")}";
         if (touches > 0) text += ", someone touched the laptop";
         if (messages > 0) text += $", {messages} message{(messages == 1 ? "" : "s")}";
-        return text + ".";
+        // Said second, so it is heard even when replies are kept short.
+        var alerts = failed > 0 ? $" {failed} alert{(failed == 1 ? "" : "s")} could not be sent."
+            : sent > 0 ? $" I sent {sent} alert{(sent == 1 ? "" : "s")} by email." : "";
+        return text + "." + alerts;
     }
 
     /// Whether a visitor's answer is worth keeping.

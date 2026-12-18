@@ -453,56 +453,10 @@ public partial class MainWindow : Window
         PageSafety.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
         PageCare.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
         PageExtras.Visibility = page == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : page == 2 ? "Wellbeing ›" : page == 3 ? "Cloud voices and phone ›" : "‹ Back to your AI";
-    }
-
-    private static readonly (string Title, int Minutes)[] Presets = [("drink water", 60), ("stand up", 45), ("rest your eyes", 20)];
-    private bool filling;
-
-    private void FillCare()
-    {
-        filling = true;
-        CheckBox[] boxes = [Water, Stand, Eyes];
-        for (var i = 0; i < boxes.Length; i++) boxes[i].IsChecked = watcher.Care.Nudges.ContainsKey(Presets[i].Title);
-        Track.IsChecked = watcher.Care.Track;
-        Limit.ItemsSource = new[] { 3, 5, 10, 15, 20 };
-        Limit.SelectedItem = watcher.Care.VideoLimit;
-        if (Days.Children.Count == 0)
-            foreach (var day in Enum.GetValues<DayOfWeek>())
-                Days.Children.Add(new CheckBox { Content = day.ToString()[..3], Tag = day, Foreground = Brushes.White, Margin = new(0, 0, 10, 6) });
-        Set.Children.Clear();
-        foreach (var (title, text) in watcher.Lines().ToList())
-        {
-            var remove = new Button { Content = "Remove  " + text, Padding = new(10, 4, 10, 4), Margin = new(0, 0, 0, 4), Background = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)) };
-            remove.Click += (_, _) => { watcher.Care.Nudges.Remove(title); watcher.Care.Schedules.Remove(title); watcher.Save(); FillCare(); };
-            Set.Children.Add(remove);
-        }
-        filling = false;
-    }
-
-    private void CareChanged(object sender, RoutedEventArgs e)
-    {
-        if (filling) return;
-        CheckBox[] boxes = [Water, Stand, Eyes];
-        var i = Array.IndexOf(boxes, sender);
-        if (i >= 0 && boxes[i].IsChecked == true) watcher.Care.Nudges[Presets[i].Title] = Presets[i].Minutes;
-        else if (i >= 0) watcher.Care.Nudges.Remove(Presets[i].Title);
-        if (sender == Track) { watcher.Care.Track = Track.IsChecked == true; if (!watcher.Care.Track) watcher.Clear(); }
-        if (Limit.SelectedItem is int limit) watcher.Care.VideoLimit = limit;
-        watcher.Save();
-        FillCare();
-    }
-
-    private void AddSchedule(object sender, RoutedEventArgs e)
-    {
-        var title = NudgeTitle.Text.Trim().ToLowerInvariant();
-        var days = Days.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (DayOfWeek)c.Tag).ToArray();
-        if (title.Length == 0 || days.Length == 0 || !TimeSpan.TryParse(NudgeTime.Text.Trim(), CultureInfo.InvariantCulture, out var at)
-            || at < TimeSpan.Zero || at >= TimeSpan.FromDays(1) || !NudgeTime.Text.Contains(':'))
-        { NudgeProblem.Text = "Type what, tick at least one day, and give the time like 09:30 or 18:00."; return; }
-        NudgeProblem.Text = NudgeTitle.Text = "";
-        watcher.Perform(new Wellbeing(WellbeingKind.Weekly, title, Schedule: new Schedule(days, at.Hours, at.Minutes)));
-        FillCare();
+        PageUsage.Visibility = page == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PageButton.Content = page == 0 ? "Voice, memory and speech ›" : page == 1 ? "Safety ›" : page == 2 ? "Wellbeing ›" : page == 3 ? "Computer use ›" : page == 5 ? "Cloud voices and phone ›" : "‹ Back to your AI";
+        if (page == 3) ShowForm(false);
+        if (page is 3 or 5) FillCare();
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs e) => ShowSettings();

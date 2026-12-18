@@ -5,6 +5,8 @@ namespace OpenClick;
 
 internal static class Native
 {
+    [DllImport("secur32.dll", CharSet = CharSet.Unicode)][return: MarshalAs(UnmanagedType.U1)]
+    public static extern bool GetUserNameEx(int format, System.Text.StringBuilder name, ref uint size);
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy, mouseData; public uint dwFlags, time; public IntPtr extra; }
     [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr extra; }

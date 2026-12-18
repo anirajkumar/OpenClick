@@ -24,6 +24,8 @@ internal sealed class Watcher
 
     public Care Care { get; } = Store.Read<Care>(Settings.CareFile) ?? new();
     private Day today = Store.Read<Day>(Settings.DayFile) ?? new();
+    /// Today's record, or an empty one if the last one is from another day.
+    public Day Today { get { RollOver(); return today; } }
 
     public Watcher(Action<string> alert)
     {

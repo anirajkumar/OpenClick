@@ -52,6 +52,10 @@ public class GuardTests
     public void Words()
     {
         Assert.Equal("Welcome back. Nobody came by.", GuardText.Summary(0, 0, 0));
+        Assert.Equal("Welcome back. 2 visitors. I sent 1 alert by email.", GuardText.Summary(2, 0, 0, sent: 1));
+        Assert.Equal("Welcome back. 1 visitor. 2 alerts could not be sent.", GuardText.Summary(1, 0, 0, sent: 1, failed: 2));
+        Assert.Equal("Niraj", GuardText.FirstName("A. Niraj Kumar"));
+        Assert.Equal("", GuardText.FirstName("A K"));
         Assert.Equal("Welcome back. 1 visitor, someone touched the laptop, 2 messages.", GuardText.Summary(1, 3, 2));
         Assert.False(GuardText.IsMessage("No thanks."));
         Assert.True(GuardText.IsMessage("Tell him Ravi called"));
