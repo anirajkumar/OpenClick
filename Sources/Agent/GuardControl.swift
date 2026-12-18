@@ -35,11 +35,11 @@ final class GuardControl: ObservableObject {
     private var onPower = false
     private var wasHandsFree = false
     private var unlocking = false
-    private var visitors = 0, touches = 0
+    private var visitors = 0, touches = 0, sent = 0, failed = 0
     private var messages: [String] = []
     private var held: [() -> Void] = []
 
-    private var owner: String { NSFullUserName().split(separator: " ").first.map(String.init) ?? "" }
+    private var owner: String { GuardText.firstName(NSFullUserName()) }
     private var alertTo: String? { GuardText.address(UserDefaults.standard.string(forKey: Self.alertKey) ?? "") }
 
     /// Reminders and the like are private: they wait until you're back.
@@ -49,7 +49,7 @@ final class GuardControl: ObservableObject {
         guard !armed else { return }
         armed = true
         self.silent = silent
-        visitors = 0; touches = 0; messages = []
+        visitors = 0; touches = 0; sent = 0; failed = 0; messages = []
         starting = Task {
             let camera = GuardCamera()
             guard await AVCaptureDevice.requestAccess(for: .video), camera.prepare() else {
@@ -164,7 +164,14 @@ final class GuardControl: ObservableObject {
             guard !Task.isCancelled else { return }
             lastAlert = Date()
             alerting = nil
-            if let alertTo { Self.send(text, photo: photo, to: alertTo) }
+            alert(text, photo: photo)
+        }
+    }
+
+    private func alert(_ text: String, photo: URL?) {
+        guard let alertTo else { return }
+        Self.send(text, photo: photo, to: alertTo) { [weak self] problem in
+            if problem == nil { self?.sent += 1 } else { self?.failed += 1 }
         }
     }
 
@@ -182,7 +189,7 @@ final class GuardControl: ObservableObject {
         guard watching, !silent, GuardText.isMessage(text) else { return }
         messages.append(text)
         say("Thank you. I'll pass that on.")
-        if let alertTo { Self.send("A visitor left a message: \(text)", photo: camera?.save(in: Self.folder), to: alertTo) }
+        alert("A visitor left a message: \(text)", photo: camera?.save(in: Self.folder))
     }
 
     /// Touch ID or your Mac password.
@@ -212,7 +219,7 @@ final class GuardControl: ObservableObject {
     }
 
     private func welcome() {
-        let summary = GuardText.summary(visitors: visitors, touches: touches, messages: messages.count)
+        let summary = GuardText.summary(visitors: visitors, touches: touches, messages: messages.count, sent: sent, failed: failed)
         let detail = messages.map { "“\($0)”" }.joined(separator: "\n")
         let waiting = held
         finish()
@@ -261,24 +268,27 @@ final class GuardControl: ObservableObject {
     }
 
     /// iMessage through the Messages app. The words and address are passed as arguments, never as script.
-    static func send(_ text: String, photo: URL?, to address: String, done: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+    static func send(_ text: String, photo: URL?, to address: String, done: (@MainActor @Sendable (String?) -> Void)? = nil) {
         let script = """
         on run argv
             tell application "Messages"
-                set buddy to participant (item 1 of argv) of (1st account whose service type = iMessage)
-                send (item 2 of argv) to buddy
-                if (count of argv) > 2 then send (POSIX file (item 3 of argv)) to buddy
+                set theRecipient to participant (item 1 of argv) of (1st account whose service type = iMessage)
+                send (item 2 of argv) to theRecipient
+                if (count of argv) > 2 then send (POSIX file (item 3 of argv)) to theRecipient
             end tell
         end run
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", script, address, "OpenClick: " + text] + (photo.map { [$0.path] } ?? [])
+        let errors = Pipe()
+        process.standardError = errors
         process.terminationHandler = { finished in
-            let ok = finished.terminationStatus == 0
-            Task { @MainActor in done?(ok) }
+            let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let problem = finished.terminationStatus == 0 ? nil : GuardText.sendProblem(said)
+            Task { @MainActor in done?(problem) }
         }
-        do { try process.run() } catch { Task { @MainActor in done?(false) } }
+        do { try process.run() } catch { Task { @MainActor in done?("The message couldn't be started.") } }
     }
 }
 

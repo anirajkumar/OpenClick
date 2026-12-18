@@ -8,6 +8,16 @@ struct Diagram: Codable, Equatable {
         let size, position, rotation: [Double]
         let color: String
         let opacity: Double
+        /// "pipe": the path's points. "lathe": the outline as [radius, height] pairs.
+        var points: [[Double]]? = nil
+        /// "slab": how round its corners are.
+        var corner: Double? = nil
+
+        /// Where the shape really sits, for the label line and the camera.
+        var centre: [Double] {
+            guard kind == "pipe", let points, !points.isEmpty else { return position }
+            return (0..<3).map { axis in position[axis] + points.reduce(0) { $0 + $1[axis] } / Double(points.count) }
+        }
     }
 
     struct Part: Codable, Equatable {
@@ -18,7 +28,7 @@ struct Diagram: Codable, Equatable {
     let title, summary: String
     let parts: [Part]
 
-    static let kinds = ["box", "sphere", "cylinder", "cone", "capsule", "torus", "pyramid", "tube"]
+    static let kinds = ["box", "sphere", "cylinder", "cone", "capsule", "torus", "pyramid", "tube", "pipe", "lathe", "slab"]
     static let maxParts = 10, maxShapes = 60
 
     static func parse(_ reply: String) -> Diagram? {
@@ -35,9 +45,15 @@ struct Diagram: Codable, Equatable {
             let shapes: [Shape] = (part["shapes"] as? [[String: Any]] ?? []).prefix(room).compactMap { shape in
                 let kind = text(shape["shape"], 10)
                 guard kinds.contains(kind) else { return nil }
+                let points: [[Double]] = (shape["points"] as? [Any] ?? []).prefix(24).compactMap {
+                    ($0 as? [Any]).map { triple($0, 0, -20, 20) }
+                }
+                if (kind == "pipe" || kind == "lathe") && points.count < 2 { return nil }
                 return Shape(kind: kind, size: triple(shape["size"], 1, 0.02, 20), position: triple(shape["position"], 0, -20, 20),
                              rotation: triple(shape["rotation"], 0, -360, 360), color: text(shape["color"], 7),
-                             opacity: min(1, max(0.15, (shape["opacity"] as? NSNumber)?.doubleValue ?? 1)))
+                             opacity: min(1, max(0.15, (shape["opacity"] as? NSNumber)?.doubleValue ?? 1)),
+                             points: points.isEmpty ? nil : points,
+                             corner: (shape["corner"] as? NSNumber).map { min(5, max(0, $0.doubleValue)) })
             }
             room -= shapes.count
             let name = text(part["name"], 30)
@@ -53,7 +69,16 @@ struct Diagram: Codable, Equatable {
     {"title":"","summary":"two short spoken sentences","parts":[{"name":"short label","explanation":"two or three plain sentences",
     "details":"five or six sentences more: how it works, what it is made of, a striking fact",
     "shapes":[{"shape":"box","size":[1,1,1],"position":[0,0,0],"rotation":[0,0,0],"color":"#8899aa","opacity":1}]}]}
-    Shapes: box, sphere, cylinder, cone, capsule, torus, pyramid, tube. size is the width, height and depth of the shape
+    Make it look like the real thing: true proportions, true colours, true placement, as in a textbook or the maker's
+    product photos. A named product must have the features that tell it apart from its rivals (camera layout, notch,
+    flat or curved edges, port and button positions); an organ must have its real outline, not a ball and cones.
+    Prefer these three, which make real outlines:
+    "lathe" spins an outline round the y axis: "points":[[radius,y],…] from bottom to top, 6 to 20 pairs; size [1,1,1]
+    scales it, and a smaller depth flattens it. Use it for hearts, organs, fruit, bottles, engine casings.
+    "pipe" is a smooth bent tube through "points":[[x,y,z],…]; size[0] is its thickness. Use it for vessels, cables, roots.
+    "slab" is a flat thing with rounded corners, facing you: size is width, height, depth and "corner" its corner
+    radius. Use it for phones, screens, cards, wings.
+    Shapes: box, sphere, cylinder, cone, capsule, torus, pyramid, tube, lathe, pipe, slab. size is the width, height and depth of the shape
     before rotating; cylinders, cones, capsules and tubes stand along y. rotation is in degrees. y is up. The whole
     item fits about 10 units across, centred on 0,0,0. Use 4 to 8 named parts and several shapes per part so that it
     is recognisable, with parts touching where they should. Use opacity 0.3 for outer shells so the inside shows.
@@ -64,9 +89,9 @@ struct Diagram: Codable, Equatable {
     static func requestBody(question: String, imageBase64: String?) throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "model": "claude-sonnet-5-5",
-            "max_tokens": 9000,
+            "max_tokens": 16000,
             "thinking": ["type": "between_tools"],
-            "output_config": ["effort": "low"],
+            "output_config": ["effort": "medium"],
             "system": prompt,
             "messages": [ComputerUseProtocol.userTextMessage(question, imageBase64: imageBase64)],
         ], options: [.sortedKeys])

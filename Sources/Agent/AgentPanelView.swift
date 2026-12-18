@@ -271,6 +271,11 @@ final class AgentWindowController {
             }
             // A dialog was just read out: the name of one of its buttons presses it.
             if let done = DialogReader.answer(text) { self.say(done); return }
+            // "I'm back" with no guard running: say so, rather than let the AI invent a report.
+            if GuardCommand.parse(WakeWord.strip(text)) == .stop {
+                self.say("Welcome back. I wasn't in Guard mode, so I have nothing to report.")
+                return
+            }
             if DialogChoice.isAsking(text) { self.say(DialogReader.ask() ?? "I don't see a dialog."); return }
             // Partway through a lesson: "let me try" turns it into a guide.
             if let lesson = self.agent.lesson, ["let me try", "let me do it", "hey click let me try"]
@@ -826,8 +831,8 @@ private struct GuardFields: View {
                 Button("Send test alert") {
                     guard let to = GuardText.address(alertTo) else { status = "Enter a phone number with country code, or an email."; return }
                     status = "Sending…"
-                    GuardControl.send("Test alert from your Mac.", photo: nil, to: to) { ok in
-                        status = ok ? "Sent. Check that your iPhone buzzed." : "Messages didn’t send it. Allow OpenClick to control Messages, and sign in to iMessage."
+                    GuardControl.send("Test alert from your Mac.", photo: nil, to: to) { problem in
+                        status = problem ?? "Sent. Check that your iPhone buzzed."
                     }
                 }
                 Button("Guard now") { close(); VoiceCommandController.shared.onCommand?("guard my laptop") }
@@ -835,54 +840,6 @@ private struct GuardFields: View {
             }
             if !status.isEmpty { Text(status).font(.system(size: 11)).foregroundStyle(.secondary) }
         }
-    }
-}
-
-/// Reminders on chosen days at a chosen time.
-private struct ScheduleFields: View {
-    @State private var schedules = WellbeingControl.shared.schedules
-    @State private var title = ""
-    @State private var days: Set<Int> = []
-    @State private var time = Date()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("On set days").font(.system(size: 12, weight: .semibold))
-            ForEach(schedules.keys.sorted(), id: \.self) { name in
-                HStack {
-                    Text("\(name) · \(Wellbeing.Schedule(stored: schedules[name] ?? "")?.text ?? "")")
-                        .font(.system(size: 11))
-                    Spacer()
-                    Button("Remove") { change { $0[name] = nil } }.font(.caption)
-                }
-            }
-            TextField("Remind me to…", text: $title).textFieldStyle(.roundedBorder)
-            HStack(spacing: 3) {
-                ForEach(1...7, id: \.self) { day in
-                    Toggle(Wellbeing.Schedule.names[day - 1], isOn: Binding(
-                        get: { days.contains(day) },
-                        set: { if $0 { days.insert(day) } else { days.remove(day) } }))
-                    .toggleStyle(.button).font(.system(size: 10))
-                }
-            }
-            HStack {
-                DatePicker("At", selection: $time, displayedComponents: .hourAndMinute).labelsHidden()
-                Spacer()
-                Button("Add") {
-                    let at = Calendar.current.dateComponents([.hour, .minute], from: time)
-                    let new = Wellbeing.Schedule(days: days, hour: at.hour ?? 0, minute: at.minute ?? 0)
-                    change { $0[title.trimmingCharacters(in: .whitespaces)] = new.stored }
-                    title = ""
-                }
-                .disabled(days.isEmpty || title.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-    }
-
-    private func change(_ edit: (inout [String: String]) -> Void) {
-        schedules = WellbeingControl.shared.schedules
-        edit(&schedules)
-        WellbeingControl.shared.schedules = schedules
     }
 }
 
@@ -908,9 +865,6 @@ struct SettingsView: View {
     @AppStorage(SafetyRules.askKey) private var askFirst = true
     @AppStorage(AgendaControl.alertsKey) private var agendaAlerts = false
     @State private var agendaNote = ""
-    @AppStorage(WellbeingControl.trackKey) private var trackUsage = false
-    @AppStorage(WellbeingControl.limitKey) private var videoLimit = 5
-    @State private var nudges = WellbeingControl.shared.nudges
     @AppStorage(AppLog.key) private var keepLog = false
     @AppStorage(EmailSettings.providerKey) private var emailApp = "mail"
     @AppStorage(EmailSettings.accountsKey) private var emailAccounts = ""
@@ -1069,41 +1023,8 @@ struct SettingsView: View {
         }
     }
 
-    private func nudgeRow(_ label: String, _ title: String, _ standard: Int) -> some View {
-        HStack {
-            Toggle(label, isOn: Binding(get: { nudges[title] != nil }, set: {
-                nudges[title] = $0 ? standard : nil
-                WellbeingControl.shared.nudges = nudges
-            }))
-            .toggleStyle(.checkbox)
-            Spacer()
-            if let minutes = nudges[title] {
-                Stepper("\(minutes) min", value: Binding(get: { minutes }, set: {
-                    nudges[title] = $0
-                    WellbeingControl.shared.nudges = nudges
-                }), in: 5...240, step: 5)
-            }
-        }
-        .font(.system(size: 12))
-    }
-
     private var wellbeingCard: some View {
-        card("Wellbeing", icon: "heart") {
-            nudgeRow("Drink water", "drink water", 45)
-            nudgeRow("Stand up", "stand up for a while", 60)
-            note("Or say “remind me to rest my eyes every 20 minutes”.")
-            ScheduleFields()
-            Toggle("Track my computer use", isOn: Binding(get: { trackUsage }, set: {
-                trackUsage = $0
-                WellbeingControl.shared.start()
-            }))
-            .toggleStyle(.checkbox).font(.system(size: 12))
-            if trackUsage {
-                Stepper("Warn after \(videoLimit) videos a day", value: $videoLimit, in: 1...50).font(.system(size: 12))
-                Button("Clear today’s record") { WellbeingControl.shared.clear() }.font(.caption)
-            }
-            note("Keeps today’s app time and a video count on this Mac only. Videos are counted in web browsers.")
-        }
+        card("Wellbeing", icon: "heart") { WellbeingFields() }
     }
 
     private var emailCard: some View {

@@ -996,6 +996,17 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testDiagramLibrary() {
+        let drawn = Diagram.parse(#"{"parts":[{"name":"Aorta","shapes":[{"shape":"pipe","size":[1,1,1],"points":[[0,0,0],[0,2,0]]},{"shape":"lathe","points":[[1,0]]}]}]}"#)
+        TestSupport.expectEqual(drawn?.parts.first?.shapes.map(\.kind), ["pipe"])
+        TestSupport.expectEqual(drawn?.parts.first?.shapes.first?.centre, [0, 1, 0])
+        let files = ["heart.usdz", "iphone.obj", "iPhone 13 Pro Max.usdz", "heart.txt"].map { URL(fileURLWithPath: "/m/" + $0) }
+        TestSupport.expectEqual(DiagramLibrary.model(for: "Show me a human heart in 3-D", among: files)?.lastPathComponent, "heart.usdz")
+        TestSupport.expectEqual(DiagramLibrary.model(for: "show me an iPhone 13 Pro Max in 3D", among: files)?.lastPathComponent, "iPhone 13 Pro Max.usdz")
+        TestSupport.expect(DiagramLibrary.model(for: "open the heart app", among: files) == nil, "not a drawing request")
+        var written = DiagramLibrary.load(from: URL(fileURLWithPath: "/nonexistent"))
+        TestSupport.expect(written.explanation(for: files[0]) == nil, "nothing written yet")
+        written.add(Diagram(title: "The Human Heart", summary: "s", parts: []), question: "q")
+        TestSupport.expectEqual(written.explanation(for: files[0])?.title, "The Human Heart")
         let rex = Diagram.parse(#"{"title":"Tyrannosaurus Rex","parts":[{"name":"Skull","shapes":[{"shape":"box"}]}]}"#)!
         var library = DiagramLibrary.load(from: URL(fileURLWithPath: "/nonexistent"))
         library.add(rex, question: "draw a T-Rex in 3D")
@@ -1049,6 +1060,12 @@ enum ComputerUseProtocolTests {
     private static func testGuard() {
         TestSupport.expectEqual(GuardCommand.parse("Guard my laptop."), .start(silent: false))
         TestSupport.expectEqual(GuardCommand.parse("Hey Click, keep an eye on my Laptop"), .start(silent: false))
+        for said in ["I'm stepping out for a while just keep an eye on my laptop", "Click keep an eye on my laptop while I am stepping away for a while",
+                     "I am going for lunch, so please watch my laptop until I get back"] {
+            TestSupport.expectEqual(GuardCommand.parse(said), .start(silent: false))
+        }
+        TestSupport.expect(GuardCommand.parse("I need to protect my laptop") == nil, "not stepping away")
+        TestSupport.expect(GuardCommand.parse("So while I was away you were keeping an eye on my laptop") == nil, "a question about it")
         TestSupport.expectEqual(GuardCommand.parse("silently guard my Mac"), .start(silent: true))
         TestSupport.expectEqual(GuardCommand.parse("start spy mode"), .start(silent: true))
         TestSupport.expectEqual(GuardCommand.parse("stop guarding"), .stop)
@@ -1070,6 +1087,10 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(GuardText.address("+91 98765-43210"), "+919876543210")
         TestSupport.expectEqual(GuardText.address("a@example.com"), "a@example.com")
         TestSupport.expect(GuardText.address("Ravi") == nil, "not an address")
+        TestSupport.expect(GuardText.sendProblem("execution error: Not authorized (-1743)").hasPrefix("Allow OpenClick"), "permission")
+        TestSupport.expect(GuardText.sendProblem("execution error: Access not allowed. (-10003)").contains("(-10003)"), "code shown")
+        TestSupport.expectEqual(GuardText.firstName("A Niraj Kumar"), "Niraj")
+        TestSupport.expectEqual(GuardText.summary(visitors: 1, touches: 0, messages: 0, failed: 1), "Welcome back. 1 visitor. 1 alert could not be sent.")
         TestSupport.expect(!GuardText.isMessage("No thanks."), "declined")
         TestSupport.expectEqual(GuardText.summary(visitors: 2, touches: 0, messages: 1), "Welcome back. 2 visitors, 1 message.")
     }

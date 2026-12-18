@@ -32,6 +32,8 @@ Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions
 
 Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made of simple shapes appears: drag to turn it any way, click a part to read and hear about it, or press "Float on screen" to drop the window background. "Explain this" sends a screenshot along. With Claude this uses `claude-sonnet-5-5`, so it costs more than an everyday task.
 
+Models float on the screen by default; the Background button puts them on a studio, space, sunset or your own picture. For a photorealistic model, put a file such as `heart.usdz` (also OBJ, STL, DAE) into Background › My 3D models folder, then ask for "a heart in 3D". Your file is shown instead of a drawn one.
+
 ## Screen walkthroughs
 
 Say "explain this", "walk me through this page" or "show me where …": OpenClick circles things on your screen, points at them and explains each one. Nothing is clicked or typed, and Esc ends it. A screenshot goes to your AI provider.

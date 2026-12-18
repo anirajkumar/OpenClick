@@ -35,6 +35,30 @@ struct DiagramLibrary {
         }
     }
 
+    /// Your own real models: "heart.usdz" in this folder is shown for "show me a human heart in 3D".
+    static var modelsFolder: URL { Memory.defaultFile.deletingLastPathComponent().appendingPathComponent("3D Models", isDirectory: true) }
+    static let modelTypes: Set = ["usdz", "usda", "usdc", "obj", "stl", "dae", "scn", "ply"]
+
+    static func model(for task: String, among files: [URL]) -> URL? {
+        guard DiagramRequest.matches(task) else { return nil }
+        let asked = Set(words(task))
+        // The most specific name wins: "iphone 13" over "iphone".
+        return files.filter { modelTypes.contains($0.pathExtension.lowercased()) }
+            .map { (url: $0, name: words($0.deletingPathExtension().lastPathComponent)) }
+            .filter { !$0.name.isEmpty && $0.name.allSatisfy(asked.contains) }
+            .max { $0.name.count < $1.name.count }?.url
+    }
+
+    static func ownModel(for task: String) -> URL? {
+        model(for: task, among: (try? FileManager.default.contentsOfDirectory(at: modelsFolder, includingPropertiesForKeys: nil)) ?? [])
+    }
+
+    /// Parts and explanations already written for this model: "heart.usdz" takes those of "The Human Heart".
+    func explanation(for file: URL) -> Diagram? {
+        let name = Self.words(file.deletingPathExtension().lastPathComponent)
+        return items.first { item in name.allSatisfy(Self.words(item.diagram.title).contains) }?.diagram
+    }
+
     /// The words that name the thing: "can you draw a T-Rex in 3D again" is "trex".
     private static func subject(_ text: String) -> String {
         let filler: Set = ["show", "open", "reopen", "bring", "again", "back", "last", "saved", "me", "the", "that", "a", "an",

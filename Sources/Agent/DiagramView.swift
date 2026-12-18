@@ -1,5 +1,7 @@
 import AppKit
+import ModelIO
 import SceneKit
+import SceneKit.ModelIO
 import SwiftUI
 
 /// Draws a `Diagram` in a see-through window over your work, or floating on the screen with no
@@ -15,7 +17,7 @@ final class DiagramWindow {
         override func cancelOperation(_ sender: Any?) { close() }
     }
 
-    func show(_ diagram: Diagram, floating: Bool = false) {
+    func show(_ diagram: Diagram, floating: Bool = true, file: URL? = nil) {
         let screen = (window?.isVisible == true ? window?.screen : NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         window?.close()   // after reading which screen it was on
         let size = floating ? NSSize(width: screen.width * 0.65, height: screen.height * 0.85) : NSSize(width: 760, height: 680)
@@ -33,8 +35,8 @@ final class DiagramWindow {
         panel.hidesOnDeactivate = false
         panel.title = diagram.title
         panel.contentView = NSHostingView(rootView: DiagramPanel(
-            diagram: diagram, floating: floating,
-            toggle: { [weak self] in self?.show(diagram, floating: !floating) },
+            diagram: diagram, floating: floating, file: file,
+            toggle: { [weak self] in self?.show(diagram, floating: !floating, file: file) },
             close: { [weak panel] in panel?.close() }))
         window = panel
         panel.makeKeyAndOrderFront(nil)
@@ -44,17 +46,19 @@ final class DiagramWindow {
 struct DiagramPanel: View {
     let diagram: Diagram
     let floating: Bool
+    var file: URL? = nil
     let toggle: () -> Void
     let close: () -> Void
     @State private var chosen: Int?
+    @AppStorage("OpenClickDiagramBackground") private var backdrop = "studio"
 
     static let ink = Color(red: 0.08, green: 0.07, blue: 0.13)
 
     var body: some View {
         VStack(spacing: 10) {
             header
-            DiagramScene(diagram: diagram, picked: pick)
-            if !floating { chips }
+            DiagramScene(diagram: diagram, file: file, picked: pick)
+            if !floating || file != nil { chips }   // your own model has no labels: these are its parts
             if !floating || chosen != nil { card }
             if !floating {
                 Text("Drag to turn · scroll to zoom · click a part for more · ⌥ drag to move · Esc to close")
@@ -65,6 +69,57 @@ struct DiagramPanel: View {
         .environment(\.colorScheme, .dark)
         .padding(16)
         .frame(minWidth: 520, minHeight: 440)
+        .background { if !floating { background.ignoresSafeArea() } }
+    }
+
+    @ViewBuilder private var background: some View {
+        switch backdrop {
+        case "studio": RadialGradient(colors: [Color(white: 0.45), Color(white: 0.08)], center: .center, startRadius: 20, endRadius: 520)
+        case "space":
+            Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.02, green: 0.02, blue: 0.09)))
+                for i in 0..<220 {   // the same stars every time
+                    let x = Double((i * 7919) % 997) / 997 * size.width, y = Double((i * 104_729) % 991) / 991 * size.height
+                    let dot = Double(i % 3) * 0.7 + 0.8
+                    context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: dot, height: dot)), with: .color(.white.opacity(0.7)))
+                }
+            }
+        case "sunset": LinearGradient(colors: [Color(red: 0.16, green: 0.1, blue: 0.35), Color(red: 0.75, green: 0.3, blue: 0.4),
+                                               Color(red: 0.95, green: 0.6, blue: 0.3)], startPoint: .top, endPoint: .bottom)
+        default:
+            if let picture = NSImage(contentsOfFile: backdrop) {
+                Color.clear.overlay(Image(nsImage: picture).resizable().scaledToFill()).clipped()
+            }
+        }
+    }
+
+    private var backgroundMenu: some View {
+        Menu {
+            Button("None (float on screen)") { if !floating { toggle() } }
+            Button("Studio") { use("studio") }
+            Button("Space") { use("space") }
+            Button("Sunset") { use("sunset") }
+            Button("My picture…") {
+                let picker = NSOpenPanel()
+                picker.allowedContentTypes = [.image]
+                NSApp.activate(ignoringOtherApps: true)
+                if picker.runModal() == .OK, let url = picker.url { use(url.path) }
+            }
+            Divider()
+            Button("My 3D models folder…") {
+                try? FileManager.default.createDirectory(at: DiagramLibrary.modelsFolder, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(DiagramLibrary.modelsFolder)
+            }
+        } label: { Label("Background", systemImage: "photo") }
+        .menuStyle(.borderlessButton).fixedSize()
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(PanelStyle.gradient, in: Capsule())
+    }
+
+    private func use(_ name: String) {
+        backdrop = name
+        if floating { toggle() }
     }
 
     /// The title is the handle: drag it to carry the object anywhere, another screen included.
@@ -79,7 +134,8 @@ struct DiagramPanel: View {
             .overlay(WindowDragHandle())
             .help("Drag to move, to another screen too")
             Spacer()
-            pill(floating ? "Show panel" : "Float on screen", floating ? "macwindow" : "sparkles", filled: true, action: toggle)
+            backgroundMenu
+            if !floating { pill("Float on screen", "sparkles", action: toggle) }
             if floating { pill("Close", "xmark", action: close) }
         }
         .padding(.top, floating ? 0 : 14)
@@ -182,6 +238,7 @@ private final class DiagramSCNView: SCNView {
 
 struct DiagramScene: NSViewRepresentable {
     let diagram: Diagram
+    var file: URL? = nil
     let picked: (Int) -> Void
 
     final class Coordinator: NSObject {
@@ -200,11 +257,11 @@ struct DiagramScene: NSViewRepresentable {
 
     func makeNSView(context: Context) -> SCNView {
         let view = DiagramSCNView()
-        view.scene = Self.scene(diagram)
+        view.scene = Self.scene(diagram, file: file)
         view.backgroundColor = .clear
         view.allowsCameraControl = true
         view.defaultCameraController.interactionMode = .orbitArcball   // turn it any way round, top and bottom too
-        view.autoenablesDefaultLighting = true
+        view.autoenablesDefaultLighting = false
         view.antialiasingMode = .multisampling4X
         context.coordinator.picked = picked
         view.addGestureRecognizer(NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.click)))
@@ -215,12 +272,21 @@ struct DiagramScene: NSViewRepresentable {
 
     private static let tags: [NSColor] = [.systemYellow, .systemPink, .systemGreen, .systemBlue, .systemOrange, .systemTeal]
 
-    static func scene(_ diagram: Diagram) -> SCNScene {
+    static func scene(_ diagram: Diagram, file: URL? = nil) -> SCNScene {
         let scene = SCNScene()
+        light(scene)
         var bounds = 3.0
+        if let file { bounds = load(file, into: scene) }
         for part in diagram.parts {
             for shape in part.shapes {
-                bounds = max(bounds, abs(shape.position[0]) + shape.size[0] / 2, abs(shape.position[1]) + shape.size[1] / 2)
+                for point in shape.points ?? [] where shape.kind != "box" {
+                    let lathe = shape.kind == "lathe"
+                    bounds = max(bounds, abs(shape.position[0] + point[0] * (lathe ? shape.size[0] : 1)),
+                                 abs(shape.position[1] + point[1] * (lathe ? shape.size[1] : 1)))
+                }
+                if shape.points == nil {
+                    bounds = max(bounds, abs(shape.position[0]) + shape.size[0] / 2, abs(shape.position[1]) + shape.size[1] / 2)
+                }
             }
         }
         for (index, part) in diagram.parts.enumerated() {
@@ -231,7 +297,7 @@ struct DiagramScene: NSViewRepresentable {
 
             // A tag outside the item, joined to its part by a thin line.
             let count = Double(part.shapes.count)
-            let centre = (0..<3).map { axis in part.shapes.reduce(0) { $0 + $1.position[axis] } / count }
+            let centre = (0..<3).map { axis in part.shapes.reduce(0) { $0 + $1.centre[axis] } / count }
             let side = index % 2 == 0 ? 1.0 : -1.0
             let row = Double(index / 2), rows = Double((diagram.parts.count + 1) / 2)
             let end = [side * (bounds + 1.6), bounds * 0.8 - row * (bounds * 1.6 / max(1, rows - 1)), centre[2]]
@@ -264,11 +330,121 @@ struct DiagramScene: NSViewRepresentable {
         return scene
     }
 
+    /// Soft studio lighting: key, fill and rim, so surfaces read as solid.
+    private static func light(_ scene: SCNScene) {
+        for (type, strength, angles) in [(SCNLight.LightType.directional, 900.0, SCNVector3(-0.7, 0.5, 0)),
+                                         (.directional, 350, SCNVector3(-0.2, -1.1, 0)),
+                                         (.directional, 500, SCNVector3(-0.3, 2.6, 0)), (.ambient, 350, SCNVector3Zero)] {
+            let node = SCNNode()
+            node.light = SCNLight()
+            node.light?.type = type
+            node.light?.intensity = strength
+            node.eulerAngles = angles
+            scene.rootNode.addChildNode(node)
+        }
+    }
+
+    /// A real model file, centred and scaled to fit. Returns the camera's bounds.
+    private static func load(_ file: URL, into scene: SCNScene) -> Double {
+        let loaded: SCNScene? = ["stl", "ply", "obj"].contains(file.pathExtension.lowercased())
+            ? SCNScene(mdlAsset: MDLAsset(url: file)) : try? SCNScene(url: file)
+        guard let loaded else { return 3 }
+        let model = SCNNode()
+        loaded.rootNode.childNodes.forEach { model.addChildNode($0) }
+        let (low, high) = model.boundingBox
+        let largest = max(high.x - low.x, high.y - low.y, high.z - low.z)
+        guard largest > 0 else { return 3 }
+        model.pivot = SCNMatrix4MakeTranslation((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
+        model.scale = SCNVector3(9 / largest, 9 / largest, 9 / largest)
+        scene.rootNode.addChildNode(model)
+        return 4.5
+    }
+
+    /// A smooth line through the points (Catmull-Rom).
+    private static func curve(_ p: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        var path: [SIMD3<Double>] = []
+        for i in 0..<(p.count - 1) {
+            let (a, b, c, d) = (p[max(0, i - 1)], p[i], p[i + 1], p[min(p.count - 1, i + 2)])
+            for step in 0..<10 {
+                let t = Double(step) / 10, t2 = t * t, t3 = t2 * t
+                let linear = (c - a) * t
+                let square = (2 * a - 5 * b + 4 * c - d) * t2
+                let cube = (3 * b - a - 3 * c + d) * t3
+                path.append(0.5 * (2 * b + linear + square + cube))
+            }
+        }
+        path.append(p[p.count - 1])
+        return path
+    }
+
+    /// A tube along a smooth curve through the points.
+    private static func pipe(_ points: [[Double]], radius: Double) -> SCNGeometry {
+        let path = curve(points.map { SIMD3<Double>($0[0], $0[1], $0[2]) })
+        var normal = SIMD3<Double>(0, 0, 1)
+        let rings = path.indices.map { i -> [(SIMD3<Double>, SIMD3<Double>)] in
+            var along = path[min(path.count - 1, i + 1)] - path[max(0, i - 1)]
+            along = simd_length(along) > 0 ? simd_normalize(along) : SIMD3(0, 1, 0)
+            var side = normal - along * simd_dot(normal, along)
+            if simd_length(side) < 0.001 { side = simd_cross(along, abs(along.x) < 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0)) }
+            normal = simd_normalize(side)
+            let other = simd_cross(along, normal)
+            return (0...24).map { k in
+                let angle = Double(k) / 24 * 2 * .pi
+                let out = normal * cos(angle) + other * sin(angle)
+                return (path[i] + out * radius, out)
+            }
+        }
+        return surface(rings)
+    }
+
+    /// An outline of [radius, height] pairs spun round the y axis.
+    private static func lathe(_ outline: [[Double]], size: [Double]) -> SCNGeometry {
+        let points = curve(outline.map { SIMD3<Double>($0[0], $0[1], 0) }).map { [max(0, $0.x), $0.y] }
+        let rings = points.indices.map { i -> [(SIMD3<Double>, SIMD3<Double>)] in
+            let (before, after) = (points[max(0, i - 1)], points[min(points.count - 1, i + 1)])
+            let slope = SIMD2(after[1] - before[1], before[0] - after[0])   // outward normal of the outline
+            let out = simd_length(slope) > 0 ? simd_normalize(slope) : SIMD2(1, 0)
+            return (0...40).map { k in
+                let angle = Double(k) / 40 * 2 * .pi
+                let spot = SIMD3(abs(points[i][0]) * cos(angle) * size[0], points[i][1] * size[1], -abs(points[i][0]) * sin(angle) * size[2])
+                return (spot, SIMD3(out.x * cos(angle), out.y, -out.x * sin(angle)))
+            }
+        }
+        return surface(rings)
+    }
+
+    /// Joins rings of (point, normal) into one skin.
+    private static func surface(_ rings: [[(SIMD3<Double>, SIMD3<Double>)]]) -> SCNGeometry {
+        let width = rings[0].count
+        var indices: [Int32] = []
+        for i in 0..<(rings.count - 1) {
+            for k in 0..<(width - 1) {
+                let a = Int32(i * width + k), b = a + Int32(width)
+                indices += [a, a + 1, b, a + 1, b + 1, b]
+            }
+        }
+        func vector(_ v: SIMD3<Double>) -> SCNVector3 { SCNVector3(v.x, v.y, v.z) }
+        let flat = rings.flatMap { $0 }
+        let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: flat.map { vector($0.0) }),
+                                             SCNGeometrySource(normals: flat.map { vector($0.1) })],
+                                   elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+        return geometry
+    }
+
     private static func node(_ shape: Diagram.Shape) -> SCNNode {
         let (w, h, d) = (shape.size[0], shape.size[1], shape.size[2])
         let geometry: SCNGeometry
         var scale = SCNVector3(1, 1, d / w)   // round shapes are squashed to the asked depth
         switch shape.kind {
+        case "pipe": geometry = pipe(shape.points ?? [], radius: w / 2); scale = SCNVector3(1, 1, 1)
+        case "lathe": geometry = lathe(shape.points ?? [], size: shape.size); scale = SCNVector3(1, 1, 1)
+        case "slab":
+            let outline = NSBezierPath(roundedRect: NSRect(x: -w / 2, y: -h / 2, width: w, height: h),
+                                       xRadius: min(shape.corner ?? 0.2, w / 2), yRadius: min(shape.corner ?? 0.2, h / 2))
+            outline.flatness = 0.01
+            let slab = SCNShape(path: outline, extrusionDepth: d)
+            slab.chamferRadius = min(0.06, d / 4)
+            geometry = slab; scale = SCNVector3(1, 1, 1)
         case "box": geometry = SCNBox(width: w, height: h, length: d, chamferRadius: min(w, h, d) * 0.08); scale = SCNVector3(1, 1, 1)
         case "pyramid": geometry = SCNPyramid(width: w, height: h, length: d); scale = SCNVector3(1, 1, 1)
         case "sphere": geometry = SCNSphere(radius: w / 2); scale = SCNVector3(1, h / w, d / w)
@@ -280,7 +456,10 @@ struct DiagramScene: NSViewRepresentable {
         }
         let material = SCNMaterial()
         material.diffuse.contents = color(shape.color)
-        material.specular.contents = NSColor.white.withAlphaComponent(0.3)
+        material.lightingModel = .blinn
+        material.specular.contents = NSColor.white.withAlphaComponent(0.35)
+        material.shininess = 0.35
+        material.isDoubleSided = shape.kind == "lathe" || shape.kind == "pipe"
         material.transparency = shape.opacity
         if shape.opacity < 1 { material.writesToDepthBuffer = false }
         geometry.materials = [material]

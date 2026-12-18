@@ -70,8 +70,12 @@ final class ComputerUseAgent: ObservableObject {
             return
         }
         // A saved 3D model reopens with no key and no AI request.
-        if !CameraRequest.matches(trimmedTask), let diagram = DiagramLibrary.load().find(trimmedTask) {
-            DiagramWindow.shared.show(diagram)
+        // Your own model is shown with a saved explanation; without one the AI writes it (below), if there is a key.
+        let file = DiagramLibrary.ownModel(for: trimmedTask)
+        let saved = file.map { DiagramLibrary.load().explanation(for: $0) } ?? DiagramLibrary.load().find(trimmedTask)
+        let bare = Self.storedAPIKey().isEmpty ? file.map { Diagram(title: $0.deletingPathExtension().lastPathComponent.capitalized, summary: "Your own 3D model.", parts: []) } : nil
+        if !CameraRequest.matches(trimmedTask), let diagram = saved ?? bare {
+            DiagramWindow.shared.show(diagram, file: file)
             // So that follow-up questions know what is on screen.
             chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(trimmedTask),
                 ["role": "assistant", "content": [["type": "text", "text": "I showed the saved 3D model of \(diagram.title). \(diagram.summary)"]]]]).suffix(8))
@@ -541,7 +545,7 @@ final class ComputerUseAgent: ObservableObject {
                 return
             }
             stepCount = 1
-            DiagramWindow.shared.show(diagram)
+            DiagramWindow.shared.show(diagram, file: DiagramLibrary.ownModel(for: question))
             var library = DiagramLibrary.load()
             library.add(diagram, question: question)
             library.save()
