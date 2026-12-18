@@ -203,6 +203,12 @@ public class FeatureTests
         }
         Assert.Equal("iphone 13.obj", ModelFile.Match("show me an iPhone 13 in 3D", ["iphone.stl", "iphone 13.obj", "heart.obj"]));
         Assert.Null(ModelFile.Match("show me a heart in 3D", ["heart.glb"]));
+        var kept = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.json");
+        var shelf = new DiagramLibrary(kept);
+        shelf.Add(fancy with { Title = "The Human Heart" }, "show me a heart in 3D");
+        Assert.Equal("The Human Heart", shelf.Explanation("heart.obj")?.Title);
+        Assert.Null(shelf.Explanation("lung.obj"));
+        File.Delete(kept);
         var file = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.obj");
         File.WriteAllText(file, "v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n");
         Assert.Equal(4.5, ModelFile.Load(file)![0].Points.Max(p => p.X), 3);

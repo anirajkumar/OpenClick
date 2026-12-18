@@ -758,18 +758,15 @@ public partial class MainWindow : Window
             Answer($"{mode} mode.");
             return;
         }
-        // The user's own model file comes first: no key and no AI request.
-        if (plain && !Camera.Matches(task) && OwnModel(task) is { } own)
+        // The user's own model is shown with a saved explanation; without one the AI writes it below, if there is a key.
+        var own = plain && !Camera.Matches(task) ? OwnModel(task) : null;
+        var library = new DiagramLibrary(Settings.ModelsFile);
+        var saved = own != null ? library.Explanation(own) : plain && !Camera.Matches(task) ? library.Find(task) : null;
+        if (own != null && saved == null && settings.Current.Provider.NeedsKey() && settings.Current.ApiKey.Length == 0)
+            saved = new Diagram(System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(Path.GetFileNameWithoutExtension(own)), "Your own 3D model.", []);
+        if (saved != null)
         {
-            var named = System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(Path.GetFileNameWithoutExtension(own));
-            models.Show(new Diagram(named, "Your own 3D model.", []), model: own);
-            Keep(task, $"I showed your own 3D model of {named}.");
-            Answer("Your own 3D model.");
-            return;
-        }
-        if (plain && !Camera.Matches(task) && new DiagramLibrary(Settings.ModelsFile).Find(task) is { } saved)
-        {
-            models.Show(saved);
+            models.Show(saved, model: own);
             Keep(task, $"I showed the saved 3D model of {saved.Title}. {saved.Summary}");
             Answer(saved.Summary);
             return;
@@ -871,7 +868,7 @@ public partial class MainWindow : Window
                 var text = Protocol.ParseResponse(await Send(Diagram.RequestBody(task + about + facts, image))).Text;
                 cancel.Token.ThrowIfCancellationRequested();
                 var diagram = Diagram.Parse(text) ?? throw new ApiException("I couldn't turn that into a 3D model. Please try again.");
-                models.Show(diagram);
+                models.Show(diagram, model: OwnModel(task));
                 new DiagramLibrary(Settings.ModelsFile).Add(diagram, task);
                 Keep(task, $"I drew a 3D model of {diagram.Title} with these parts: {string.Join(", ", diagram.Parts.Select(p => p.Name))}.");
                 reply = diagram.Summary;

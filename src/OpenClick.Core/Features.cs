@@ -286,6 +286,13 @@ public class DiagramLibrary(string file)
         Store.Write(file, Items);
     }
 
+    /// Parts and explanations already written for a model file: "heart.obj" takes those of "The Human Heart".
+    public Diagram? Explanation(string modelFile)
+    {
+        var name = Split(Path.GetFileNameWithoutExtension(modelFile));
+        return name.Length == 0 ? null : Items.FirstOrDefault(i => name.All(Split(i.Diagram.Title).Contains))?.Diagram;
+    }
+
     private static readonly HashSet<string> Filler =
         ("show open reopen bring again back last saved me the that a an my it up please can could you try to model drawing " +
          "diagram 3d in of one draw explain make render how works work").Split(' ').ToHashSet();

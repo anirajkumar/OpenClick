@@ -185,6 +185,17 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
 
         var own = file == null ? null : ModelFile.Load(file);
         if (file != null && own == null) { text.Text = "I couldn't read that model file."; card.Visibility = Visibility.Visible; }
+        if (own != null && count > 0)   // your own model has no labels: these are its parts
+        {
+            var chips = new WrapPanel { HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+            for (var i = 0; i < count; i++)
+            {
+                var index = i;
+                chips.Children.Add(Pill(diagram.Parts[i].Name, false, () => Pick(index)));
+            }
+            DockPanel.SetDock(chips, Dock.Bottom);
+            root.Children.Add(chips);
+        }
         root.Children.Add(Scene(host, diagram, own, i => Pick(i)));   // fills what is left
         return root;
     }
@@ -193,7 +204,9 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
     {
         var model = new Model3DGroup();
         var partOf = new Dictionary<GeometryModel3D, int>();
-        var shapes = diagram.Parts.SelectMany((part, i) => part.Shapes.Select(shape => (shape, i)))
+        // With your own file, it is shown instead of the drawn shapes and their labels.
+        var drawn = own == null ? diagram.Parts : [];
+        var shapes = drawn.SelectMany((part, i) => part.Shapes.Select(shape => (shape, i)))
             .OrderByDescending(s => s.shape.Opacity);   // see-through ones last, or they hide what is inside
         var bounds = 3.0;
         GeometryModel3D Solid(List<(double X, double Y, double Z)> points, List<int> triangles, Color color, double opacity, Transform3D place)
@@ -251,7 +264,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
         var tags = new Canvas();
         var lines = new List<Line>();
         var names = new List<Button>();
-        for (var i = 0; i < diagram.Parts.Count; i++)
+        for (var i = 0; i < drawn.Count; i++)
         {
             var index = i;
             var line = new Line { Stroke = new SolidColorBrush(Color.FromArgb(0xB0, 255, 255, 255)), StrokeThickness = 1 };
@@ -271,8 +284,8 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
             double width = holder.ActualWidth, height = holder.ActualHeight;
             if (width <= 0 || height <= 0) return;
             var lens = width / 2 / Math.Tan(fieldOfView * Math.PI / 360);
-            var rows = (diagram.Parts.Count + 1) / 2;
-            for (var i = 0; i < diagram.Parts.Count; i++)
+            var rows = (drawn.Count + 1) / 2;
+            for (var i = 0; i < drawn.Count; i++)
             {
                 var all = diagram.Parts[i].Shapes;
                 var middle = turn.Transform(new Point3D(all.Average(s => s.Centre[0]), all.Average(s => s.Centre[1]), all.Average(s => s.Centre[2])));
