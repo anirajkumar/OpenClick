@@ -36,4 +36,4 @@ with requests to your provider. With Claude, walkthroughs and 3D use `claude-son
 - Hold **Shift + Right Ctrl** to dictate into a text box.
 - Optional Cartesia, ElevenLabs or OpenAI voices, and Hindi or Telugu voice input. These send text or audio to the service you pick.
 - Optional phone remote on your own Wi-Fi, off by default. Anyone with its link can command the PC.
-- Guard mode ("guard my laptop", "silent guard"): covers the screen, watches by camera and keeps photos for 3 days on this PC. No alerts are sent. It is a deterrent, not a lock: use Win+L for security.
+- Guard mode ("guard my laptop", "silent guard"): covers the screen, watches by camera and keeps photos for 3 days on this PC. If you enter your email address, it sends alerts with photos and visitor messages through classic desktop Outlook. It is a deterrent, not a lock: use Win+L for security.

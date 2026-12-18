@@ -54,6 +54,10 @@ public static class GuardText
 
     public static string Greeting(string owner) => $"Hi, {(owner.Length == 0 ? "the owner" : owner)} can't come to the laptop right now. Can I take a message?";
 
+    /// One email address and nothing else: Outlook would read a list of names as several people.
+    public static string? Address(string raw) =>
+        raw.Trim() is var text && Regex.IsMatch(text, @"^[^\s@""<>;,]+@[^\s@""<>;,]+\.[A-Za-z]{2,}$") ? text : null;
+
     public const string Warning = "Please don't touch this laptop. I've taken a photo.";
 
     public static string Summary(int visitors, int touches, int messages)

@@ -232,6 +232,11 @@
             <TextBox x:Name="RemoteLink" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="Phone remote link"/>
             <Button Content="Copy link" HorizontalAlignment="Left" Margin="0,8,0,0" Click="CopyLinkClicked"/>
             <Button Content="New link (locks out the old one)" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="NewLinkClicked"/>
+            <TextBlock Text="Guard mode alerts" FontSize="18" FontWeight="Bold" Margin="0,18,0,0"/>
+            <TextBlock Style="{StaticResource Note}" Text="Emails you a photo, or a visitor's message, through classic desktop Outlook from your own account. Leave empty to send nothing."/>
+            <TextBox x:Name="AlertTo" AutomationProperties.Name="Alert email address"/>
+            <Button x:Name="AlertTest" Content="Send test alert" HorizontalAlignment="Left" Margin="0,8,0,0" Click="TestAlertClicked"/>
+            <TextBlock x:Name="AlertNote" Style="{StaticResource Note}"/>
           </StackPanel>
           <Border x:Name="PageCare" Style="{StaticResource Card}" Padding="18" Visibility="Collapsed"><StackPanel>
             <TextBlock Text="Wellbeing" FontSize="22" FontWeight="Bold"/>

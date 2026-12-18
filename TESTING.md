@@ -94,7 +94,9 @@
 77. [ ] Sit in front of the camera: it greets you once and takes one spoken message. Press a key or unplug the charger: a warning. After unlocking you get the summary and messages; photos are in %LOCALAPPDATA%\\OpenClick\\Guard.
 78. [ ] Say “silent guard”: black screen, no sound; a photo is saved for each arrival. A reminder due meanwhile appears only after unlocking.
 79. [ ] With Hands-free off, start Guard mode and say “Hey Click, I'm back” in one breath: the sign-in check appears. Also try “Hey Click”, wait, “stand down”. Afterwards Hands-free is still off.
-80. [ ] Uninstall from Settings > Apps removes it.
+80. [ ] Settings, last page: without classic Outlook it says alerts can't be sent. With it, enter your address and press “Send test alert”: the mail arrives.
+81. [ ] Guard mode with an address set: touch the laptop, wait: one email with a photo after about 10 s. Unlock within 10 s: no email. Leave a spoken message: it arrives at once. “Silent guard”: an email per arrival, at most one a minute. Note any Outlook security prompt.
+82. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

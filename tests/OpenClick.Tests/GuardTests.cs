@@ -34,6 +34,14 @@ public class GuardTests
     }
 
     [Fact]
+    public void AlertsGoToOneAddressOnly()
+    {
+        Assert.Equal("a@example.com", GuardText.Address(" a@example.com "));
+        foreach (var bad in new[] { "", "a@example", "a@example.com; b@example.com", "A <a@example.com>", "+91 98765 43210" })
+            Assert.Null(GuardText.Address(bad));
+    }
+
+    [Fact]
     public void Words()
     {
         Assert.Equal("Welcome back. Nobody came by.", GuardText.Summary(0, 0, 0));

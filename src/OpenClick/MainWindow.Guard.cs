@@ -1,5 +1,5 @@
 // Guard mode: covers every screen while you are away, watches by camera, and tells you who came.
-// Faces are found on this PC and nothing is sent. It can always be escaped with Ctrl+Alt+Del.
+// Faces are found on this PC; only the alerts you set up leave it. It can always be escaped with Ctrl+Alt+Del.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -36,7 +36,9 @@ public partial class MainWindow
     private TextBlock? coverLine;
     private int visitors, touches;
     private bool onPower, touchPending;
-    private DateTime lastTouch;
+    private DateTime lastTouch, lastAlert;
+    private CancellationTokenSource? alerting;
+    private int unsent;
 
     private static string Photos => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClick", "Guard");
 
@@ -54,7 +56,7 @@ public partial class MainWindow
     private async Task StartGuard(bool silent)
     {
         if (!hooks.Ready) { Answer("I can't watch the keyboard and mouse, so I'm not guarding."); return; }
-        (guarding, silentGuard, visitors, touches) = (true, silent, 0, 0);
+        (guarding, silentGuard, visitors, touches, unsent, lastAlert) = (true, silent, 0, 0, 0, default);
         visitorWords.Clear();
         var cancel = countdown = new CancellationTokenSource();
         try
@@ -63,7 +65,7 @@ public partial class MainWindow
             eye = camera;
             await camera.Open();
             if (cancel.IsCancellationRequested) { camera.Dispose(); return; }
-            _ = GuardSay($"{(silent ? "Silent guard" : "Guard mode")} starts in ten seconds. I'll keep photos; no alerts are sent. To stop, say stop guarding.");
+            _ = GuardSay($"{(silent ? "Silent guard" : "Guard mode")} starts in ten seconds. {(AlertAddress == null ? "I'll keep photos; no alerts are set up." : "I'll email you alerts.")} To stop, say stop guarding.");
             await Task.Delay(10_000, cancel.Token);
             Arm();
         }
@@ -149,7 +151,7 @@ public partial class MainWindow
             if (watching && presence.Look(face, DateTime.UtcNow))
             {
                 visitors++;
-                if (silentGuard) SavePhoto();
+                if (silentGuard) Report("Someone is at your PC.", SavePhoto());
                 else await Greet();
             }
         }
@@ -199,8 +201,9 @@ public partial class MainWindow
         if (GuardCommand.Parse(said) == GuardAsk.Stop) { Unlock(); return; }
         if (!watching || silentGuard || !GuardText.IsMessage(said)) return;
         visitorWords.Add(said);
-        SavePhoto();
-        _ = GuardSay("Thank you. I'll pass that on.");
+        _ = GuardSay("Thank you. I've noted that.");
+        // Straight away, as a visitor may leave at once. Their words are only ever the text of the email.
+        _ = SendAlert("A visitor left a message:\n\n" + said, SavePhoto(), "I've sent your message.");
     }
 
     /// A moment's grace: reaching for "Owner: unlock" is not an intruder.
@@ -218,19 +221,44 @@ public partial class MainWindow
         if ((DateTime.UtcNow - lastTouch).TotalSeconds < 20) return;
         lastTouch = DateTime.UtcNow;
         touches++;
-        SavePhoto();
+        var photo = SavePhoto();
         if (!silentGuard) _ = GuardSay(GuardText.Warning);
+        Report("Someone touched your PC.", photo);
     }
 
-    private void SavePhoto()
+    private string? AlertAddress => Outlook.Installed ? GuardText.Address(settings.GuardAlertTo) : null;
+
+    /// Sent after a moment, so unlocking it yourself sends nothing; at most one a minute.
+    private async void Report(string what, string? photo)
     {
-        if (eye?.Last is not { } jpeg) return;
+        if (alerting != null || (DateTime.UtcNow - lastAlert).TotalSeconds < 60) return;
+        var waiting = alerting = new CancellationTokenSource();
+        try { await Task.Delay(10_000, waiting.Token); }
+        catch (OperationCanceledException) { return; }
+        alerting = null;
+        lastAlert = DateTime.UtcNow;
+        await SendAlert(what, photo, "I've let the owner know.");
+    }
+
+    /// Only a send that worked is announced.
+    private async Task SendAlert(string body, string? photo, string told)
+    {
+        if (AlertAddress is not { } to) return;
+        if (!await Task.Run(() => Outlook.Send(to, "OpenClick Guard", body, photo))) { unsent++; return; }
+        if (watching && !silentGuard && !hooks.Unlocking && talkStart == default) await GuardSay(told);
+    }
+
+    private string? SavePhoto()
+    {
+        if (eye?.Last is not { } jpeg) return null;
         try
         {
             Directory.CreateDirectory(Photos);
-            File.WriteAllBytes(Path.Combine(Photos, $"guard-{DateTime.Now:yyyy-MM-dd-HH.mm.ss}.jpg"), jpeg);
+            var file = Path.Combine(Photos, $"guard-{DateTime.Now:yyyy-MM-dd-HH.mm.ss}.jpg");
+            File.WriteAllBytes(file, jpeg);
+            return file;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static void ClearOldPhotos()
@@ -275,6 +303,7 @@ public partial class MainWindow
         var summary = GuardText.Summary(visitors, touches, visitorWords.Count);
         var detail = string.Join("\n", visitorWords.Select(m => $"“{m}”"));
         if (visitors + touches > 0) detail += (detail.Length > 0 ? "\n" : "") + "Photos: " + Photos;
+        if (unsent > 0) detail += (detail.Length > 0 ? "\n" : "") + $"{unsent} alert(s) could not be sent. Check Outlook.";
         EndGuard();
         Note(detail.Length > 0 ? summary + "\n" + detail : summary);
         ShowHome();
@@ -284,6 +313,8 @@ public partial class MainWindow
     private void EndGuard()
     {
         countdown?.Cancel();
+        alerting?.Cancel();
+        alerting = null;
         watch.Stop();
         StopWake();
         guarding = watching = takingMessage = hooks.Guarding = hooks.Unlocking = false;

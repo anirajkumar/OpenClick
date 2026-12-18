@@ -39,6 +39,18 @@ internal static class Outlook
         return true;
     }) != null;
 
+    /// True when Outlook accepted the message for sending. The words go in as plain text, never as script.
+    public static bool Send(string to, string subject, string body, string? attachment) => Installed && Ask<object>(app =>
+    {
+        dynamic mail = app.CreateItem(0);   // an email
+        mail.To = to;
+        mail.Subject = subject;
+        mail.Body = body;
+        if (attachment != null) mail.Attachments.Add(attachment);
+        mail.Send();
+        return true;
+    }) != null;
+
     /// Outlook's automation wants its own STA thread, and may sit on a dialog of its own.
     private static T? Ask<T>(Func<dynamic, T> work) where T : class
     {

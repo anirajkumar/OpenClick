@@ -29,6 +29,7 @@ internal sealed class Settings
     public CloudVoiceProvider InputService { get; set; }
     public string CloudLanguage { get; set; } = "";
     public Dictionary<string, string> Secrets { get; set; } = [];
+    public string GuardAlertTo { get; set; } = "";
     public bool Remote { get; set; }
     public bool RemoteSecure { get; set; }
     public bool RemoteScreen { get; set; }

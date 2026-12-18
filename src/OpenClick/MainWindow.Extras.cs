@@ -67,6 +67,9 @@ public partial class MainWindow
             Tuple.Create("hi", "Hindi, by a cloud service"), Tuple.Create("te", "Telugu, by a cloud service"),
         };
         CloudInput.SelectedValue = settings.CloudLanguage;
+        AlertTo.Text = settings.GuardAlertTo;
+        AlertNote.Text = Outlook.Installed ? "" : NoOutlook;
+        AlertTest.IsEnabled = Outlook.Installed;
         RemoteBox.IsChecked = settings.Remote;
         SecureBox.IsChecked = settings.RemoteSecure;
         ScreenBox.IsChecked = settings.RemoteScreen;
@@ -92,12 +95,27 @@ public partial class MainWindow
         settings.VoiceId = VoiceIdBox.Text.Trim();
         var key = VoiceKey.Password.Trim();
         if (provider != CloudVoiceProvider.Windows && key.Length > 0) settings.SetSecret(VoiceKeyName(provider), key);
+        settings.GuardAlertTo = AlertTo.Text.Trim();
         settings.CloudLanguage = CloudInput.SelectedValue as string ?? "";
         settings.InputService = InputChoice.SelectedItem as CloudVoiceProvider? ?? CloudVoiceProvider.Windows;
         var inputKey = InputKey.Password.Trim();
         if (inputKey.Length > 0) settings.SetSecret(VoiceKeyName(settings.InputService), inputKey);
         InputKey.Password = "";
         VoiceKey.Password = "";
+    }
+
+    private const string NoOutlook = "Alerts can't be sent: classic desktop Outlook isn't installed (the new Outlook doesn't work for this).";
+
+    private async void TestAlertClicked(object sender, RoutedEventArgs e)
+    {
+        if (GuardText.Address(AlertTo.Text) is not { } to) { AlertNote.Text = "Type one email address first."; return; }
+        settings.GuardAlertTo = to;
+        settings.Save();
+        AlertTest.IsEnabled = false;
+        AlertNote.Text = "Sending…";
+        var sent = await Task.Run(() => Outlook.Send(to, "OpenClick test alert", "This is a test of Guard mode alerts.", null));
+        AlertNote.Text = sent ? "Outlook accepted it. Check that it arrives." : "Not sent. Open classic Outlook, sign in, answer any prompt it shows, and try again.";
+        AlertTest.IsEnabled = true;
     }
 
     private void Recorded(string line)
