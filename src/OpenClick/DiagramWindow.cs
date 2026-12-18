@@ -55,7 +55,6 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
 
     private Brush Backdrop()
     {
-        static Brush Fade(Color from, Color to) => new LinearGradientBrush(from, to, 90);
         var chosen = backdrop();
         if (chosen == "space")
         {
