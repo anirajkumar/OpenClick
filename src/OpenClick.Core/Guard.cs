@@ -17,6 +17,8 @@ public static class GuardCommand
         text = Regex.Replace(text, @"^(i'?m|i am|i'?ll be|i will be|i have to|i need to|i'?ve got to)\b[a-z' ]*\b(away|out|off|break|leaving|lunch|moment|minute|while)\b.*?(?=\b((silently|quietly|secretly) )?(guard|protect|watch|keep (an |a )?eye)\b)", "");
         // Speech often writes "watch my laptop" as "what's my laptop"; only with a "while I'm away" after it.
         text = Regex.Replace(text, @"^what'?s (?=(my|the|this) (laptop|pc|mac|computer) (while|until|till) i)", "watch ");
+        // "Guard my laptop" is often heard as "guide my laptop", which means nothing else.
+        text = Regex.Replace(text, @"^(guide|god|card) (?=(my|the|this) (laptop|pc|mac|computer)\b)", "guard ");
         bool Is(string pattern) => Regex.IsMatch(text, "^(" + pattern + ")$");
         const string mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)";
         if (Is($"(stop|end|exit|turn off|switch off|disable) (the )?({mode}|watching( my (laptop|pc|computer))?)")
@@ -65,13 +67,15 @@ public static class GuardText
     public static string FirstName(string full) =>
         full.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim('.', ',', '\'', '"', '(', ')')).FirstOrDefault(w => w.Length > 1) ?? "";
 
-    public static string Greeting(string owner) => $"Hi, {(owner.Length == 0 ? "the owner" : owner)} can't come to the laptop right now. Can I take a message?";
+    public static string Greeting(string owner) => $"Excuse me, what's up? I'm on watch for {(owner.Length == 0 ? "the owner" : owner)}, so do you have a message?";
 
     /// One email address and nothing else: Outlook would read a list of names as several people.
     public static string? Address(string raw) =>
         raw.Trim() is var text && Regex.IsMatch(text, @"^[^\s@""<>;,]+@[^\s@""<>;,]+\.[A-Za-z]{2,}$") ? text : null;
 
-    public const string Warning = "Please don't touch this laptop. I've taken a photo.";
+    /// Only says the owner is being sent the photo when there is somewhere to send it.
+    public static string Warning(bool alerting) =>
+        $"Whoa, hands off! Say cheese, {(alerting ? "your photo is going to the owner" : "I've taken your photo")}.";
 
     public static string Summary(int visitors, int touches, int messages, int sent = 0, int failed = 0)
     {

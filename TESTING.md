@@ -102,7 +102,8 @@
 85. [ ] “Show me a human heart in 3D”: it floats with no background, turns by dragging, and clicking empty space reaches what is behind. Try “iPhone 15 in 3D”.
 86. [ ] Background ▾: Studio, Space, Sunset, My picture, then None. The choice is remembered.
 87. [ ] Background ▾, My 3D models folder: put a heart.obj or heart.stl there and ask for the heart in 3D: your file is shown with part buttons you can click for explanations.
-88. [ ] Uninstall from Settings > Apps removes it.
+88. [ ] Guard mode: a 10-to-1 ring with a tick each second, clicks pass through it. Then the cover shows the clock, radar rings and mascot, nothing cut off; touching it makes the mascot sad with a count. Silent guard stays black.
+89. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

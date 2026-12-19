@@ -20,7 +20,8 @@ public class GuardTests
         foreach (var said in new[] { "I'm stepping out for a while just keep an eye on my laptop", "Click keep an eye on my laptop while I am stepping away for a while",
                      "I am going for lunch, so please watch my laptop until I get back",
                      "What's my laptop while I'm going away now",
-                     "Watch my laptop I'm I'm going away", "Watch my laptop I will be back" })
+                     "Watch my laptop I'm I'm going away", "Watch my laptop I will be back",
+                     "guide my laptop", "God my laptop", "card my PC" })
             Assert.Equal(GuardAsk.Start, GuardCommand.Parse(said));
         Assert.Null(GuardCommand.Parse("I need to protect my laptop"));
         Assert.Null(GuardCommand.Parse("how do I protect my laptop when I'm away"));

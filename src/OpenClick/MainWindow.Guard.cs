@@ -34,6 +34,7 @@ public partial class MainWindow
     private Presence presence = new();
     private CancellationTokenSource? countdown;
     private TextBlock? coverLine;
+    private readonly List<GuardGreeter> greeters = [];
     private int visitors, touches;
     private bool onPower, touchPending;
     private DateTime lastTouch, lastAlert;
@@ -66,7 +67,18 @@ public partial class MainWindow
             await camera.Open();
             if (cancel.IsCancellationRequested) { camera.Dispose(); return; }
             _ = GuardSay($"{(silent ? "Silent guard" : "Guard mode")} starts in ten seconds. {(AlertAddress == null ? "I'll keep photos; no alerts are set up." : "I'll email you alerts.")} To stop, say stop guarding.");
-            await Task.Delay(10_000, cancel.Token);
+            var ring = new GuardCountdownWindow();
+            try
+            {
+                ring.Show();
+                for (var left = 10; left > 0; left--)
+                {
+                    ring.Count(left);
+                    System.Media.SystemSounds.Asterisk.Play();
+                    await Task.Delay(1000, cancel.Token);
+                }
+            }
+            finally { ring.Close(); }
             Arm();
         }
         catch (OperationCanceledException) { }
@@ -103,16 +115,19 @@ public partial class MainWindow
             var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             if (!silentGuard)
             {
-                panel.Children.Add(new Mascot { Height = 160 });
-                var line = new TextBlock { Text = GuardText.Greeting(OwnerName), Foreground = Brushes.White, FontSize = 30, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 700, Margin = new(0, 24, 0, 0) };
-                coverLine ??= line;
-                panel.Children.Add(line);
-                panel.Children.Add(new TextBlock { Text = "This laptop is being watched by its camera.", Foreground = Brushes.Gray, Margin = new(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+                var greeter = new GuardGreeter(GuardText.Greeting(OwnerName));
+                greeters.Add(greeter);
+                coverLine ??= greeter.Line;
+                panel.Children.Add(greeter);
             }
             var unlock = new Button { Content = "Owner: unlock", Margin = new(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Opacity = silentGuard ? 0.25 : 0.7 };
             unlock.Click += (_, _) => Unlock();
             panel.Children.Add(unlock);
-            var window = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Background = Brushes.Black, Content = panel, Title = "OpenClick Guard" };
+            var window = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true, Title = "OpenClick Guard",
+                Background = silentGuard ? Brushes.Black : new RadialGradientBrush(Color.FromRgb(36, 18, 46), Colors.Black),
+                // Shrinks rather than cuts off on a small screen.
+                Content = new Viewbox { StretchDirection = StretchDirection.DownOnly, Child = panel },
+            };
             window.Closing += Stay;
             var bounds = screen.Bounds;
             // Physical pixels, so every screen is covered whatever its scaling.
@@ -135,6 +150,7 @@ public partial class MainWindow
     private async void GuardTick()
     {
         if (!watching) return;
+        foreach (var greeter in greeters) greeter.Update(touches);
         _ = GuardListen();
         // Task Manager must be usable: step out of its way.
         var topmost = FrontProcess() != "taskmgr";
@@ -222,7 +238,7 @@ public partial class MainWindow
         lastTouch = DateTime.UtcNow;
         touches++;
         var photo = SavePhoto();
-        if (!silentGuard) _ = GuardSay(GuardText.Warning);
+        if (!silentGuard) _ = GuardSay(GuardText.Warning(AlertAddress != null));
         Report("Someone touched your PC.", photo);
     }
 
@@ -333,6 +349,7 @@ public partial class MainWindow
         foreach (var window in covers) window.Close();
         covers.Clear();
         coverLine = null;
+        greeters.Clear();
         eye?.Dispose();
         eye = null;
         SetThreadExecutionState(0x80000000);
