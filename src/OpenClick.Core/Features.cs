@@ -430,6 +430,13 @@ public class Memory
 
     private static string Cut(string s) => s.Length > MaxLength ? s[..MaxLength] : s;
 
+    /// Deleted conversations are no longer told to the AI as recent tasks.
+    public void ForgetRecent(IEnumerable<string> asks)
+    {
+        var gone = asks.Select(a => a.ToLowerInvariant()).ToList();
+        Recent.RemoveAll(entry => gone.Any(g => g.Contains(entry.Task.ToLowerInvariant())));
+    }
+
     /// Earlier days, boiled down to a few lines.
     public string? Summary { get; set; }
 

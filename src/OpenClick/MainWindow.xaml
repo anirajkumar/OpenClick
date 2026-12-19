@@ -66,6 +66,15 @@
         <Grid>
           <TextBlock x:Name="EmptyLog" Style="{StaticResource Note}" TextAlignment="Center" VerticalAlignment="Center" Margin="12"
                      Text="Your conversation and actions appear here.&#x0a;Hold Right Ctrl to talk. Esc or moving the mouse stops."/>
+          <ScrollViewer x:Name="EarlierPanel" VerticalScrollBarVisibility="Hidden" Padding="12" Visibility="Collapsed">
+            <StackPanel>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="See all &amp; delete" Style="{StaticResource Chip}" Click="HistoryClicked"/>
+                <TextBlock Text="Earlier" FontSize="11" FontWeight="Bold" Opacity="0.6" VerticalAlignment="Center"/>
+              </DockPanel>
+              <StackPanel x:Name="EarlierRows"/>
+            </StackPanel>
+          </ScrollViewer>
           <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Hidden" Padding="12">
             <StackPanel x:Name="Log" AutomationProperties.Name="Activity"/>
           </ScrollViewer>
@@ -200,6 +209,7 @@
             <ComboBox x:Name="PointerChoice" AutomationProperties.Name="Pointer tolerance"/>
             <TextBlock Style="{StaticResource Note}" Text="How far you can move the mouse before the task stops. Esc always stops it."/>
             <CheckBox x:Name="KeepLog" Content="Keep a troubleshooting log on this PC" Foreground="White" Margin="0,12,0,0" Click="KeepLogClicked"/>
+            <Button Content="Past conversations" Style="{StaticResource Chip}" HorizontalAlignment="Left" Click="HistoryClicked"/>
             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
               <Button Content="Show log" Background="#22FFFFFF" Click="ShowLogClicked"/>
               <Button Content="Delete log" Background="#22FFFFFF" Margin="8,0,0,0" Click="DeleteLogClicked"/>

@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ShowEarlier();
         Overlay.DarkTitleBar(this);
         // Small screens at high scaling can be shorter than the usual window.
         var area = SystemParameters.WorkArea;
@@ -576,7 +577,7 @@ public partial class MainWindow : Window
         row.Children.Add(new TextBox { Text = line, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontSize = 12, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(0) });
         Log.Children.Add(row);
         if (Log.Children.Count > 200) Log.Children.RemoveAt(0);
-        EmptyLog.Visibility = Visibility.Collapsed;
+        EmptyLog.Visibility = EarlierPanel.Visibility = Visibility.Collapsed;
         LogScroll.ScrollToEnd();
     }
 

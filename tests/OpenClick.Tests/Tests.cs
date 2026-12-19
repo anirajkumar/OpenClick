@@ -1035,4 +1035,24 @@ public class NothingHeardTests
         Assert.StartsWith("I heard nothing", MicProblem.NothingHeard(null));
         Assert.Contains("Unknown", MicProblem.NothingHeard("Unknown"));
     }
+
+    [Fact]
+    public void PastConversations()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.log");
+        File.WriteAllLines(file, ["2030-01-01T10:00:00Z heard: open notepad", "2030-01-01T10:00:05Z said: Opened.",
+                                  "2030-01-01T11:00:00Z said: Time to stand up.", "2030-01-01T11:00:30Z heard: play music"]);
+        var talks = History.Talks(file);
+        Assert.Equal(["open notepad", null, "play music"], talks.Select(t => t.Ask));
+        Assert.Equal("Opened.", talks[0].Replies[0]);
+        Assert.True(History.Delete([talks[0]], file));
+        Assert.Equal(2, History.Talks(file).Count);
+        File.Delete(file);
+        var memory = new Memory { Recent = [new("open notepad", "Opened."), new("play music", "Playing.")] };
+        memory.ForgetRecent(["open notepad"]);
+        Assert.Equal("play music", Assert.Single(memory.Recent).Task);
+        Assert.True(UnfinishedReply.Matches("I'll wait for the results."));
+        Assert.False(UnfinishedReply.Matches("Shall I open the first one? I will wait."));
+        Assert.False(UnfinishedReply.Matches("Done."));
+    }
 }

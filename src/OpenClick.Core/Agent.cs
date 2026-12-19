@@ -28,6 +28,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
         var messages = new JsonArray(Protocol.UserMessage(text, capture.Base64Jpeg));
         var guard = new RepeatGuard();
         var step = 0;
+        var nudges = 0;
 
         while (true)
         {
@@ -36,7 +37,15 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
             cancel.ThrowIfCancellationRequested();   // a reply that arrives after Esc must not act
             messages.Add((JsonNode)new JsonObject { ["role"] = "assistant", ["content"] = turn.Content });
             if (turn.StopReason == "refusal") return "The model declined this request.";
-            if (turn.ToolUses.Count == 0) return turn.Text.Length > 0 ? turn.Text : "Done.";
+            if (turn.ToolUses.Count == 0)
+            {
+                if (nudges++ < 2 && UnfinishedReply.Matches(turn.Text))
+                {
+                    messages.Add((JsonNode)Protocol.UserMessage("You haven't finished. Do that now with a tool call, then give the result.", null));
+                    continue;
+                }
+                return turn.Text.Length > 0 ? turn.Text : "Done.";
+            }
             if (turn.Text.Length > 0) log(turn.Text);
             if (guard.IsStuck(turn.ToolUses, capture.Base64Jpeg)) return "I kept trying the same thing and nothing changed, so I stopped.";
 
