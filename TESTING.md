@@ -113,7 +113,8 @@
 96. [ ] With the cursor in Notepad or a chat box: “type hello there in this text box”, then say any sentence and “type that”. The words appear and Enter is not pressed. “Open Notepad and type hello” still goes to the AI.
 97. [ ] With hands-free on, start a call or a voice recorder: OpenClick pauses with a sound, and resumes a few seconds after the app lets the microphone go. It must not pause when nothing else is recording.
 98. [ ] Ask for something, then say “no, I meant …”: it reruns the earlier request with the correction.
-99. [ ] Uninstall from Settings > Apps removes it.
+99. [ ] With Wi-Fi off, ask “what’s the time”, “what’s today’s date” and “date and time”: each is answered at once.
+100. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

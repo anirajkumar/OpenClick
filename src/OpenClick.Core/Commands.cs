@@ -223,6 +223,34 @@ public static class Correction
     }
 }
 
+public enum ClockAsk { Time, Date, Both }
+
+/// "What's the time", "what day is it now": answered by the PC's own clock. Another place's time is not.
+public static class ClockQuestion
+{
+    public static ClockAsk? Parse(string raw)
+    {
+        var text = string.Join(' ', new string(raw.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        // "What's" lost its apostrophe above: put the word back together.
+        text = text.Replace("what s ", "whats ").Replace("today s ", "todays ");
+        foreach (var filler in new[] { "hey click ", "click ", "and ", "okay ", "please ", "can you ", "could you " })
+            if (text.StartsWith(filler, StringComparison.Ordinal)) text = text[filler.Length..];
+        if (text.EndsWith(" please", StringComparison.Ordinal)) text = text[..^7];
+        bool Is(string pattern) => Regex.IsMatch(text, "^(?:" + pattern + ")$");
+
+        const string asks = "((what( is|s)?|tell me|do you know)( the)?( current| todays)? |the )", tail = "( is it)?( (right )?now| today)?";
+        if (Is(asks + "(day|date) (and|or) (the )?time" + tail + "|" + asks + "time (and|or) (the )?(day|date)" + tail
+            + "|what (day|date) (and|or) time is it( (right )?now)?")) return ClockAsk.Both;
+        if (Is(asks + "time" + tail + "|what time is it( (right )?now)?|tell me what time it is")) return ClockAsk.Time;
+        if (Is(asks + "(date|day)" + tail + "|what (day|date) is (it|today)( today| now)?|what day of the week is it")) return ClockAsk.Date;
+        return null;
+    }
+
+    public static string Answer(ClockAsk asked, DateTime now) => asked == ClockAsk.Time ? $"It's {now:t}."
+        : asked == ClockAsk.Date ? $"It's {now:dddd, d MMMM yyyy}." : $"It's {now:t} on {now:dddd, d MMMM yyyy}.";
+}
+
 /// "Quit yourself", "close Open Click app": OpenClick itself, not another app.
 public static class SelfQuit
 {

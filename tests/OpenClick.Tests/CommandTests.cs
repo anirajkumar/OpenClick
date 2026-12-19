@@ -38,6 +38,13 @@ public class CommandTests
     {
         Assert.Equal("Hello, World", Dictation.Text("Please type: Hello, World"));
         Assert.Null(Dictation.Text("typewriter"));
+        foreach (var said in new[] { "Click what's the time now", "What’s the time right now?", "tell me the current time" })
+            Assert.Equal(ClockAsk.Time, ClockQuestion.Parse(said));
+        foreach (var said in new[] { "What's the day today?", "what's today's date", "what day is it now" })
+            Assert.Equal(ClockAsk.Date, ClockQuestion.Parse(said));
+        foreach (var said in new[] { "what's the day or time now", "What is the date and time?", "what day and time is it" })
+            Assert.Equal(ClockAsk.Both, ClockQuestion.Parse(said));
+        Assert.Null(ClockQuestion.Parse("what's the time in London"));
         Assert.Equal("call Sam\nCorrection, I meant: Priya", Correction.Task("No, I meant Priya", "call Sam"));
         Assert.Null(Correction.Task("no, don't", "call Sam"));
         Assert.Null(Correction.Task("I meant Priya", null));

@@ -717,6 +717,7 @@ public partial class MainWindow : Window
             Answer(message.Question);
             return;
         }
+        if (plain && ClockQuestion.Parse(task) is { } asked_) { Answer(ClockQuestion.Answer(asked_, DateTime.Now)); ShowHome(); return; }
         if (plain && Help.Matches(task)) { Answer(Help.Text, speak: false); ShowHome(); return; }
         if (plain && Wellbeing.Parse(task) is { } care) { Answer(watcher.Perform(care)); ShowHome(); return; }
         var item = plain ? Agenda.Parse(task, DateTime.Now) : null;
