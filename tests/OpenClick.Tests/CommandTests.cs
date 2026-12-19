@@ -38,6 +38,10 @@ public class CommandTests
     {
         Assert.Equal("Hello, World", Dictation.Text("Please type: Hello, World"));
         Assert.Null(Dictation.Text("typewriter"));
+        var log = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.log");
+        AppLog.Write(log, "heard", "meet at noon type that here");
+        Assert.DoesNotContain("noon", File.ReadAllText(log));
+        File.Delete(log);
         Assert.Null(Dictation.Text("open Notes and type hello"));
         Assert.Equal("hello there", Dictation.Text("Can you type hello there in this text box"));
         Assert.Equal("Is the fan too loud", Dictation.Text("Is the fan too loud type that message here in this text input button on Claude"));

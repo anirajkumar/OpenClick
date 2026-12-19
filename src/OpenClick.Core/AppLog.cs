@@ -21,7 +21,9 @@ public static class AppLog
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             if (File.Exists(file) && new FileInfo(file).Length > Limit) File.Move(file, file + ".old", overwrite: true);
-            File.AppendAllText(file, $"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ} {kind}: {Clean(text)}\n");
+            // What you dictate isn't kept, wherever "type" sits in the sentence.
+            var kept = kind == "heard" && Dictation.Text(text) != null ? "type [dictated words, not kept]" : Clean(text);
+            File.AppendAllText(file, $"{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ} {kind}: {kept}\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // a log must not stop anything
     }
