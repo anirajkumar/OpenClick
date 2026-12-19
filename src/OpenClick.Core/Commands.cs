@@ -212,6 +212,18 @@ public static class SelfQuit
 /// The one-line top bar: a long message waits a moment, then scrolls sideways once.
 public static class Ticker
 {
+    /// A reply as words to read: no markdown marks, one line.
+    public static string Plain(string text) =>
+        string.Join(' ', new[] { "**", "__", "`", "#", "*" }.Aggregate(text, (t, mark) => t.Replace(mark, ""))
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// The words said by this point of the playback, never fewer than four.
+    public static string SoFar(string line, double progress)
+    {
+        var words = Plain(line).Split(' ');
+        return string.Join(' ', words.Take(Math.Max(4, (int)Math.Ceiling(words.Length * Math.Clamp(progress, 0, 1)))));
+    }
+
     public const double Wait = 1.2, Speed = 60;
     public static double Offset(double seconds, double overflow) => Math.Clamp((seconds - Wait) * Speed, 0, Math.Max(0, overflow));
     public static double Duration(double overflow) => Wait + Math.Max(0, overflow) / Speed + 1;

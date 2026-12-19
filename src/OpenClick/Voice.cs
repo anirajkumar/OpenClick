@@ -16,6 +16,19 @@ internal sealed class Voice
     private SpeechSynthesizer? synthesizer;
     private TaskCompletionSource? done;
     private int turn;
+    private string? saying;
+
+    /// The words said so far, following the playback; null when nothing is being spoken.
+    public string? SoFar
+    {
+        get
+        {
+            if (!Speaking || saying == null) return null;
+            var session = player?.PlaybackSession;
+            var length = session?.NaturalDuration ?? TimeSpan.Zero;
+            return Ticker.SoFar(saying, length > TimeSpan.Zero ? session!.Position / length : 0);
+        }
+    }
 
     /// The chosen cloud voice; null audio, or a failure, falls back to Windows.
     public Func<string, Task<byte[]?>>? Cloud { get; set; }
@@ -58,6 +71,7 @@ internal sealed class Voice
             }
             player.Source = MediaSource.CreateFromStream(stream, kind);
             player.Play();
+            saying = line;
             await finished.Task;
         }
         catch (Exception) { finished.TrySetResult(); }
@@ -66,6 +80,7 @@ internal sealed class Voice
     public void Stop()
     {
         turn++;
+        saying = null;
         if (player != null) player.Source = null;
         done?.TrySetResult();
     }

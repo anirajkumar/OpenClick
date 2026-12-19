@@ -502,7 +502,7 @@ public partial class MainWindow : Window
         mascot?.Update(mood, listens, busy);
         var away = !guarding && (!IsVisible || WindowState == WindowState.Minimized);
         var idle = !settings.Bar ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
-        hud.Update(away, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking);
+        hud.Update(away, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar);
         var t = Environment.TickCount64 / 1000.0;
         foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
         {

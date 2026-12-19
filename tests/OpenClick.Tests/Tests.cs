@@ -1053,6 +1053,8 @@ public class NothingHeardTests
         Assert.Equal("play music", Assert.Single(memory.Recent).Task);
         Assert.True(UnfinishedReply.Matches("I'll wait for the results."));
         Assert.True(FollowUp.Matches("they have loaded now"));
+        Assert.Equal("The best is Sea", Ticker.SoFar("**The best** is\nSea View, at night.", 0));
+        Assert.Equal("The best is Sea View, at night.", Ticker.SoFar("**The best** is\nSea View, at night.", 1));
         Assert.False(FollowUp.Matches("open notepad"));
         var busy = new Memory { Recent = [.. Enumerable.Range(0, 31).Select(i => new MemoryEntry($"task {i}", "ok", "d"))] };
         Assert.Equal(21, busy.Foldable("d").Count);

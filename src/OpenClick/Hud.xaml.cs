@@ -33,19 +33,21 @@ public partial class Hud : Window
     public void Clear() => message = null;
 
     /// Called many times a second. Shown only while the main window is away; idle is what to say when there is no news.
-    internal void Update(bool away, string? idle, Color colour, bool listening, bool running, bool speaking)
+    internal void Update(bool away, string? idle, Color colour, bool listening, bool running, bool speaking, string? said = null)
     {
         if (DateTime.UtcNow > until) message = null;
-        var text = message ?? idle;
+        // While a reply is spoken the bar follows it, and stays until it ends.
+        if (listening) said = null;
+        var text = said ?? message ?? idle;
         if (!away || text == null)
         {
             if (IsVisible) Hide();
             return;
         }
-        var one = text.ReplaceLineEndings(" ");
+        var one = Ticker.Plain(text);
         if (Message.Text != one) { Message.Text = one; since = DateTime.UtcNow; Line.ScrollToHorizontalOffset(0); }
         // While you speak the newest words stay in view; a reply scrolls through once.
-        if (listening) Line.ScrollToRightEnd();
+        if (listening || said != null) { Line.UpdateLayout(); Line.ScrollToRightEnd(); }
         else
         {
             Line.ScrollToHorizontalOffset(Ticker.Offset((DateTime.UtcNow - since).TotalSeconds, Line.ScrollableWidth));
