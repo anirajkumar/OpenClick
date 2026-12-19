@@ -24,7 +24,12 @@ public static class GuardCommand
             || Is("i have returned|stand down|(stop|end) ((the |your )?(watchman( (role|mode|duty))?|watch( duty)?))")) return GuardAsk.Stop;
         const string thing = "(my |the |this )?(laptop|pc|computer|desk)";
         const string tail = "( (silently|quietly|secretly|please|for me|in silent mode|in spy mode|for (a )?(while|bit|moment|few minutes)|(while|until|till) i[' a-z]*))*";
-        if (!Is($@"((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) {thing}{tail}")
+        // However it is put, "watch my laptop" plus a word about leaving means guard, unless it is a question.
+        bool Has(string pattern) => Regex.IsMatch(text, pattern);
+        var leaving = Has($@"\b(guard|protect|watch( over)?|keep (an |a )?eye on) {thing}\b(?! (usage|use|screen|video|time))")
+            && Has(@"\b(away|stepping|leaving|gone|lunch|break|out|back)\b")
+            && !Has(@"^(how|why|what|when|did|do|does|were|are|is|was|don'?t|stop)\b");
+        if (!leaving && !Is($@"((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) {thing}{tail}")
             && !Is($@"((start|turn on|switch on|enable|activate) )?(the )?((silent |spy )guard( mode)?|guard mode|spy mode){tail}")) return null;
         return Regex.IsMatch(text, @"\b(silent|silently|quietly|secretly|spy)\b") ? GuardAsk.StartSilent : GuardAsk.Start;
     }
