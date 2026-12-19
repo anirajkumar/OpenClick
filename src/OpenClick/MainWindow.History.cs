@@ -16,6 +16,8 @@ public partial class MainWindow
         BarChoice.SelectedIndex = (int)mode;
     }
 
+    public bool MicOn => settings.HandsFree;
+
     /// Listening, working or speaking: the tray icon comes alive.
     public bool Lively => talkStart != default || talk.Awake || running != null || voice.Speaking;
 

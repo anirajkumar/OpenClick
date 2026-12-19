@@ -1057,6 +1057,9 @@ public class NothingHeardTests
         Assert.Equal(BarMode.Auto, BarModes.Parse("auto hide the bar"));
         Assert.Equal(BarMode.Always, BarModes.Parse("show the floating bar"));
         Assert.Null(BarModes.Parse("show the bar chart"));
+        Assert.True(Conversation.IsMicOff("Turn off the mic."));
+        Assert.False(Conversation.IsStop("microphone off"));
+        Assert.False(Conversation.IsMicOff("stop listening"));
         Assert.Equal("The best is Sea", Ticker.SoFar("**The best** is\nSea View, at night.", 0));
         Assert.Equal("The best is Sea View, at night.", Ticker.SoFar("**The best** is\nSea View, at night.", 1));
         Assert.False(FollowUp.Matches("open notepad"));

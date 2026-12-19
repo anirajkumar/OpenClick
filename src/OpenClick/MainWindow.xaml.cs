@@ -505,7 +505,7 @@ public partial class MainWindow : Window
         var away = !guarding && (!IsVisible || WindowState == WindowState.Minimized);
         var bar = settings.BarShows();
         var idle = bar == BarMode.Auto && !listens && !talk.Awake ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
-        hud.Update(away && bar != BarMode.Hidden, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar);
+        hud.Update(away && bar != BarMode.Hidden && !tucked, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar);
         var t = Environment.TickCount64 / 1000.0;
         foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
         {
@@ -1205,6 +1205,7 @@ public partial class MainWindow : Window
         if (guarding && !takingMessage) return;
         StopWake();
         voice.Stop();   // or the microphone would hear it
+        if (!conversing) tucked = false;
         if (!conversing) tour.Close();   // a conversation must not close what you are looking at
         talkStart = DateTime.Now;
         hud.Say("Listening…");
@@ -1243,7 +1244,8 @@ public partial class MainWindow : Window
             {
                 if (text.Length == 0) return;
                 talk.Touch(DateTime.UtcNow);
-                if (Conversation.IsStop(text)) { talk.End(); Answer("Okay, going quiet."); return; }
+                if (Conversation.IsMicOff(text)) { MicOff(); return; }
+                if (Conversation.IsStop(text)) { Hush(); Answer("Okay, going quiet."); return; }
                 text = Conversation.Command(text);
                 if (text.Length == 0) return;
             }

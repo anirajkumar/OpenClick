@@ -15,6 +15,7 @@ public partial class MainWindow
     private readonly DispatcherTimer handsFree = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private bool waking;       // the wake phrase recogniser is on, or starting
     private bool ending;       // a recording is still being closed
+    private bool tucked;       // told to stop listening: no bar until "Hey Click"
     private bool conversing;   // the current recording was opened by the conversation, not by you
 
     private void HandsFreeClicked(object sender, RoutedEventArgs e)
@@ -30,9 +31,29 @@ public partial class MainWindow
         HandsFreeBox.IsChecked = on;
         handsFree.IsEnabled = on;
         if (on) return;
+        tucked = false;   // no wake word left to bring the bar back
         talk.End();
         StopWake();
         if (conversing) _ = TalkEnd(false);
+    }
+
+    /// Ends the conversation and puts the bar away; the microphone keeps waiting for "Hey Click".
+    public void Hush()
+    {
+        if (running != null) Stop("Stopped.");
+        voice.Stop();
+        talk.End();
+        tucked = settings.HandsFree;
+        if (conversing) _ = TalkEnd(false);
+    }
+
+    public void MicOff()
+    {
+        Hush();
+        SetHandsFree(false);
+        settings.HandsFree = false;
+        settings.Save();
+        Answer("Okay, microphone off.");
     }
 
     private void StopWake()
@@ -87,14 +108,9 @@ public partial class MainWindow
     {
         if (!waking) return;
         StopWake();
-        if (Conversation.IsStop(heard))
-        {
-            SetHandsFree(false);
-            settings.HandsFree = false;
-            settings.Save();
-            Answer("Okay, microphone off.");
-            return;
-        }
+        if (Conversation.IsMicOff(heard)) { MicOff(); return; }
+        if (Conversation.IsStop(heard)) { Hush(); Answer("Okay, going quiet."); return; }
+        tucked = false;
         SystemSounds.Asterisk.Play();
         talk.Wake(DateTime.UtcNow);
     }

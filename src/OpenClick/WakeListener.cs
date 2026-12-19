@@ -29,7 +29,7 @@ internal sealed class WakeListener : IDisposable
 
     private async Task Listen(SpeechRecognizer next, Action<string> heard, string[] also)
     {
-        next.Constraints.Add(new SpeechRecognitionListConstraint(Conversation.WakePhrases.Append("stop listening").Concat(also)));
+        next.Constraints.Add(new SpeechRecognitionListConstraint(Conversation.WakePhrases.Concat(Conversation.StopPhrases).Concat(Conversation.MicOffPhrases).Concat(also)));
         var compiled = await next.CompileConstraintsAsync();
         if (compiled.Status != SpeechRecognitionResultStatus.Success)
             throw new InvalidOperationException($"Windows could not load the wake phrase ({compiled.Status}).");

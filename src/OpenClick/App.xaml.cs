@@ -36,6 +36,9 @@ public partial class App : Application
             bars.DropDownItems.Add(new Forms.ToolStripMenuItem(mode.Title(), null, (_, _) => window.SetBar(mode)) { Tag = mode });
         menu.Items.Add(bars);
         menu.Opening += (_, _) => { foreach (Forms.ToolStripMenuItem item in bars.DropDownItems) item.Checked = (BarMode)item.Tag! == window.BarShows; };
+        var quiet = menu.Items.Add("Stop listening", null, (_, _) => window.Hush());
+        var micOff = menu.Items.Add("Turn microphone off", null, (_, _) => window.MicOff());
+        menu.Opening += (_, _) => { quiet.Available = window.Lively; micOff.Available = window.MicOn; };
         menu.Items.Add("Run setup again", null, (_, _) => window.RunSetup());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
         // Grey while only waiting for "Hey Click"; pulsing once awake, working or speaking.

@@ -191,7 +191,7 @@ public partial class MainWindow
         StopWake();
         Trace("heard", "(guarding) " + heard);   // only with the log switched on
         if (GuardCommand.IsReturn(heard)) { Unlock(); return; }
-        if (Conversation.IsStop(heard)) return;
+        if (Conversation.IsStop(heard) || Conversation.IsMicOff(heard)) return;
         if (!silentGuard) System.Media.SystemSounds.Asterisk.Play();
         await TakeWords();
     }

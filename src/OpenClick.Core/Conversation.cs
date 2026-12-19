@@ -17,6 +17,13 @@ public sealed class Conversation
     public void End() => Awake = false;
     public bool Idle(DateTime now) => Awake && now - last > IdleLimit;
 
+    public static readonly string[] MicOffPhrases = ["microphone off", "turn off the mic", "mic off"];
+    public static readonly string[] StopPhrases = ["stop listening", "go to sleep", "stop hands free", "that's all"];
+
+    /// Turns the microphone off altogether; "stop listening" only ends the conversation.
+    public static bool IsMicOff(string said) =>
+        Regex.IsMatch(Regex.Replace(said.ToLowerInvariant(), "[^a-z0-9]+", " "), @"\b(microphone off|turn off the mic|turn off the microphone|turn the microphone off|mic off)\b");
+
     public static bool IsStop(string said) =>
         Regex.IsMatch(Regex.Replace(said.ToLowerInvariant(), "[^a-z0-9]+", " "), @"\b(stop listening|go to sleep|stop hands free|that s all|thats all)\b");
 
