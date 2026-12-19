@@ -142,7 +142,7 @@ final class AgentWindowController {
 
     private var pendingMessage: (MessageRequest, Date)?
     private var wrongChat: (DirectMessage, Date)?
-    private var pendingReminder: (when: Date?, asked: Date)?
+    private var pendingReminder: (when: Date?, asked: Date, sticky: Bool)?
 
     private func startTask(_ text: String) {
         let key = ComputerUseAgent.storedAPIKey()
@@ -434,6 +434,11 @@ final class AgentWindowController {
                 self.startTask(text)
                 return
             }
+            if AgendaControl.shared.announcement != nil, let all = Agenda.acknowledgement(text) {
+                AgendaControl.shared.acknowledge(all: all)
+                self.say("Okay.")
+                return
+            }
             // Calendar and reminders stay on the Mac: no key, no AI.
             // The answer to "What should I remind you about?".
             var request = Agenda.parse(text)
@@ -442,11 +447,13 @@ final class AgentWindowController {
                 if Date().timeIntervalSince(waiting.asked) < 90, request == nil {
                     if MessageRequest.isCancel(text) { self.say("Okay, no reminder."); return }
                     request = Agenda.answer(text, when: waiting.when)
+                    if waiting.sticky, case .remind(let title, let when)? = request { request = .sticky(title: title, when: when) }
                 }
             }
             if let request {
                 SystemControl.forget()
-                if case .askWhat(let when) = request { self.pendingReminder = (when, Date()) }
+                if case .askWhat(let when) = request { self.pendingReminder = (when, Date(), false) }
+                if case .askSticky(let when) = request { self.pendingReminder = (when, Date(), true) }
                 Task { @MainActor in
                     let reply = await AgendaControl.shared.perform(request)
                     self.say(reply)
@@ -687,7 +694,7 @@ struct AgentPanelView: View {
                                              startRadius: 10, endRadius: mascot))
                     PulseRings(active: busy, color: voice.micOpen ? PanelStyle.pink : PanelStyle.orange)
                     MascotView(working: busy, size: mascot, mood: mascotMood)
-                        .modifier(Jumping(on: agenda.announcement != nil))
+                        .modifier(Jumping(on: agenda.jumping))
                 }
                 .frame(width: mascot * 1.8, height: mascot * 1.55)
             }
@@ -699,7 +706,7 @@ struct AgentPanelView: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(agenda.announcement == nil ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true)
-                .onTapGesture { agenda.announcement = nil }
+                .onTapGesture { agenda.acknowledge() }
                 .foregroundStyle(voice.problem == nil ? Color.primary.opacity(0.85) : Color.red)
                 .animation(.easeInOut, value: voiceHint)
         }
@@ -1032,6 +1039,8 @@ struct SettingsView: View {
         }
     }
 
+    @AppStorage(AgendaControl.secondsKey) private var reminderSeconds = 20
+
     private var agendaCard: some View {
         card("Calendar and reminders", icon: "calendar") {
             Toggle("Remind me about events and reminders", isOn: Binding(get: { agendaAlerts }, set: { on in
@@ -1043,6 +1052,11 @@ struct SettingsView: View {
             .toggleStyle(.checkbox).font(.system(size: 12))
             note("Events 10 minutes before, reminders when due. Includes accounts added in System Settings, such as Google. A cloud voice, if chosen, receives the titles it reads out.")
             if !agendaNote.isEmpty { note(agendaNote) }
+            Picker("Reminder stays for", selection: $reminderSeconds) {
+                ForEach([10, 20, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) }
+            }
+            .font(.system(size: 12))
+            note("Say “sticky reminder to…” for one that stays until you tap it or say “got it”.")
         }
     }
 

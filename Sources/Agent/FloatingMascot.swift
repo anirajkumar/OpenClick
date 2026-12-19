@@ -58,7 +58,7 @@ final class FloatingMascot {
         bubble.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let content = NSView(frame: host.frame)
         let click = DragHandle(frame: host.frame)
-        click.onTap = { AgendaControl.shared.announcement = nil }
+        click.onTap = { AgendaControl.shared.acknowledge() }
         content.addSubview(host)
         content.addSubview(click)
         bubble.contentView = content
@@ -170,7 +170,7 @@ private struct FloatingMascotView: View {
         ZStack {
             PulseRings(active: voice.listening || voice.awake, color: PanelStyle.pink)
             MascotView(working: agent.isRunning, size: 64, mood: mood)
-                .modifier(Jumping(on: agenda.announcement != nil))
+                .modifier(Jumping(on: agenda.jumping))
         }
         .frame(width: 120, height: 120)
     }

@@ -9,6 +9,32 @@ enum Agenda: Equatable {
     case timer(seconds: TimeInterval)   // 0: no length said
     case cancelTimer
     case askWhat(when: Date?)   // "set a reminder", with nothing to remind about
+    case sticky(title: String, when: Date?)   // stays on screen until you close it
+    case askSticky(when: Date?)
+
+    /// "Got it" closes the reminder on screen (false), "close all reminders" every one (true).
+    /// Only asked while one is showing.
+    static func acknowledgement(_ text: String) -> Bool? {
+        let low = text.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
+        func matches(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
+        if matches(#"^(close|clear|dismiss|remove) (all( of)? (the |my )?((sticky|pinned) )?|(the |my )?(sticky|pinned) )(reminders|notes)$"#) { return true }
+        if matches(#"^(ok(ay)?,? )?(got it|noted|acknowledged?|dismiss( it| that| (the )?reminder)?|close (the )?reminder|i('ve| have)? done (it|that))(,? (thanks|thank you))?$"#) { return false }
+        return nil
+    }
+
+    /// A sticky one is an ordinary reminder with the word taken out.
+    private static func sticky(_ text: String, now: Date) -> Agenda? {
+        let marker = #"(?i)\b(sticky|pinned) |^pin (?=(a |an )?(reminder|note)\b)|,? (and )?(keep it |leave it )?(until|till) i (close|acknowledge|dismiss) it\b"#
+        guard text.range(of: marker, options: .regularExpression) != nil else { return nil }
+        var plain = text.replacingOccurrences(of: marker, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\bnote\b"#, with: "reminder", options: .regularExpression)
+        if plain.range(of: #"(?i)^(a |an )?reminder\b"#, options: .regularExpression) != nil { plain = "set " + plain }
+        switch parse(plain.replacingOccurrences(of: ":", with: " "), now: now) {
+        case .remind(let title, let when): return .sticky(title: title, when: when)
+        case .askWhat(let when): return .askSticky(when: when)
+        default: return nil
+        }
+    }
 
     /// The answer to "What should I remind you about?".
     static func answer(_ said: String, when: Date?, now: Date = Date()) -> Agenda {
@@ -22,6 +48,7 @@ enum Agenda: Equatable {
     static func parse(_ raw: String, now: Date = Date()) -> Agenda? {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".?!")))
             .replacingOccurrences(of: #"^((hey click|okay|ok|so|now|alright|all right|and|also|please|can you|could you|i want to|i need to)\b[,. ]*)*"#, with: "", options: [.regularExpression, .caseInsensitive])
+        if let pinned = sticky(text, now: now) { return pinned }
         let low = text.lowercased().replacingOccurrences(of: "’", with: "'")
         func has(_ pattern: String) -> Bool { low.range(of: pattern, options: .regularExpression) != nil }
 

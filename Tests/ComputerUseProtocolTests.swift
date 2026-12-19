@@ -877,6 +877,16 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testAgenda() {
+        let pinnedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        TestSupport.expect(Agenda.parse("sticky reminder to pay rent") == .sticky(title: "pay rent", when: nil), "sticky")
+        TestSupport.expect(Agenda.parse("Set a sticky reminder: call Sam in 10 minutes", now: pinnedAt)
+            == .sticky(title: "call Sam", when: pinnedAt.addingTimeInterval(600)), "sticky later")
+        TestSupport.expect(Agenda.parse("remind me to lock the door until I close it") == .sticky(title: "lock the door", when: nil), "until closed")
+        TestSupport.expect(Agenda.parse("add a sticky note") == .askSticky(when: nil), "asks what to pin")
+        TestSupport.expect(Agenda.parse("open sticky notes") == nil, "not a reminder")
+        TestSupport.expect(Agenda.acknowledgement("Got it.") == false && Agenda.acknowledgement("close all reminders") == true
+            && Agenda.acknowledgement("got my laptop") == nil && Agenda.acknowledgement("close the window") == nil, "acknowledge")
+        TestSupport.expect(GuardCommand.parse("got it") == nil, "got it isn't guard")
         let now = Date()
         if case .remind(let title, let when) = Agenda.parse("Remind me to call Sam in 10 minutes.", now: now) {
             TestSupport.expect(title == "call Sam" && when == now.addingTimeInterval(600), "relative: \(title)")

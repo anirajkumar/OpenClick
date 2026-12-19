@@ -12,8 +12,78 @@ final class AgendaControl: ObservableObject {
     private let store = EKEventStore()
     private var timer: Timer?
     private var told: Set<String> = []
-    /// What the mascot is telling you right now.
-    @Published var announcement: String? { didSet { refreshBubble() } }
+    /// What the mascot is telling you right now: a passing reminder, else the oldest sticky one.
+    @Published private(set) var announcement: String? { didSet { refreshBubble() } }
+    @Published private(set) var jumping = false
+    static let secondsKey = "OpenClickReminderSeconds"
+    private static let stickyKey = "OpenClickStickyReminders"
+    private struct Sticky: Codable { var title: String; var due: Date }
+    private var passing: String? { didSet { update() } }
+    private var stickyTimer: Timer?
+    private var stickies: [Sticky] = UserDefaults.standard.data(forKey: stickyKey)
+        .flatMap { try? JSONDecoder().decode([Sticky].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(stickies), forKey: Self.stickyKey); watchStickies() }
+    }
+    private var dueStickies: [Sticky] { stickies.filter { $0.due <= Date() }.sorted { $0.due < $1.due } }
+
+    private func watchStickies() {
+        if stickies.isEmpty {
+            stickyTimer?.invalidate()
+            stickyTimer = nil
+        } else if stickyTimer == nil {
+            stickyTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.update() }
+            }
+        }
+        update()
+    }
+
+    private func update() {
+        let due = dueStickies
+        // Reminders are private: not on screen while you're away.
+        let armed = GuardControl.shared.armed
+        if !armed {
+            for sticky in due where told.insert("sticky|\(sticky.title)|\(sticky.due.timeIntervalSince1970)").inserted {
+                announce(sticky.title)
+            }
+        }
+        let next = due.first.map { "📌 \($0.title)\n" + (due.count > 1 ? "+\(due.count - 1) more. " : "") + "Tap or say “got it”." }
+        let text = armed ? nil : passing ?? next
+        if announcement != text { announcement = text }
+    }
+
+    /// A tap or "got it" closes what is showing.
+    func acknowledge(all: Bool = false) {
+        if all { stickies = [] } else if passing == nil, let first = dueStickies.first,
+                  let index = stickies.firstIndex(where: { $0.title == first.title && $0.due == first.due }) {
+            stickies.remove(at: index)
+        }
+        passing = nil
+    }
+
+    private func jump(for seconds: Double) {
+        jumping = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            if self?.passing == nil { self?.jumping = false }
+        }
+    }
+
+    private var seconds: Double {
+        let saved = UserDefaults.standard.integer(forKey: Self.secondsKey)
+        return saved > 0 ? Double(saved) : 20
+    }
+
+    /// The tone, the voice and a few hops.
+    private func announce(_ message: String) {
+        jump(for: seconds)
+        if AgentWindowController.shared.isOnScreen { AgentWindowController.shared.show() }
+        guard Speaker.shared.enabled else { return }
+        NSSound(named: "Glass")?.play()
+        // Let the tone finish before the voice starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            Speaker.shared.say("Hey Boss! " + message.replacingOccurrences(of: "\n", with: ". "))
+        }
+    }
     @Published var timerEnd: Date? { didSet { refreshBubble() } }
     private var countdown: Timer?
     private var bubbleWatch: Timer?
@@ -21,7 +91,7 @@ final class AgendaControl: ObservableObject {
 
     private func startTimer(_ seconds: TimeInterval) {
         countdown?.invalidate()
-        announcement = nil
+        passing = nil
         timerEnd = Date().addingTimeInterval(seconds)
         let length = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
         let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
@@ -79,6 +149,11 @@ final class AgendaControl: ObservableObject {
             countdown?.invalidate()
             timerEnd = nil
             return "Timer cancelled."
+        case .sticky(let title, let when):
+            stickies.append(Sticky(title: title, due: when ?? Date()))
+            return when.map { "Sticky reminder set, \(say($0)): \(title)." } ?? "Pinned. It stays until you say got it."
+        case .askSticky:
+            return "What should I pin for you?"
         case .remind(let title, let when):
             guard await access(.reminder) else { return Self.denied }
             let reminder = EKReminder(eventStore: store)
@@ -116,7 +191,8 @@ final class AgendaControl: ObservableObject {
         case .reminders(let day):
             guard await access(.reminder) else { return Self.denied }
             let open = await openReminders(dueBy: nil)
-            guard !open.isEmpty else { return "You have no open reminders." }
+            let pinned = stickies.isEmpty ? "" : " Sticky: " + stickies.map(\.title).joined(separator: ", ") + "."
+            guard !open.isEmpty else { return "You have no open reminders." + pinned }
             func names(_ list: [EKReminder]) -> String { list.prefix(8).map { $0.title ?? "Untitled" }.joined(separator: ", ") }
             guard let day else {
                 let upcoming = open.compactMap { reminder in
@@ -173,6 +249,7 @@ final class AgendaControl: ObservableObject {
     }
 
     func start() {
+        watchStickies()
         timer?.invalidate()
         timer = nil
         guard UserDefaults.standard.bool(forKey: Self.alertsKey) else { return }
@@ -208,16 +285,10 @@ final class AgendaControl: ObservableObject {
         // Reminders are private: not for a visitor's eyes or ears.
         if GuardControl.shared.armed { GuardControl.shared.hold { [weak self] in self?.alert(message) }; return }
         let text = "Hey Boss!\n" + message
-        announcement = text
-        if AgentWindowController.shared.isOnScreen { AgentWindowController.shared.show() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-            if self?.announcement == text { self?.announcement = nil }
-        }
-        guard Speaker.shared.enabled else { return }
-        NSSound(named: "Glass")?.play()
-        // Let the tone finish before the voice starts.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            Speaker.shared.say("Hey Boss! " + message.replacingOccurrences(of: "\n", with: ". "))
+        passing = text
+        announce(message)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            if self?.passing == text { self?.passing = nil; self?.jumping = false }
         }
     }
 }
