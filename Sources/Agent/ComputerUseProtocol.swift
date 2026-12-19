@@ -1987,6 +1987,16 @@ enum FollowUp {
     }
 }
 
+/// "No, I meant Priya": fixes the last thing you asked instead of starting over.
+enum Correction {
+    static func task(from text: String, previous: String?) -> String? {
+        guard let previous,
+              let lead = text.range(of: #"^\s*(?:(?:no|sorry|oh)\b[\s,.]*)*(?:i mean(?:t)?|no,? i said)\b[\s,:]*"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        let fix = text[lead.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return fix.isEmpty ? nil : "\(previous)\nCorrection, I meant: \(fix)"
+    }
+}
+
 /// A reply that only announces the next step ("I'll wait for the results") hasn't finished the task.
 enum UnfinishedReply {
     static func matches(_ text: String) -> Bool {

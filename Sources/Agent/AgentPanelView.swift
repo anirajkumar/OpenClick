@@ -388,6 +388,12 @@ final class AgentWindowController {
                     text = message.task(saying: text)
                 }
             }
+            if let corrected = Correction.task(from: text, previous: self.lastSpoken) {
+                SystemControl.forget()
+                self.lastSpoken = corrected
+                self.startTask(corrected)
+                return
+            }
             // Anything with "type" in it is plain dictation, ahead of email, messages and the model:
             // no mouse, no API key.
             if let words = DictationCommand.text(from: text, previous: self.lastSpoken) {
@@ -841,6 +847,31 @@ enum PermissionLinks {
 
 
 /// Keys and voice. Keys are stored in the app's private 0600 settings file and sent only to their own provider.
+/// Settings: answer only to your voice, and step aside during calls.
+private struct VoiceIDFields: View {
+    @AppStorage(VoiceID.enabledKey) private var onlyMe = true
+    @AppStorage(MicUse.pauseKey) private var pauseOnCalls = true
+    @State private var known = VoiceID.isLearned
+    @State private var status = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(known ? "Learn my voice again" : "Learn my voice") {
+                    status = ""
+                    VoiceLearner.shared.open { status = $0; known = VoiceID.isLearned }
+                }
+                if known { Button("Forget my voice") { VoiceID.forget(); known = false; status = "Forgotten." } }
+            }
+            if known { Toggle("Answer only to my voice", isOn: $onlyMe).toggleStyle(.checkbox).font(.system(size: 12)) }
+            Toggle("Pause while another app uses the microphone", isOn: $pauseOnCalls).toggleStyle(.checkbox).font(.system(size: 12))
+            Text("Other people’s “Hey Click” and commands are ignored. It is checked on this Mac, and is a help in a noisy room, not a password. Pausing needs macOS 14.2 or later.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !status.isEmpty { Text(status).font(.system(size: 11)).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 /// Settings: where alerts go, and buttons to start guarding.
 private struct GuardFields: View {
     var close: () -> Void
@@ -975,6 +1006,7 @@ struct SettingsView: View {
                     wellbeingCard
                     emailCard
                     barCard
+                    voiceIDCard
                     logCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
@@ -1047,6 +1079,10 @@ struct SettingsView: View {
     }
 
     @AppStorage(AgendaControl.secondsKey) private var reminderSeconds = 20
+
+    private var voiceIDCard: some View {
+        card("My voice", icon: "person.wave.2") { VoiceIDFields() }
+    }
 
     private var agendaCard: some View {
         card("Calendar and reminders", icon: "calendar") {

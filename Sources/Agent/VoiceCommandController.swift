@@ -34,6 +34,33 @@ final class VoiceCommandController: ObservableObject {
     /// Hands-free switched itself off after a quiet minute (tap the top bar to resume).
     @Published private(set) var sleeping = false
     private(set) var sleptAt = Date.distantPast
+
+    /// Stepped aside because another app is using the microphone, such as during a call.
+    @Published private(set) var onCall = false
+    private var callWatch: Timer?
+    private var freeChecks = 0
+
+    private func watchForCalls() {
+        callWatch?.invalidate()
+        callWatch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkCall() }
+        }
+    }
+
+    private func checkCall() {
+        let wanted = UserDefaults.standard.object(forKey: MicUse.pauseKey) as? Bool ?? true
+        let busy = wanted && handsFree && !listening && MicUse.otherAppListening()
+        freeChecks = busy ? 0 : freeChecks + 1
+        if busy && !onCall && handsFreeActive {
+            onCall = true
+            AppLog.write("did", "Paused: another app is using the microphone")
+            stopListeningWithTone()
+        } else if onCall && freeChecks >= 2 {   // a moment's gap isn't the end of a call
+            onCall = false
+            AppLog.write("did", "Microphone is free again")
+            if handsFree && !sleeping { startListeningWithTone() }
+        }
+    }
     /// Phrases the recognizer should expect, so "guard" isn't written down as "got".
     nonisolated private static let hints = ["Hey Click", "guard my laptop", "watch my laptop", "guard mode", "silent guard", "I'm back"]
 
@@ -191,6 +218,7 @@ final class VoiceCommandController: ObservableObject {
               now.timeIntervalSince(last) > SpeechPause.cloud || now.timeIntervalSince(captureStarted) > 60 else { return }
         lastVoice = nil
         guard let wav = recorder.stop() else { return }
+        guard ownerSpoke() else { return }   // someone else's words are never uploaded
         ignoreUntil = now.addingTimeInterval(1.5)
         transcribe(wav, cloud)
     }
@@ -303,6 +331,7 @@ final class VoiceCommandController: ObservableObject {
 
     func start() {
         guard monitors.isEmpty else { return }
+        watchForCalls()
         // On first run the setup guide asks, after saying why.
         if UserDefaults.standard.bool(forKey: SetupView.doneKey) {
             SFSpeechRecognizer.requestAuthorization { [weak self] _ in
@@ -444,12 +473,34 @@ final class VoiceCommandController: ObservableObject {
     }
 
     private let box = RequestBox()
+    private let ring = AudioRing()   // the last few seconds, to check whose voice it was
+    private var learning = false
+
+    /// The voice window needs the microphone to itself.
+    func setLearning(_ on: Bool) {
+        guard learning != on else { return }
+        learning = on
+        if on { stopSession() } else if handsFree && !sleeping { startContinuous() }
+    }
+
+    /// Guard mode takes messages from visitors, so anyone may talk then.
+    private func voice() -> VoiceMatch.Verdict { GuardControl.shared.armed ? .you : VoiceID.check(ring.recent()) }
+
+    /// Acts only on your voice; when it can't tell, asks instead of guessing.
+    private func ownerSpoke() -> Bool {
+        switch voice() {
+        case .you: return true
+        case .unsure: Speaker.shared.say("Sorry, say that again?")
+        case .someoneElse: ambient = "Not your voice"
+        }
+        return false
+    }
     private var continuousRecognizer: SFSpeechRecognizer?
     private var taskStarted = Date()
     private var taskGeneration = 0
 
     private func startContinuous() {
-        guard handsFree, !listening, !handsFreeActive else { return }
+        guard handsFree, !listening, !handsFreeActive, !onCall, !learning else { return }
         guard let recognizer = SFSpeechRecognizer(locale: .current), recognizer.isAvailable else {
             problem = "Speech recognition is unavailable."
             return
@@ -471,9 +522,11 @@ final class VoiceCommandController: ObservableObject {
         let meter = self.meter
         let recorder = self.recorder
         let gate = self.gate
+        let ring = self.ring
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
             box.append(buffer)
             if gate.isClosed { return }
+            ring.append(buffer)
             recorder.append(buffer)
             meter.process(buffer)
         }
@@ -599,6 +652,13 @@ final class VoiceCommandController: ObservableObject {
            flat.count == 5 || flat.dropFirst(5).first == " " {
             best = flat.startIndex..<flat.index(flat.startIndex, offsetBy: 5)
         }
+        // Someone else's "Hey Click" doesn't wake it.
+        if best != nil && !awake && voice() != .you {
+            ambient = "Not your voice"
+            ring.clear()
+            beginTask()
+            return
+        }
         if best != nil || awake { noteActivity() }
         if cloudSpeech != nil {
             // The on-device recogniser only listens for the wake phrase; the words after it are recorded.
@@ -671,7 +731,7 @@ final class VoiceCommandController: ObservableObject {
     private func sendHandsFree() {
         let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
         resetCommand(keepAwake: awake)
-        if !text.isEmpty {
+        if !text.isEmpty && ownerSpoke() {
             ignoreUntil = Date().addingTimeInterval(0.3)
             onCommand?(text)
         }

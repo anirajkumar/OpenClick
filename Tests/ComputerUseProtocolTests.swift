@@ -25,6 +25,7 @@ enum ComputerUseProtocolTests {
         testSafetyRules()
         testTutorial()
         testAgenda()
+        testVoice()
         testWellbeing()
         testConnectionNotice()
         testMisfires()
@@ -884,6 +885,22 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(day.watched("a") && !day.watched("a") && day.videos.count == 1, "counted once")
         TestSupport.expect(!Wellbeing.warns(count: 5, limit: 5) && Wellbeing.warns(count: 6, limit: 5)
             && !Wellbeing.warns(count: 7, limit: 5) && Wellbeing.warns(count: 11, limit: 5), "warnings")
+    }
+
+    private static func testVoice() {
+        TestSupport.expectEqual(Correction.task(from: "No, I meant Priya", previous: "message Sam"), "message Sam\nCorrection, I meant: Priya")
+        TestSupport.expect(Correction.task(from: "no I mean it", previous: nil) == nil && Correction.task(from: "what I meant was fine", previous: "x") == nil, "not a correction")
+        TestSupport.expect(VoiceMatch.verdict(score: 0.6, speechCount: 48_000) == .you && VoiceMatch.verdict(score: 0.4, speechCount: 48_000) == .unsure
+            && VoiceMatch.verdict(score: 0.2, speechCount: 48_000) == .someoneElse, "verdict")
+        let loud = (0..<16_000).map { Float(sin(Double($0) * 0.2)) * 0.3 }, quiet = [Float](repeating: 0, count: 32_000)
+        let last = VoiceMatch.utterance(loud + loud + quiet + loud + quiet)
+        TestSupport.expect(abs(last.count - 16_000) < 1_000, "only the last thing said")
+        TestSupport.expect(VoiceMatch.utterance(quiet).isEmpty, "silence")
+        TestSupport.expect(VoiceMatch.resample([Float](repeating: 0.5, count: 48_000), from: 48_000).count == 16_000, "resample")
+        TestSupport.expect(VoiceMatch.similarity([1, 0], [1, 0]) > 0.99 && VoiceMatch.similarity([1, 0], [0, 1]) < 0.01, "similarity")
+        TestSupport.expect(VoiceMatch.limit(speechCount: 48_000) > VoiceMatch.limit(speechCount: 12_000), "short gets more room")
+        TestSupport.expect(MicUse.counts("com.anthropic.claudefordesktop.helper") && MicUse.counts("net.whatsapp.WhatsApp")
+            && !MicUse.counts("com.apple.CoreSpeech") && !MicUse.counts("com.openclick.app"), "who is a call")
     }
 
     private static func testAgenda() {

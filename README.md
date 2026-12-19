@@ -66,6 +66,16 @@ Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-ste
 
 Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task stops because you touched the mouse, say "resume" to carry on (until OpenClick is quit).
 
+## Only your voice
+
+Settings, "My voice", "Learn my voice": read three sentences. After that, "Hey Click" and commands from other voices are ignored (Guard mode still takes messages from visitors). It runs on this Mac and only encrypted numbers describing your voice are kept. It helps in a noisy room; it is not a password, and it can't remove voices talking over yours.
+
+If it can't tell whether it was you, it asks you to say it again. Say "no, I meant …" to fix the last request instead of repeating it.
+
+OpenClick also pauses while another app is using the microphone, such as during a call (macOS 14.2 or later).
+
+The voice model is `wespeaker_v2`: WeSpeaker's VoxCeleb ResNet34-LM, via [pyannote](https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM), converted and compressed for Core ML by [Fluid Inference](https://huggingface.co/FluidInference/speaker-diarization-coreml), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is included unchanged from their release.
+
 ## Calendar and reminders
 
 Say "remind me to call Sam at 5 pm", "add lunch tomorrow at 1 to my calendar", "what's on my calendar today" or "show my reminders". These stay on your Mac. Tick "Remind me about events and reminders" in Settings to have OpenClick speak up 10 minutes before an event and when a reminder is due, while it is running. Google or Outlook calendars work once added in System Settings, under Internet Accounts.

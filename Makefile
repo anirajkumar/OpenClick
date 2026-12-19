@@ -27,7 +27,9 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Wellbeing.swift \
 	Sources/Agent/EmailControl.swift \
 	Sources/Agent/Guard.swift \
-	Sources/Agent/AppLog.swift
+	Sources/Agent/AppLog.swift \
+	Sources/Agent/VoiceMatch.swift \
+	Sources/Agent/MicUse.swift
 TEST_SOURCES = $(shell find Tests -name '*.swift' -type f | LC_ALL=C sort)
 SHELL_SCRIPTS = $(shell find .github -name '*.sh' -type f | LC_ALL=C sort)
 YAML_FILES = $(shell find .github -type f \( -name '*.yml' -o -name '*.yaml' \) | LC_ALL=C sort)
@@ -36,12 +38,13 @@ ARCH ?= $(shell uname -m)
 
 ICON_SOURCE = Resources/AppIcon-Source.png
 ICON_ICNS = Resources/AppIcon.icns
+VOICE_MODEL = Resources/wespeaker_v2.mlmodelc
 
 .PHONY: all check clean run icon test typecheck validate
 
 all: $(APP_EXECUTABLE_TARGET)
 
-$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS)
+$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(VOICE_MODEL)/weights/weight.bin
 	@mkdir -p "$(MACOS_DIR)" "$(RESOURCES)"
 ifeq ($(ARCH),universal)
 	swiftc \
@@ -74,6 +77,7 @@ endif
 	@plutil -replace CFBundleExecutable -string "$(APP_NAME)" "$(CONTENTS)/Info.plist"
 	@plutil -replace CFBundleIdentifier -string "$(BUNDLE_ID)" "$(CONTENTS)/Info.plist"
 	@cp $(ICON_ICNS) "$(RESOURCES)/AppIcon.icns"
+	@rm -rf "$(RESOURCES)/wespeaker_v2.mlmodelc" && cp -R $(VOICE_MODEL) "$(RESOURCES)/"
 	@codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" --entitlements OpenClick.entitlements "$(APP_BUNDLE)"
 	@echo "Built $(APP_BUNDLE)"
 

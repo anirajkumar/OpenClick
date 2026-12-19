@@ -6,47 +6,46 @@ import Security
 import SwiftUI
 import Vision
 
-/// Knows your face well enough to greet you instead of a stranger. It never unlocks anything:
-/// Touch ID or your password still does that. Only numbers describing the face are kept,
-/// encrypted on this Mac with a key held in your Keychain.
-enum OwnerFace {
-    private static var folder: URL { Memory.defaultFile.deletingLastPathComponent() }
-    private static var file: URL { folder.appendingPathComponent("face.enc") }
-    private static let keyQuery: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.openclick.app.face",
-        kSecAttrAccount as String: "face-key",
-    ]
+/// Numbers describing you, encrypted in a private file with a key held in your Keychain.
+struct SecureNumbers {
+    let file: String, service: String, account: String
+    var older: [String] = []
 
-    static var isLearned: Bool { FileManager.default.fileExists(atPath: file.path) }
+    private var folder: URL { Memory.defaultFile.deletingLastPathComponent() }
+    private var path: URL { folder.appendingPathComponent(file) }
+    private var keyQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
 
-    static func load() -> [[Float]] {
-        guard let data = try? Data(contentsOf: file), let key = key() else { return [] }
+    var exists: Bool { FileManager.default.fileExists(atPath: path.path) }
+
+    func load() -> [[Float]] {
+        guard let data = try? Data(contentsOf: path), let key = key() else { return [] }
         return FaceVault.open(data, key: key) ?? []
     }
 
-    static func save(_ views: [[Float]]) -> Bool {
+    func save(_ numbers: [[Float]]) -> Bool {
         forget()   // also the files earlier builds wrote, and the old key
         let key = SymmetricKey(size: .bits256)
         var item = keyQuery
         item[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess,
-              let data = FaceVault.seal(views, key: key) else { return false }
+              let data = FaceVault.seal(numbers, key: key) else { return false }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Read back: a face that can't be loaded again is not learned.
-        return FileManager.default.createFile(atPath: file.path, contents: data, attributes: [.posixPermissions: 0o600])
-            && load() == views
+        // Read back: what can't be loaded again is not learned.
+        return FileManager.default.createFile(atPath: path.path, contents: data, attributes: [.posixPermissions: 0o600])
+            && load() == numbers
     }
 
-    static func forget() {
+    func forget() {
         SecItemDelete(keyQuery as CFDictionary)
-        for name in ["face.enc", "face.json", "face.bin"] {
+        for name in [file] + older {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
     }
 
-    private static func key() -> SymmetricKey? {
+    private func key() -> SymmetricKey? {
         var query = keyQuery
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
@@ -54,6 +53,19 @@ enum OwnerFace {
               let data = result as? Data else { return nil }
         return SymmetricKey(data: data)
     }
+}
+
+/// Knows your face well enough to greet you instead of a stranger. It never unlocks anything:
+/// Touch ID or your password still does that. Only numbers describing the face are kept,
+/// encrypted on this Mac with a key held in your Keychain.
+enum OwnerFace {
+    private static let store = SecureNumbers(file: "face.enc", service: "com.openclick.app.face", account: "face-key",
+                                             older: ["face.json", "face.bin"])
+
+    static var isLearned: Bool { store.exists }
+    static func load() -> [[Float]] { store.load() }
+    static func save(_ views: [[Float]]) -> Bool { store.save(views) }
+    static func forget() { store.forget() }
 
     /// The numbers describing the face inside `box`.
     static func describe(_ pixels: CVPixelBuffer, box: CGRect) -> [Float]? {
