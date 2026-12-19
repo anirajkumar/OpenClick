@@ -207,7 +207,7 @@ final class VoiceCommandController: ObservableObject {
 
     private func captureTick() {
         guard handsFreeActive, awake, let cloud = cloudSpeech else { stopCapturing(); return }
-        if isBusy() || Date() < ignoreUntil { recorder.stop(); lastVoice = nil; return }
+        if ignoring || Date() < ignoreUntil { recorder.stop(); lastVoice = nil; return }
         let now = Date()
         // Nothing said for a while: drop the silence instead of ever uploading it.
         if !recorder.isOn || (lastVoice == nil && now.timeIntervalSince(captureStarted) > 8) {
@@ -416,10 +416,12 @@ final class VoiceCommandController: ObservableObject {
         stopSession()   // hands-free yields the mic
         guard openSession(onDevice: false, partial: { [weak self] text, final in
             self?.heard = text
+            if self?.dictating == false { self?.startEarly(text) { true } }   // you hold the key
             if final { self?.deliverPTT() }
         }) else { return }
         if cloudSpeech != nil { recorder.start() }
         ComputerUseAgent.warmUp()   // connect while you are still talking
+        startedEarly = false
         listening = true
         NSSound(named: "Pop")?.play()
     }
@@ -492,8 +494,37 @@ final class VoiceCommandController: ObservableObject {
         case .you: return true
         case .unsure: Speaker.shared.say("Sorry, say that again?")
         case .someoneElse: ambient = "Not your voice"
+        case .cantCheck: explainCantCheck()
         }
         return false
+    }
+
+    /// Anyone but a clearly different voice may stop or pause a running task.
+    private func mayHalt(_ text: String) -> Bool {
+        guard canSteer(), let order = TaskControl.parse(text), order != .resume else { return false }
+        return voice() != .someoneElse
+    }
+
+    private var explainedAt = Date.distantPast
+
+    /// Said now and then, not at every word in the room.
+    private func explainCantCheck() {
+        ambient = "Can't check your voice. Learn it again in Settings."
+        guard Date().timeIntervalSince(explainedAt) > 600 else { return }
+        explainedAt = Date()
+        Speaker.shared.say("I can't check whose voice that is, so I'm not listening to anyone. Learn your voice again in Settings, or turn off Answer only to my voice.")
+    }
+
+    private var orderTimer: Timer?
+
+    /// "Stop listening" or "mic off". Anyone but a clearly different voice may make it listen less.
+    private func obey(_ order: ListenOrder) {
+        orderTimer = nil
+        guard handsFreeActive, voice() != .someoneElse else { return }
+        switch order {
+        case .micOff: pause(); Speaker.shared.say("Okay, microphone off.")
+        case .quiet: hush(); Speaker.shared.say("Okay, going quiet.")
+        }
     }
     private var continuousRecognizer: SFSpeechRecognizer?
     private var taskStarted = Date()
@@ -548,10 +579,20 @@ final class VoiceCommandController: ObservableObject {
     /// Set by the window controller: true while the agent is working or speaking, so we don't
     /// treat its own voice (or chatter during a task) as a new command.
     var isBusy: () -> Bool = { false }
+    /// True while a task is running that you can still change by talking to it.
+    var canSteer: () -> Bool = { false }
+    private var ignoring: Bool { isBusy() && !canSteer() }
+    private var startedEarly = false
+
+    /// Opens the app you named first while you are still talking. Nothing else is ever done early.
+    private func startEarly(_ soFar: String, mine: () -> Bool) {
+        guard !startedEarly, cloudSpeech == nil, !isBusy(), !GuardControl.shared.armed, !SystemControl.isWaiting,
+              let app = EarlyStart.app(in: WakeWord.strip(soFar)) else { return }
+        startedEarly = true
+        if mine() { SystemActionExecutor.openEarly(app) }
+    }
     private var ignoreUntil = Date.distantPast
     private var lastFlush = Date.distantPast
-    private static let micOffPhrases = ["microphone off", "turn off the mic", "mic off"]
-    private static let stopPhrases = ["stop listening", "go to sleep", "stop hands free", "that s all", "thats all"]
 
     /// `awake` = conversation mode: after "Hey Click" we keep taking commands, one after another,
     /// until you say "stop listening".
@@ -561,6 +602,7 @@ final class VoiceCommandController: ObservableObject {
         command = ""
         heard = ""
         ambient = ""
+        startedEarly = false
     }
 
     private func beginTask() {
@@ -611,36 +653,8 @@ final class VoiceCommandController: ObservableObject {
         }
     }
 
-    private func handleContinuous(_ text: String, final: Bool) {
-        if muted || Speaker.shared.isSpeaking {
-            if Phrasing.isInterrupt(heard: text, speaking: Speaker.shared.lastSpoken) { Speaker.shared.stop() }
-            return
-        }
-        // Compare without punctuation, so "Hey, Click." still matches. Same length as `text`.
-        let flat = String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " })
-        if Self.micOffPhrases.contains(where: { flat.contains($0) }) {
-            pause(); Speaker.shared.say("Okay, microphone off.")
-            return
-        }
-        if Self.stopPhrases.contains(where: { flat.contains($0) }) {
-            hush(); Speaker.shared.say("Okay, going quiet.")
-            return
-        }
-        // Agent working or speaking (plus a short tail for recognition lag): ignore, and keep
-        // restarting recognition so its own voice never piles up in the transcript.
-        if isBusy() { ignoreUntil = Date().addingTimeInterval(1.5); noteActivity() }
-        if Date() < ignoreUntil {
-            silenceTimer?.invalidate(); silenceTimer = nil
-            command = ""; heard = ""; ambient = ""
-            if Date().timeIntervalSince(lastFlush) > 0.6 { lastFlush = Date(); beginTask() }
-            return
-        }
-        // Said in English and heard on the Mac, whatever the active language is.
-        if awake || flat.contains("click"),
-           let code = CloudSpeech.switchRequest(in: flat, among: spokenLanguages), code != spokenLanguages.first {
-            activate(code)
-            return
-        }
+    /// Where the last "Hey Click" is.
+    private func wake(in flat: String) -> Range<String.Index>? {
         var best: Range<String.Index>?
         for phrase in Self.wakePhrases {
             if let r = flat.range(of: phrase, options: .backwards), best == nil || r.lowerBound > best!.lowerBound {
@@ -652,9 +666,49 @@ final class VoiceCommandController: ObservableObject {
            flat.count == 5 || flat.dropFirst(5).first == " " {
             best = flat.startIndex..<flat.index(flat.startIndex, offsetBy: 5)
         }
+        return best
+    }
+
+    private func handleContinuous(_ text: String, final: Bool) {
+        if muted || Speaker.shared.isSpeaking {
+            if Phrasing.isInterrupt(heard: text, speaking: Speaker.shared.lastSpoken) { Speaker.shared.stop() }
+            return
+        }
+        // Compare without punctuation, so "Hey, Click." still matches. Same length as `text`.
+        let flat = String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " })
+        let best = wake(in: flat)
+        // Works during a task too, but only said to it: after "Hey Click", or while it is listening to you.
+        if best != nil || awake, let order = ListenOrder.parse(best.map { String(flat[$0.upperBound...]) } ?? flat) {
+            silenceTimer?.invalidate(); silenceTimer = nil
+            command = ""
+            // A moment, in case it goes on: "turn off the mic … in Zoom".
+            if orderTimer == nil {
+                orderTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: false) { [weak self] _ in
+                    Task { @MainActor in self?.obey(order) }
+                }
+            }
+            return
+        }
+        orderTimer?.invalidate(); orderTimer = nil
+        // Busy with something you can't change, or speaking (plus a short tail for recognition lag):
+        // ignore, and keep restarting recognition so its own voice never piles up in the transcript.
+        if ignoring { ignoreUntil = Date().addingTimeInterval(1.5); noteActivity() }
+        if Date() < ignoreUntil {
+            silenceTimer?.invalidate(); silenceTimer = nil
+            command = ""; heard = ""; ambient = ""
+            if Date().timeIntervalSince(lastFlush) > 0.6 { lastFlush = Date(); beginTask() }
+            return
+        }
+        // Said in English and heard on the Mac, whatever the active language is.
+        if awake || flat.contains("click"),
+           let code = CloudSpeech.switchRequest(in: flat, among: spokenLanguages), code != spokenLanguages.first,
+           awake || voice() == .you {
+            activate(code)
+            return
+        }
         // Someone else's "Hey Click" doesn't wake it.
-        if best != nil && !awake && voice() != .you {
-            ambient = "Not your voice"
+        if best != nil && !awake, case let who = voice(), who != .you {
+            if who == .cantCheck { explainCantCheck() } else { ambient = "Not your voice" }
             ring.clear()
             beginTask()
             return
@@ -682,6 +736,7 @@ final class VoiceCommandController: ObservableObject {
             heard = tail
             silenceTimer?.invalidate()
             armSilenceTimer(tail.isEmpty)
+            startEarly(tail) { self.voice() == .you }
             if !wasAwake { NSSound(named: "Pop")?.play() }
         } else if awake {
             // Already woken (possibly in an earlier recognition task): everything now is the command.
@@ -689,6 +744,7 @@ final class VoiceCommandController: ObservableObject {
             command = t
             heard = t
             armSilenceTimer(t.isEmpty)
+            startEarly(t) { self.voice() == .you }
             if final { taskEnded() }
         } else {
             ambient = String(text.suffix(40))
@@ -731,7 +787,7 @@ final class VoiceCommandController: ObservableObject {
     private func sendHandsFree() {
         let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
         resetCommand(keepAwake: awake)
-        if !text.isEmpty && ownerSpoke() {
+        if !text.isEmpty && (mayHalt(text) || ownerSpoke()) {
             ignoreUntil = Date().addingTimeInterval(0.3)
             onCommand?(text)
         }

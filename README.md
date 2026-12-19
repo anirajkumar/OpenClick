@@ -60,19 +60,32 @@ Ask "how much have I spent today", "tokens used this week", "usage report for th
 
 ## Safety
 
-Before it clicks something named like Send, Delete or Pay, presses a sending shortcut, or types into a password field, OpenClick shows a card: choose Now, or it is not done when the countdown ends. Settings, under Safety, sets the countdown, turns mouse and keyboard control off, and sets how far the pointer may move before a task stops. Esc twice always stops.
+OpenClick shows a card before it clicks something named like Send, Delete, Pay, Confirm, Allow, Install or Reset, presses a sending shortcut, runs a command in a terminal, submits a page that has a payment button, drops something on the Trash, opens an address that passes information to a site you didn't name, or types into a password field. Choose Now, or it is not done when the countdown ends. It goes by what a button is called, so one without a name isn't caught. Settings, under Safety, sets the countdown, turns mouse and keyboard control off, and sets how far the pointer may move before a task pauses. Esc twice always stops.
+
+Passwords, 1Password, Bitwarden, Keychain Access, LastPass and Dashlane are private from the start: blacked out in every screenshot (the phone remote's too), and the AI may not click or type in them. Change the list in Settings, under Safety, and add words from window titles, such as your bank's name, to cover websites. That works by the title of the window, so only while that tab is the one showing. If OpenClick can't read the list of windows, it takes no screenshot.
+
+## While it works
+
+- Change the task: say or type "keep the bar chart, but put the legend on the right". It drops what it was about to do and goes on from there. In a conversation you needn't say "Hey Click" again.
+- Pause: say "wait" or "pause", or move the mouse. Nothing is clicked, typed or sent until you say "continue", press Continue, or tell it something new. After ten minutes it stops; "resume" still works.
+- A card is declined by saying "no". A yes has to be pressed.
+- Say "circle the total", "point an arrow at the settings button" or "put a note there saying check this". It draws on top of any app; nothing in the app changes and screenshots leave it out. Say "clear the drawings" or press Esc; they go by themselves after two minutes.
+- "Open Notes and write…" opens Notes while you are still talking (English speech recognised on your Mac). Opening an app is the only thing done early.
+- "Open Notes and click New Note" runs on your Mac with no AI when it knows every part; otherwise the AI carries on from there.
+- With several screens it looks at the one you are working on, and the AI can ask to see another. This means any of your screens may be sent to your AI provider during a task, not only the main one.
+- Settings, Safety, Action speed: Deliberate, Balanced or Fast.
 
 ## Tutorials
 
 Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-step guide in a small window and reads each step. It follows along: it circles the one thing to click, and after your click or Return it looks again and gives the next step, up to 25 looks a guide. It pauses after two minutes without a new step, or three clicks that lead nowhere, until you say "show me". A "how do I" question opens a guide only when it is about the computer or a website. Each look sends a screenshot to your AI provider; untick "Follow my screen" for a written guide with no screenshots. Say "next", "back", "repeat" or "close the guide"; "show me" looks again. Guides come from the model's knowledge, so menus may differ.
 
-Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task stops because you touched the mouse, say "resume" to carry on (until OpenClick is quit).
+Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task pauses because you touched the mouse, say "continue".
 
 ## Only your voice
 
 Settings, "My voice", "Learn my voice": read three sentences. After that, "Hey Click" and commands from other voices are ignored (Guard mode still takes messages from visitors). It runs on this Mac and only encrypted numbers describing your voice are kept. It helps in a noisy room; it is not a password, and it can't remove voices talking over yours.
 
-If it can't tell whether it was you, it asks you to say it again. Say "no, I meant …" to fix the last request instead of repeating it.
+If it can't tell whether it was you, it asks you to say it again. If your recording can't be used, "Hey Click" answers nobody until you learn your voice again or untick "Answer only to my voice". Say "no, I meant …" to fix the last request instead of repeating it.
 
 OpenClick also pauses while another app is using the microphone, such as during a call (macOS 14.2 or later).
 
@@ -90,7 +103,7 @@ Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings)
 
 Say "guard my laptop" or "keep an eye on my laptop", and after ten seconds OpenClick covers the screen and watches through the camera. It greets whoever turns up, offers to take a message, and warns anyone who touches the keyboard or trackpad or unplugs the charger. "Silent guard" keeps the screen black, says nothing and takes photos. Say "Hey Click, I'm back" (or press "Owner: unlock"), then confirm with Touch ID or your Mac password.
 
-Faces are detected on your Mac. "Learn my face" in Settings lets it greet you by name and go straight to Touch ID; this is a convenience, not security, and only numbers describing your face are stored, encrypted on this Mac with a key kept in your Keychain. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works. Secretly photographing people is restricted in some places.
+Faces are detected on your Mac. "Learn my face" in Settings lets it greet you by name and go straight to Touch ID; this is a convenience, not security, and only numbers describing your face are stored, encrypted on this Mac with a key kept in your Keychain. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works: OpenClick then turns the display off and sends the alert. Have macOS ask for your password as soon as the display turns off (System Settings › Lock Screen). Secretly photographing people is restricted in some places.
 
 ## Email and messages
 
@@ -114,7 +127,7 @@ Also on WhatsApp: "send the invoice PDF to Murali on WhatsApp" or "send my lates
 
 Off unless you tick "Keep a log on this Mac" in Settings. It records what you said, what OpenClick did and said, in `~/Library/Logs/OpenClick/openclick.log` (at most two 1 MB files). It can contain names and message words; it never contains keys or screenshots and is not uploaded. Lines mentioning passwords or codes, and dictated text, are left out.
 
-If a task is cut off (you moved the mouse, pressed Esc, or OpenClick restarted), say "resume" within 12 hours. The unfinished task and its steps are kept on your Mac until it finishes.
+If a task is cut off (you pressed Esc, left it paused, or OpenClick restarted), say "resume" within 12 hours. The unfinished task and its steps, without the words it typed, are kept on your Mac until it finishes.
 
 With "Remember my recent tasks" on, the first request of each day condenses earlier days into a short summary (one small AI call), so the history stays short.
 
@@ -136,15 +149,15 @@ Say "remember …" to save a fact, "forget that" or "forget everything" to remov
 
 ## Safety
 
-- Esc twice, moving the mouse, tapping the status bar or the Stop button all stop the agent.
-- It asks for confirmation before irreversible or outward-facing actions and never types passwords.
+- Esc twice, saying "stop", tapping the status bar or the Stop button all stop the agent. Moving the mouse pauses it.
+- It asks before the actions listed above, and the AI is told to ask before anything else that can't be undone. This is a safety net, not a guarantee: keep an eye on it when money or accounts are involved.
 - Hold Right Command to dictate straight into the focused text field; hold Right Option to give a command.
-- Or say "type …": any sentence with "type" in it goes into the focused field ("see you at five, type that here"; "type that" repeats what you just said). Nothing is sent. Sentences that start with "open", "search", "remind", "set", "show me" or "how do I" are handled as usual.
+- Or say "type …": any sentence with "type" in it goes into the focused field ("see you at five, type that here"; "type that" repeats what you just said). Nothing is sent. Sentences that start with "open", "search", "remind", "set", "show me" or "how do I" are handled as usual, and so are questions such as "what type of car is this?".
 - Phone remote (off by default, Settings): your iPhone's browser sends commands over your Wi-Fi.
-  It is unencrypted HTTP protected by a secret link, so use it only on a network you trust.
+  It uses HTTPS with a certificate made on your Mac, which you install once on the iPhone, and a secret link. You can turn HTTPS off, but then anyone on the same Wi-Fi could copy the link.
 - Instant window commands, without Claude: "open irctc.co.in on bottom left and google.com on bottom right",
   "open Downloads and stack it on the right", "maximize this window".
-- API keys are stored in the app's private settings file (readable only by you).
+- API keys are encrypted on your Mac with a key kept in your Keychain.
 - Voice is recognised on-device. If you choose Telugu or Hindi in Settings, what you say after the wake
   phrase (or while holding Right Option) is sent to Cartesia to be transcribed.
 - If you choose a Cartesia or ElevenLabs voice, spoken reply text is sent to that provider.

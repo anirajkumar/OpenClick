@@ -13,6 +13,10 @@ final class ComputerActionExecutor {
     struct Capture {
         let base64JPEG: String
         let scaling: ScreenScaling
+        /// Which screen this is, for the model; empty when there is only one.
+        let note: String
+        /// A tiny grey copy, to tell whether the screen has changed.
+        let signature: [UInt8]
     }
 
     enum ExecutorError: Error, LocalizedError {
@@ -40,17 +44,54 @@ final class ComputerActionExecutor {
     /// Forget where the previous run left the cursor, so moving the mouse between runs isn't a takeover.
     func resetCursorTracking() { lastAgentCursor = nil }
 
+    /// From here on, moving the mouse counts as taking over, even if the agent only uses the keyboard.
+    func holdCursor() { if lastAgentCursor == nil { lastAgentCursor = Self.currentCursorLocation() } }
+
     // MARK: - Screen
 
     static func mainDisplayPointSize() -> CGSize {
         CGDisplayBounds(CGMainDisplayID()).size
     }
 
+    /// The screen the model asked to see; nil follows the app in use.
+    private var chosen: CGDirectDisplayID?
+
+    func followFront() { chosen = nil }
+
+    /// False when there is no such screen.
+    func look(at number: Int) -> Bool {
+        let all = Displays.all()
+        guard all.indices.contains(number - 1) else { return false }
+        chosen = all[number - 1]
+        return true
+    }
+
+    private func display() -> CGDirectDisplayID {
+        if let chosen, Displays.all().contains(chosen) { return chosen }
+        return Displays.inUse()
+    }
+
+    private static func signature(_ image: CGImage) -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: 64 * 40)
+        pixels.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 64,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            context?.interpolationQuality = .low
+            context?.draw(image, in: CGRect(x: 0, y: 0, width: 64, height: 40))
+        }
+        return pixels
+    }
+
+    func signatureNow() -> [UInt8] { CGDisplayCreateImage(display()).map(Self.signature) ?? [] }
+
+    /// One screen, with private apps blacked out. Nothing is returned if it can't tell what is private.
     func captureScreen() throws -> Capture {
-        guard let image = CGDisplayCreateImage(CGMainDisplayID()) else {
+        let id = display(), bounds = CGDisplayBounds(id)
+        // Before and after, in case a window moves in between.
+        guard let windows = PrivateApps.windows(), let image = CGDisplayCreateImage(id), let after = PrivateApps.windows() else {
             throw ExecutorError.captureFailed
         }
-        let pointSize = Self.mainDisplayPointSize()
+        let pointSize = bounds.size
         let targetSize = ScreenScaling.imageSize(for: pointSize)
         guard targetSize.width > 0,
               let context = CGContext(
@@ -66,6 +107,9 @@ final class ComputerActionExecutor {
         }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(origin: .zero, size: targetSize))
+        let scaling = ScreenScaling(pointSize: pointSize, imageSize: targetSize, origin: bounds.origin)
+        PrivacyRules.mask(windows, in: context, scaling: scaling)
+        if after != windows { PrivacyRules.mask(after, in: context, scaling: scaling) }
         guard let scaled = context.makeImage() else { throw ExecutorError.captureFailed }
 
         let rep = NSBitmapImageRep(cgImage: scaled)
@@ -75,10 +119,13 @@ final class ComputerActionExecutor {
         ) else {
             throw ExecutorError.captureFailed
         }
-        return Capture(
-            base64JPEG: jpeg.base64EncodedString(),
-            scaling: ScreenScaling(pointSize: pointSize, imageSize: targetSize)
-        )
+        let all = Displays.all()
+        var note = ""
+        if all.count > 1, let number = all.firstIndex(of: id) {
+            note = "This is screen \(number + 1) of \(all.count); coordinates are for this picture only."
+            if let front = all.firstIndex(of: Displays.inUse()), front != number { note += " The app in use is on screen \(front + 1)." }
+        }
+        return Capture(base64JPEG: jpeg.base64EncodedString(), scaling: scaling, note: note, signature: Self.signature(image))
     }
 
     static func currentCursorLocation() -> CGPoint {
@@ -101,7 +148,8 @@ final class ComputerActionExecutor {
             return nil
         case .cursorPosition:
             let location = Self.currentCursorLocation()
-            return "Cursor at (\(Int(location.x)), \(Int(location.y))) in screen points"
+            let at = scaling.imagePoint(fromScreen: location)
+            return "Cursor at (\(Int(at.x)), \(Int(at.y)))"
         case .mouseMove(let point):
             try move(to: scaling.screenPoint(fromImage: point))
         case .leftClick(let point):
@@ -126,8 +174,8 @@ final class ComputerActionExecutor {
         case .scroll(let point, let direction, let amount):
             if let point = point { try move(to: scaling.screenPoint(fromImage: point)) }
             try scroll(direction: direction, amount: amount)
-        case .wait(let seconds):
-            Thread.sleep(forTimeInterval: seconds)
+        case .wait:
+            break   // the agent waits itself, so that Stop and Esc keep working meanwhile
         }
         return nil
     }
@@ -142,7 +190,34 @@ final class ComputerActionExecutor {
         event.post(tap: .cghidEventTap)
         lastAgentCursor = point
         Task { @MainActor in MascotFollower.shared.ride() }
-        Thread.sleep(forTimeInterval: 0.05)
+        Thread.sleep(forTimeInterval: ActionSpeed.current.settle)
+    }
+
+    /// Where the pointer has to go first, if anywhere.
+    static func start(of action: ComputerAction) -> CGPoint? {
+        switch action {
+        case .mouseMove(let point), .drag(let point, _): return point
+        case .leftClick(let point), .rightClick(let point), .middleClick(let point), .doubleClick(let point),
+             .tripleClick(let point), .scroll(let point, _, _): return point
+        default: return nil
+        }
+    }
+
+    /// Moves the pointer there slowly enough to follow, when Deliberate is chosen. False if you took the mouse.
+    func glide(to target: CGPoint, tolerance: CGFloat) async throws -> Bool {
+        let seconds = ActionSpeed.current.glide, start = Self.currentCursorLocation(), steps = Int(seconds * 60)
+        guard steps > 1, Displays.holding(start) == Displays.holding(target) else { return true }
+        for step in 1...steps {
+            let t = CGFloat(step) / CGFloat(steps), eased = t * t * (3 - 2 * t)
+            let point = CGPoint(x: start.x + (target.x - start.x) * eased, y: start.y + (target.y - start.y) * eased)
+            CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            lastAgentCursor = point
+            if step % 6 == 1 { Task { @MainActor in MascotFollower.shared.ride() } }
+            try await Task.sleep(nanoseconds: 16_000_000)
+            let now = Self.currentCursorLocation()
+            if hypot(now.x - point.x, now.y - point.y) > tolerance { return false }
+        }
+        return true
     }
 
     private func click(

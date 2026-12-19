@@ -102,7 +102,7 @@ struct SetupView: View {
         default:
             MascotView(size: 90, mood: "happy").frame(maxWidth: .infinity)
             title("You're ready", "Try “open three new tabs” or “what can you do?”")
-            fact("escape", "Stop any time", "Press Esc, or just take the mouse.")
+            fact("escape", "Stop any time", "Press Esc twice. Taking the mouse pauses it.")
             fact("iphone", "Your iPhone as a remote", "Settings → Phone remote.")
             ToggleTile(icon: "face.smiling", title: "Floating mascot", subtitle: "Tap it to speak",
                        isOn: Binding(get: { floating }, set: { FloatingMascot.shared.setEnabled($0) }))

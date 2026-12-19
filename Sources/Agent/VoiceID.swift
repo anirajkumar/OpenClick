@@ -10,11 +10,12 @@ enum VoiceID {
     private static var cached: [[Float]]?
 
     static var isLearned: Bool { store.exists }
-    /// Learned, but the readings didn't agree with each other: it would reject you, so it isn't used.
+    /// Learned, but it can't be read, or the readings didn't agree with each other.
     static var isBroken: Bool {
         guard isLearned else { return false }
         if cached == nil { cached = store.load() }
-        return (cached?.count ?? 0) > 1 && VoiceMatch.consistency(cached ?? []) < VoiceMatch.usable
+        guard let prints = cached, !prints.isEmpty else { return true }
+        return prints.count > 1 && VoiceMatch.consistency(prints) < VoiceMatch.usable
     }
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
@@ -39,13 +40,14 @@ enum VoiceID {
         return (0..<256).map { found[[0, NSNumber(value: $0)]].floatValue }
     }
 
-    /// Whether to act on what was just said. `samples` at 16 kHz.
+    /// Whether to act on what was just said. `samples` at 16 kHz. When it can't check, it says so
+    /// rather than letting everyone in.
     static func check(_ samples: [Float]) -> VoiceMatch.Verdict {
-        guard enabled, isLearned, !isBroken else { return .you }
+        guard enabled, isLearned else { return .you }
+        guard !isBroken else { return .cantCheck }
         let speech = VoiceMatch.utterance(samples)
         guard speech.count > VoiceMatch.rate * 3 / 10 else { return .unsure }   // too little to judge
-        if cached == nil { cached = store.load() }
-        guard let prints = cached, !prints.isEmpty, let heard = voiceprint(of: speech) else { return .you }
+        guard let prints = cached, let heard = voiceprint(of: speech) else { return .cantCheck }
         // Against all three readings, not just the closest one.
         let score = prints.map { VoiceMatch.similarity($0, heard) }.reduce(0, +) / Float(prints.count)
         let own = VoiceMatch.consistency(prints)

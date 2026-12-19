@@ -46,7 +46,8 @@ enum VoiceMatch {
         return speechCount >= rate * 2 ? long : long - 0.07
     }
 
-    enum Verdict: Equatable { case you, unsure, someoneElse }
+    /// `cantCheck`: your voice was learned, but there is nothing usable to compare with right now.
+    enum Verdict: Equatable { case you, unsure, someoneElse, cantCheck }
 
     /// Just under the line may be you through noise: ask, don't guess.
     static func verdict(score: Float, speechCount: Int, own: Float) -> Verdict {

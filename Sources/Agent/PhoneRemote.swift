@@ -28,8 +28,7 @@ final class PhoneRemote: ObservableObject {
     @Published private(set) var link: String?
     @Published private(set) var problem: String?
     private var listener: NWListener?
-    private var failures = 0
-    private var lockedUntil = Date.distantPast
+    private var door = RemoteDoor()
     private let mouse = ComputerActionExecutor()
     private var recognition: SFSpeechRecognitionTask?
 
@@ -71,7 +70,8 @@ final class PhoneRemote: ObservableObject {
         // ponytail: the address is read once; switch the remote off and on after changing networks.
         host = RemoteName.host(UserDefaults.standard.string(forKey: Self.nameKey) ?? "")
         name = LocalName(host, address: address)
-        secure = UserDefaults.standard.bool(forKey: Self.secureKey)
+        // On unless you turned it off: over plain HTTP the secret in the link can be read off the Wi-Fi.
+        secure = UserDefaults.standard.object(forKey: Self.secureKey) as? Bool ?? true
         listen(portIndex: 0)
     }
 
@@ -139,26 +139,37 @@ final class PhoneRemote: ObservableObject {
             connection.cancel()
             return
         }
+        let device = "\(host)"
+        guard door.enter(device) else { connection.cancel(); return }
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            switch state {
+            case .failed: connection?.cancel()
+            case .cancelled:
+                connection?.stateUpdateHandler = nil
+                Task { @MainActor in self?.door.leave(device) }
+            default: break
+            }
+        }
         connection.start(queue: .main)
-        read(connection, Data())
+        read(connection, Data(), from: device)
         // Don't let a silent connection linger.
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { connection.cancel() }
     }
 
-    private func read(_ connection: NWConnection, _ buffer: Data) {
+    private func read(_ connection: NWConnection, _ buffer: Data, from device: String) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: RemoteRequest.maxBytes) { [weak self] data, _, done, error in
             Task { @MainActor in
                 let all = buffer + (data ?? Data())
                 switch RemoteRequest.parse(all) {
-                case .ready(let request): self?.answer(connection, request)
-                case .incomplete where !done && error == nil: self?.read(connection, all)
+                case .ready(let request): self?.answer(connection, request, from: device)
+                case .incomplete where !done && error == nil: self?.read(connection, all, from: device)
                 default: connection.cancel()
                 }
             }
         }
     }
 
-    private func answer(_ connection: NWConnection, _ request: RemoteRequest) {
+    private func answer(_ connection: NWConnection, _ request: RemoteRequest, from device: String) {
         if request.method == "GET" && request.path == "/" {
             send(connection, "200 OK", "text/html", RemotePage.html)
             return
@@ -173,13 +184,12 @@ final class PhoneRemote: ObservableObject {
             send(connection, icon == nil ? "404 Not Found" : "200 OK", "image/png", icon ?? Data())
             return
         }
-        guard Date() >= lockedUntil, RemoteRequest.matches(request.token, token) else {
-            failures += 1
-            if failures >= 10 { failures = 0; lockedUntil = Date().addingTimeInterval(60) }
+        guard !door.isLocked(device), RemoteRequest.matches(request.token, token) else {
+            if !door.isLocked(device) { door.refused(device) }
             send(connection, "403 Forbidden", "text/plain", "Wrong or old link.")
             return
         }
-        failures = 0
+        door.welcomed(device)
         switch (request.method, request.path) {
         case ("GET", "/status"):
             send(connection, "200 OK", "text/plain", status())
@@ -209,19 +219,20 @@ final class PhoneRemote: ObservableObject {
             return send(connection, "503 Service Unavailable", "text/plain", refusal)
         }
         guard CGPreflightScreenCaptureAccess(), let image = CGDisplayCreateImage(CGMainDisplayID()),
-              let jpeg = Self.jpeg(image, maxWidth: 1600) else {
+              let windows = PrivateApps.windows(), let jpeg = Self.jpeg(image, maxWidth: 1600, hiding: windows) else {
             return send(connection, "503 Service Unavailable", "text/plain", "Allow Screen Recording for OpenClick on the Mac first.")
         }
         send(connection, "200 OK", "image/jpeg", jpeg)
     }
 
-    private static func jpeg(_ image: CGImage, maxWidth: CGFloat) -> Data? {
+    private static func jpeg(_ image: CGImage, maxWidth: CGFloat, hiding windows: [PrivacyRules.Window]) -> Data? {
         let scale = min(1, maxWidth / CGFloat(image.width))
         let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
         guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.draw(image, in: CGRect(origin: .zero, size: size))
+        PrivacyRules.mask(windows, in: context, scaling: ScreenScaling(pointSize: ComputerActionExecutor.mainDisplayPointSize(), imageSize: size))
         guard let scaled = context.makeImage() else { return nil }
         return NSBitmapImageRep(cgImage: scaled).representation(using: .jpeg, properties: [.compressionFactor: 0.5])
     }
@@ -256,7 +267,7 @@ final class PhoneRemote: ObservableObject {
         }
     }
 
-    /// The phone as a trackpad. Moving the pointer this way also stops a running task, like the real mouse.
+    /// The phone as a trackpad. Moving the pointer this way also pauses a running task, like the real mouse.
     private func point(_ command: PointerCommand) {
         let size = ComputerActionExecutor.mainDisplayPointSize()
         let scaling = ScreenScaling(pointSize: size, imageSize: size)

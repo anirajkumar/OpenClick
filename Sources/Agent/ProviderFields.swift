@@ -31,6 +31,10 @@ struct ProviderFields: View {
                     .onChange(of: model) { UserDefaults.standard.set($0, forKey: provider.modelKey) }
             }
             if let link = keyPage { Link("Get a key", destination: link).font(.system(size: 12)) }
+            if AppSettingsStorage.isLocked {
+                Text("macOS didn’t let OpenClick open your saved keys, so changes here last only until you quit. Quit, open it again and choose Always Allow.")
+                    .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .onChange(of: chosen) { _ in

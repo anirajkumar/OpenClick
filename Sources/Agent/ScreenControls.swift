@@ -8,16 +8,21 @@ enum ScreenControls {
                                              "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXComboBox", "AXTab"]
 
     static func summary(scaling: ScreenScaling) -> String {
+        if PrivateApps.isInFront { return "" }
         let lines = find(budget: 0.15).compactMap { line($0, scaling: scaling) }.prefix(60)
         return lines.isEmpty ? "" : "Controls in the front window (name and x,y to click):\n" + lines.joined(separator: "\n")
     }
 
     /// Presses the named control. False when it isn't there, is ambiguous or looks consequential.
     static func press(_ wanted: String) -> Bool {
+        guard Safety.controlAllowed else { return false }
         let controls = find(budget: 0.4)
         guard let index = ClickCommand.pick(wanted, from: controls.map(\.name)) else { return false }
         return AXUIElementPerformAction(controls[index].element, kAXPressAction as CFString) == .success
     }
+
+    /// The names of everything that can be pressed in the front window.
+    static func names() -> [String] { find(budget: 0.25).map(\.name) }
 
     private typealias Control = (element: AXUIElement, role: String, name: String)
 

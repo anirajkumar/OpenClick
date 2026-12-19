@@ -24,6 +24,7 @@ enum SystemActionExecutor {
             let names = NSWorkspace.shared.runningApplications
                 .filter { $0.activationPolicy == .regular }
                 .compactMap(\.localizedName)
+                .filter { !PrivateApps.isPrivate(app: $0) }
             return "Running apps: " + names.sorted().joined(separator: ", ")
         }
     }
@@ -76,6 +77,17 @@ enum SystemActionExecutor {
     }
 
     private static func appURL(named name: String) -> URL? {
+        bestMatch(name, in: installed(), key: { $0.deletingPathExtension().lastPathComponent })
+    }
+
+    /// Opens an app you named while you are still talking. Only when there is no doubt which one.
+    static func openEarly(_ name: String) {
+        let apps = installed()
+        guard let index = EarlyStart.pick(name, from: apps.map { $0.deletingPathExtension().lastPathComponent }) else { return }
+        Task { try? await open(appAt: apps[index]) }
+    }
+
+    private static func installed() -> [URL] {
         let dirs = ["/Applications", "/Applications/Utilities", "/System/Applications",
                     "/System/Applications/Utilities", NSHomeDirectory() + "/Applications"]
         var apps: [URL] = []
@@ -84,7 +96,7 @@ enum SystemActionExecutor {
                 at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)) ?? []
             apps += contents.filter { $0.pathExtension == "app" }
         }
-        return bestMatch(name, in: apps, key: { $0.deletingPathExtension().lastPathComponent })
+        return apps
     }
 }
 
@@ -92,6 +104,7 @@ enum SystemActionExecutor {
 enum FrontmostContext {
     static func summary() -> String {
         guard let app = NSWorkspace.shared.frontmostApplication else { return "" }
+        if PrivateApps.isInFront { return "Frontmost app: one the user keeps private" }
         var line = "Frontmost app: \(app.localizedName ?? "unknown")"
         let windows = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]]) ?? []

@@ -13,7 +13,13 @@ final class ScreenTourOverlay: ObservableObject {
     /// `quiet` draws without speaking or "Esc to close" timing, for a tutorial step that speaks for itself.
     func show(_ tour: ScreenTour, quiet: Bool = false) {
         close()
-        guard let screen = NSScreen.screens.first else { return }   // the one that was captured
+        // The screen that was captured: the one holding the marks, which are measured from the main screen.
+        let id = tour.marks.first.flatMap { Displays.holding(CGPoint(x: $0.rect.midX, y: $0.rect.midY)) } ?? CGMainDisplayID()
+        guard let screen = Displays.screen(id) ?? NSScreen.screens.first else { return }
+        let area = CGDisplayBounds(id)
+        let tour = ScreenTour(summary: tour.summary, marks: tour.marks.map {
+            ScreenTour.Mark(rect: $0.rect.offsetBy(dx: -area.minX, dy: -area.minY), label: $0.label, explanation: $0.explanation)
+        })
         let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear

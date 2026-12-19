@@ -54,7 +54,7 @@ final class MascotFollower: ObservableObject {
         }
     }
 
-    private func hide() {
+    func hide() {
         timer?.invalidate()
         timer = nil
         watch = nil

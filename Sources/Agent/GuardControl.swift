@@ -31,6 +31,8 @@ final class GuardControl: ObservableObject {
     private var touching: Task<Void, Never>?
     private var alerting: Task<Void, Never>?
     private var activity: NSObjectProtocol?
+    private var watchdog: Process?
+    private var screens: NSObjectProtocol?
     private var presence = Presence()
     private var pointerTravel: CGFloat = 0
     private var lastAlert = Date.distantPast
@@ -105,6 +107,15 @@ final class GuardControl: ObservableObject {
         Self.clearOldPhotos()
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Guard mode")
         cover()
+        // A display plugged in later must be covered too.
+        screens = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Hiding the Dock can report a change too.
+                guard let self, Set(self.windows.map { NSStringFromRect($0.frame) }) != Set(NSScreen.screens.map { NSStringFromRect($0.frame) }) else { return }
+                self.cover()
+            }
+        }
+        startWatchdog()
         // The mic stays on so "Hey Click, I'm back" works; your own setting returns afterwards.
         wasHandsFree = VoiceCommandController.shared.handsFree
         listen()
@@ -119,10 +130,23 @@ final class GuardControl: ObservableObject {
         }
     }
 
+    private func startWatchdog() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", GuardWatchdog.script, "sh", "\(getpid())", alertTo ?? "", Self.folder.path, Self.messageScript,
+                             "OpenClick: Guard mode was closed without unlocking."]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        if (try? process.run()) != nil { watchdog = process }
+    }
+
     private func cover() {
+        let old = windows
+        windows = []
+        defer { old.forEach { $0.close() } }   // only after the new ones are up
         for screen in NSScreen.screens {
             let window = CoverWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.level = .screenSaver
+            window.level = unlocking ? .floating : .screenSaver
             window.isReleasedWhenClosed = false
             window.backgroundColor = .black
             window.acceptsMouseMovedEvents = true
@@ -155,12 +179,13 @@ final class GuardControl: ObservableObject {
     }
 
     private func tick() {
-        guard watching, !unlocking else { return }
-        listen()
+        guard watching else { return }
         let power = Self.isOnPower()
-        if onPower && !power { touched() }
+        if onPower && !power { touched() }   // also while the password box is open
         onPower = power
-        if camera?.seesFace == false { wasAway = true }
+        guard !unlocking else { return }
+        listen()
+        if let camera, camera.hasLooked, !camera.seesFace { wasAway = true }
         // Every second, not only for a "new" visitor: you may sit down as soon as they get up.
         if recognisesOwner { welcomeOwner(); return }
         guard let camera, presence.look(face: camera.seesFace) else { return }
@@ -257,7 +282,14 @@ final class GuardControl: ObservableObject {
         touching?.cancel(); touching = nil
         Speaker.shared.stop()
         let context = LAContext()
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { finish(); return }
+        var problem: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &problem) else {
+            // A Mac without a password has nothing to ask for. Anything else is no reason to let someone in.
+            if problem?.code == LAError.passcodeNotSet.rawValue { finish(); return }
+            unlocking = false
+            say("I can't check that it's you right now. Try again in a moment.")
+            return
+        }
         windows.forEach { $0.level = .floating }   // the password box must be on top
         // A password box left open must not blind the guard.
         Task { try? await Task.sleep(nanoseconds: 30_000_000_000); context.invalidate() }
@@ -284,6 +316,9 @@ final class GuardControl: ObservableObject {
     }
 
     private func finish() {
+        watchdog?.terminate(); watchdog = nil
+        if let screens { NotificationCenter.default.removeObserver(screens) }
+        screens = nil
         starting?.cancel(); alerting?.cancel(); alerting = nil
         touching?.cancel(); touching = nil
         timer?.invalidate(); timer = nil
@@ -323,20 +358,21 @@ final class GuardControl: ObservableObject {
         }
     }
 
+    private static let messageScript = """
+    on run argv
+        tell application "Messages"
+            set theRecipient to participant (item 1 of argv) of (1st account whose service type = iMessage)
+            send (item 2 of argv) to theRecipient
+            if (count of argv) > 2 then send (POSIX file (item 3 of argv)) to theRecipient
+        end tell
+    end run
+    """
+
     /// iMessage through the Messages app. The words and address are passed as arguments, never as script.
     static func send(_ text: String, photo: URL?, to address: String, done: (@MainActor @Sendable (String?) -> Void)? = nil) {
-        let script = """
-        on run argv
-            tell application "Messages"
-                set theRecipient to participant (item 1 of argv) of (1st account whose service type = iMessage)
-                send (item 2 of argv) to theRecipient
-                if (count of argv) > 2 then send (POSIX file (item 3 of argv)) to theRecipient
-            end tell
-        end run
-        """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", script, address, "OpenClick: " + text] + (photo.map { [$0.path] } ?? [])
+        process.arguments = ["-e", messageScript, address, "OpenClick: " + text] + (photo.map { [$0.path] } ?? [])
         let errors = Pipe()
         process.standardError = errors
         process.terminationHandler = { finished in
@@ -378,6 +414,8 @@ final class GuardCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
         return pixels.flatMap { OwnerFace.describe($0, box: box) }
     }
 
+    /// False until the first picture has arrived: "no face yet" doesn't mean you left.
+    var hasLooked: Bool { lock.lock(); defer { lock.unlock() }; return frame != nil }
     var seesFace: Bool { lock.lock(); defer { lock.unlock() }; return face }
 
     init(every: TimeInterval = 0.8) { self.every = every }

@@ -2,8 +2,8 @@ import AppKit
 import Foundation
 
 /// Runs the Claude computer-use loop: screenshot -> model -> action -> repeat.
-/// Stops on: task completion, step limit, Esc pressed twice, the user moving
-/// the mouse, an API/executor error, or the Stop button.
+/// Stops on: task completion, step limit, Esc pressed twice, an API/executor error, or the Stop button.
+/// Pauses when the user moves the mouse, and takes new instructions while it works.
 @MainActor
 final class ComputerUseAgent: ObservableObject {
     enum Phase: Equatable {
@@ -31,9 +31,51 @@ final class ComputerUseAgent: ObservableObject {
     @Published private(set) var stepCount = 0
 
     private var runTask: Task<Void, Never>?
-    private var escapeMonitor: Any?
+    private var ticket = RunTicket()
+    /// The run whose code is still executing, even if it was stopped.
+    private var working: Int?
+    /// The run this code belongs to; nil outside any run, such as the Stop button.
+    @TaskLocal private static var current: Int?
+    private var escapeMonitors: [Any] = []
     private var lastEscapeTime: Date?
     private let executor = ComputerActionExecutor()
+
+    /// True while waiting for you to say "continue". Nothing is clicked, typed or sent meanwhile.
+    @Published private(set) var isPaused = false
+    /// Said while working, not yet passed on.
+    private var changes: [String] = []
+    private var wantsPause: String?
+    /// Why the rest of this turn's actions are not done.
+    private var skipping: String?
+    /// Only the screen agent can change course; a single question to the model can't.
+    private(set) var steerable = false
+    private var toldToType = false
+    /// Words to type could be anything, so such a task is never kept.
+    private var isDictation: Bool { toldToType || DictationCommand.text(from: currentTask) != nil }
+
+    /// Something you said or typed during a task. False when it can't be added to what is running.
+    func tell(_ words: String) -> Bool {
+        guard isRunning, steerable else { return false }
+        changes.append(String(words.prefix(1000)))
+        currentTask += "; " + words
+        if DictationCommand.text(from: words) != nil { toldToType = true }
+        log.append("You: \(words)")   // not through `append`: it may be something to type
+        carryOn()
+        return true
+    }
+
+    func pause(_ why: String = "Paused.") -> Bool {
+        guard isRunning, steerable else { return false }
+        if !isPaused { wantsPause = why; append("Paused: \(why)") }
+        return true
+    }
+
+    /// Your word, after which only a new move of the mouse pauses it again.
+    func carryOn() {
+        wantsPause = nil
+        isPaused = false
+        executor.resetCursorTracking()
+    }
 
     /// The model's closing sentence for the last run (read aloud when finished).
     @Published private(set) var finalReply = ""
@@ -103,6 +145,9 @@ final class ComputerUseAgent: ObservableObject {
             if command == .forgetAll {
                 chatHistory = []
                 lastTalk = nil
+                interrupted = nil
+                lesson = nil
+                UnfinishedTask.clear()
                 try? FileManager.default.removeItem(at: DiagramLibrary.defaultFile)
             }
             log = ["Task: \(trimmedTask)"]
@@ -135,12 +180,30 @@ final class ComputerUseAgent: ObservableObject {
         finalReply = ""
         speakFinal = true
         executor.resetCursorTracking()
+        executor.followFront()
+        changes = []
+        toldToType = false
+        wantsPause = nil
+        skipping = nil
+        isPaused = false
+        steerable = false
+        ScreenDrawings.shared.clear()
         phase = .running
         installEscapeMonitor()
         append("Task: \(trimmedTask)")
 
+        let id = ticket.next()
         runTask = Task { [weak self] in
-            await self?.runLoop(task: trimmedTask, apiKey: trimmedKey, model: model)
+            guard let self else { return }
+            // A run that was just stopped may still be letting go. Three seconds at most: it could be stuck.
+            for _ in 0..<30 where self.working != nil && !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+            guard !Task.isCancelled else { return }
+            self.working = id
+            defer { if self.working == id { self.working = nil } }
+            self.stepCount = 0
+            self.finalReply = ""
+            self.speakFinal = true
+            await Self.$current.withValue(id) { await self.runLoop(task: trimmedTask, apiKey: trimmedKey, model: model) }
         }
     }
 
@@ -164,10 +227,15 @@ final class ComputerUseAgent: ObservableObject {
     }
 
     private func finish(_ newPhase: Phase) {
+        // A stopped run has nothing left to say, and must not end the one after it.
+        if Self.current != nil { guard isRunning, ticket.accepts(Self.current) else { return } }
         removeEscapeMonitor()
         CursorOverlay.shared.stop()
+        PauseCard.close()
+        steerable = false
+        isPaused = false
         phase = newPhase
-        if !currentTask.isEmpty, DictationCommand.text(from: currentTask) == nil {
+        if !currentTask.isEmpty, !isDictation {
             lastTalk = (currentTask, finalReply, Date())
         }
         switch newPhase {
@@ -175,8 +243,7 @@ final class ComputerUseAgent: ObservableObject {
             UnfinishedTask.clear()
             append("Done.")
             // Dictated words are never kept.
-            if UserDefaults.standard.bool(forKey: Memory.recentKey), !currentTask.isEmpty,
-               DictationCommand.text(from: currentTask) == nil {
+            if UserDefaults.standard.bool(forKey: Memory.recentKey), !currentTask.isEmpty, !isDictation {
                 var memory = Memory.load()
                 memory.record(task: currentTask, result: finalReply, day: UsageLog.day(Date()))
                 memory.save()
@@ -203,7 +270,7 @@ final class ComputerUseAgent: ObservableObject {
             teaching = Tutorial.isDemo(task)
             lesson = teaching ? task : nil
             if Tutorial.matches(task), !DiagramRequest.matches(task) { await runTutorial(task, apiKey: apiKey); return }
-            let note = resumeNote
+            var note = resumeNote
             resumeNote = nil
             interrupted = nil
             if !teaching, note == nil, !MailRequest.matches(task), !WhatsAppRequest.matches(task) {   // shortcuts would redo what is already done
@@ -222,12 +289,18 @@ final class ComputerUseAgent: ObservableObject {
             return
         }
         if let fast = FastCommandParser.parseSequence(task), await runFast(fast) { return }
+            if let steps = InstantPlan.parse(task) {
+                guard let left = await runInstant(steps) else { return }
+                note = left
+            }
             if ScreenTour.matches(task) { await runTour(task, apiKey: apiKey); return }
             if DiagramRequest.matches(task) { await runDiagram(task, apiKey: apiKey); return }
             if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
             }
-            var capture = try executor.captureScreen()
-            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + (note ?? "") + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + justBefore() + remembered(), imageBase64: capture.base64JPEG)]
+            steerable = true
+            let screens = Displays.all().count
+            var (capture, controls) = try await look()
+            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + (note ?? "") + "\n\n[" + FrontmostContext.summary() + "]\n" + controls + justBefore() + remembered(), imageBase64: capture.base64JPEG)]
 
             var repeatGuard = RepeatGuard()
             var nudges = 0
@@ -235,9 +308,10 @@ final class ComputerUseAgent: ObservableObject {
             for _ in 0..<ComputerUseConfig.maxSteps {
                 try Task.checkCancellation()
 
-                let body = try ComputerUseProtocol.requestBody(model: model, messages: messages, teaching: teaching)
+                let body = try ComputerUseProtocol.requestBody(model: model, messages: messages, teaching: teaching, screens: screens)
                 early = [:]
-                let shot = capture.scaling
+                skipping = nil
+                let shot = capture.scaling   // all of this turn's coordinates refer to this picture
                 var onEarlyTool: (@Sendable (ToolUseRequest) async throws -> Void)?
                 if !teaching {   // a lesson says each step before doing it
                     onEarlyTool = { [weak self] toolUse in try await self?.runEarly(toolUse, scaling: shot) }
@@ -254,6 +328,12 @@ final class ComputerUseAgent: ObservableObject {
                     return
                 }
                 guard !turn.toolUses.isEmpty else {
+                    if !changes.isEmpty {   // you added something just as it finished
+                        (capture, controls) = try await look()
+                        messages.append(ComputerUseProtocol.userTextMessage(Steering.note(changes: changes, tookOver: false) + "\n" + controls, imageBase64: capture.base64JPEG))
+                        changes = []
+                        continue
+                    }
                     if nudges < 2, UnfinishedReply.matches(turn.text) {
                         nudges += 1
                         messages.append(["role": "user", "content": "You haven't finished. Do that now with a tool call, then give the result."])
@@ -274,38 +354,52 @@ final class ComputerUseAgent: ObservableObject {
                 for (index, toolUse) in turn.toolUses.enumerated() {
                     let isLast = index == turn.toolUses.count - 1
                     try Task.checkCancellation()
-                    if let done = early[toolUse.id] { resultBlocks.append(done.block); continue }
-                    if userTookOver() {
-                        finish(.stopped("You moved the mouse, so the agent stopped."))
-                        return
+                    if let done = early[toolUse.id] {
+                        resultBlocks.append(done.block)
+                        capture = done.capture ?? capture
+                        continue
                     }
-                    stepCount += 1
-
+                    noticeInterruption()
                     var block: [String: Any]
-                    if toolUse.isComputer && computerFailed {
+                    if let skipping {
+                        block = Self.notDone(toolUse, skipping)
+                    } else if toolUse.isComputer && computerFailed {
+                        stepCount += 1
                         block = ["type": "tool_result", "tool_use_id": toolUse.id, "is_error": true,
                                  "content": "Not executed: an earlier computer action in this turn failed."]
                     } else {
+                        stepCount += 1
                         if teaching {
-                            try await narrate(index == 0 ? turn.text : "", before: toolUse, scaling: capture.scaling)
-                            if userTookOver() {
-                                finish(.stopped("You moved the mouse, so the agent stopped."))
-                                return
-                            }
+                            try await narrate(index == 0 ? turn.text : "", before: toolUse, scaling: shot)
+                            noticeInterruption()
                         }
-                        let result = await runTool(toolUse, scaling: capture.scaling, withScreenshot: isLast)
-                        if let newCapture = result.capture { capture = newCapture }
-                        block = result.block
-                        if toolUse.isComputer && block["is_error"] as? Bool == true { computerFailed = true }
+                        if let skipping {
+                            block = Self.notDone(toolUse, skipping)
+                        } else {
+                            let result = await runTool(toolUse, scaling: shot, withScreenshot: isLast, last: capture)
+                            if let newCapture = result.capture { capture = newCapture }
+                            block = result.block
+                            if toolUse.isComputer && block["is_error"] as? Bool == true { computerFailed = true }
+                        }
                     }
                     if toolUse.isComputer { block["toolset_name"] = "computer" }
                     resultBlocks.append(block)
                 }
+                noticeInterruption()
+                let tookOver = wantsPause != nil
+                if let why = wantsPause { try await waitUntilContinued(why) }
+                if tookOver || skipping != nil || !changes.isEmpty {
+                    // What you said, with the screen as it is now.
+                    (capture, controls) = try await look()
+                    let words = [Steering.note(changes: changes, tookOver: tookOver), capture.note, FrontmostContext.summary(), controls]
+                    changes = []
+                    resultBlocks += ComputerUseProtocol.userTextMessage(words.filter { !$0.isEmpty }.joined(separator: "\n"), imageBase64: capture.base64JPEG)["content"] as? [[String: Any]] ?? []
+                }
                 messages.append(["role": "user", "content": resultBlocks])
             }
             finish(.stopped("Reached the \(ComputerUseConfig.maxSteps)-step limit."))
-        } catch is TookOver {
-            finish(.stopped("You moved the mouse, so the agent stopped."))
+        } catch is PausedTooLong {
+            finish(.stopped("I was paused for ten minutes, so I stopped. Say resume to carry on."))
         } catch is CancellationError {
             if isRunning { finish(.stopped("Stopped")) }
         } catch {
@@ -314,6 +408,58 @@ final class ComputerUseAgent: ObservableObject {
     }
 
     private struct TookOver: Error {}
+    private struct PausedTooLong: Error {}
+
+    /// The screen and its named controls, read side by side.
+    private func look() async throws -> (ComputerActionExecutor.Capture, String) {
+        let capture = try executor.captureScreen()
+        let scaling = capture.scaling
+        let controls = await Task.detached(priority: .userInitiated) { ScreenControls.summary(scaling: scaling) }.value
+        return (capture, [capture.note, controls].filter { !$0.isEmpty }.joined(separator: "\n"))
+    }
+
+    /// You moved the mouse, asked for a pause or changed the task: nothing more of this turn is done.
+    private func noticeInterruption() {
+        if wantsPause == nil, userTookOver() { wantsPause = "You moved the mouse, so I paused." }
+        if wantsPause != nil { skipping = "the user paused you" } else if !changes.isEmpty { skipping = "the user changed the request" }
+    }
+
+    private static func notDone(_ toolUse: ToolUseRequest, _ why: String) -> [String: Any] {
+        ["type": "tool_result", "tool_use_id": toolUse.id, "is_error": true, "content": "Not done: \(why)."]
+    }
+
+    /// Holds still until you say "continue", give a new instruction, or stop it.
+    private func waitUntilContinued(_ why: String) async throws {
+        try Task.checkCancellation()
+        wantsPause = nil
+        CursorOverlay.shared.stop()
+        MascotFollower.shared.hide()
+        isPaused = true
+        if log.last != "Paused: \(why)" { append("Paused: \(why)") }
+        Speaker.shared.say(why + " Say continue when you're ready.")
+        PauseCard.show(why, resume: { [weak self] in self?.carryOn() }, stop: { [weak self] in self?.stop() })
+        defer { isPaused = false; PauseCard.close() }
+        let end = Date().addingTimeInterval(600)
+        while isPaused {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if Date() > end { throw PausedTooLong() }
+        }
+        wantsPause = nil
+        append("Carrying on")
+        try await Task.sleep(nanoseconds: 500_000_000)   // your hand is leaving the mouse
+        executor.resetCursorTracking()
+    }
+
+    /// Looks again once the app has reacted and stopped moving, rather than after a fixed time.
+    private func settle(since before: [UInt8]?, least: Double) async {
+        let began = Date()
+        var settling = ScreenSettle(before: before ?? [])
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            if settling.isReady(executor.signatureNow(), elapsed: Date().timeIntervalSince(began), least: least) { return }
+        }
+    }
+
     private var currentTask = ""
 
     private var compacting = false
@@ -380,23 +526,32 @@ final class ComputerUseAgent: ObservableObject {
     }
 
     /// Results of actions run while the reply was still arriving, by tool call.
-    private var early: [String: (block: [String: Any], failed: Bool)] = [:]
+    private var early: [String: (block: [String: Any], failed: Bool, capture: ComputerActionExecutor.Capture?)] = [:]
 
     /// Same checks as an ordinary step; only the screenshot is left to the last action.
     private func runEarly(_ toolUse: ToolUseRequest, scaling: ScreenScaling) async throws {
         try Task.checkCancellation()
-        if userTookOver() { throw TookOver() }
-        stepCount += 1
+        noticeInterruption()
         var block: [String: Any]
+        if let skipping {
+            block = Self.notDone(toolUse, skipping)
+            if toolUse.isComputer { block["toolset_name"] = "computer" }
+            early[toolUse.id] = (block, false, nil)
+            return
+        }
+        stepCount += 1
+        var capture: ComputerActionExecutor.Capture?
         if toolUse.isComputer && early.values.contains(where: { $0.failed }) {
             block = ["type": "tool_result", "tool_use_id": toolUse.id, "is_error": true,
                      "content": "Not executed: an earlier computer action in this turn failed."]
         } else {
-            block = await runTool(toolUse, scaling: scaling, withScreenshot: false).block
+            let result = await runTool(toolUse, scaling: scaling, withScreenshot: false, last: nil)
+            block = result.block
+            capture = result.capture
         }
         let failed = toolUse.isComputer && block["is_error"] as? Bool == true
         if toolUse.isComputer { block["toolset_name"] = "computer" }
-        early[toolUse.id] = (block, failed)
+        early[toolUse.id] = (block, failed, capture)
     }
 
     private var chatHistory: [[String: Any]] = []
@@ -734,6 +889,60 @@ final class ComputerUseAgent: ObservableObject {
         }
     }
 
+    /// Shortcuts and named controls in a row, with no AI. Nil when finished; otherwise what is already done,
+    /// for the model to carry on from.
+    private func runInstant(_ steps: [InstantPlan.Step]) async -> String? {
+        let size = ComputerActionExecutor.mainDisplayPointSize()
+        let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
+        var done: [String] = []
+        func rest() -> String {
+            done.isEmpty ? "" : "\n\nAlready done: " + done.joined(separator: ", ") + ". Carry on from there and do not repeat it."
+        }
+        do {
+            for step in steps {
+                try Task.checkCancellation()
+                let what: String
+                switch step {
+                case .click(let name):
+                    what = "click \(name)"
+                    // An app that was only just opened needs a moment to show its controls.
+                    var pressed = ScreenControls.press(name)
+                    let end = Date().addingTimeInterval(done.isEmpty ? 0 : 2.5)
+                    while !pressed, Date() < end {
+                        try await Task.sleep(nanoseconds: 200_000_000)
+                        pressed = ScreenControls.press(name)
+                    }
+                    guard pressed else { return rest() }
+                case .fast(.keys(let combo, let times)):
+                    if FastCommandParser.needsBrowser(combo),
+                       !FastCommandParser.isBrowser(bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") { return rest() }
+                    what = "press \(combo)"
+                    for _ in 0..<times {
+                        _ = try executor.perform(.key(combo), scaling: scaling)
+                        try await Task.sleep(nanoseconds: 120_000_000)
+                    }
+                case .fast(.system(let action)):
+                    what = Self.describe(action)
+                    let reply = try await SystemActionExecutor.perform(action)
+                    if reply.hasPrefix("No app named") { return rest() }
+                    try await Task.sleep(nanoseconds: 450_000_000)
+                }
+                done.append(what)
+                stepCount += 1
+                append("Step \(stepCount): \(what)")
+                try await Task.sleep(nanoseconds: 150_000_000)
+            }
+            speakFinal = false
+            finalReply = "Done."
+            finish(.finished)
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return rest()
+        }
+    }
+
     private struct ToolRunResult {
         let block: [String: Any]
         let capture: ComputerActionExecutor.Capture?
@@ -742,7 +951,8 @@ final class ComputerUseAgent: ObservableObject {
     private func runTool(
         _ toolUse: ToolUseRequest,
         scaling: ScreenScaling,
-        withScreenshot: Bool
+        withScreenshot: Bool,
+        last: ComputerActionExecutor.Capture?
     ) async -> ToolRunResult {
         func errorBlock(_ message: String) -> ToolRunResult {
             let block = ComputerUseProtocol.toolResultMessage(
@@ -751,19 +961,54 @@ final class ComputerUseAgent: ObservableObject {
             return ToolRunResult(block: Self.firstContentBlock(of: block), capture: nil)
         }
 
+        /// The picture, unless it is exactly what the model saw last: then words are quicker.
+        func result(_ text: [String?], _ seen: (ComputerActionExecutor.Capture, String)?, always: Bool = false) -> ToolRunResult {
+            let same = !always && seen != nil && last?.scaling == seen?.0.scaling && last?.base64JPEG == seen?.0.base64JPEG
+            let words = text + [FrontmostContext.summary(), same ? "The screen looks exactly as it did in your last screenshot." : seen?.1]
+            let block = ComputerUseProtocol.toolResultMessage(
+                toolUseID: toolUse.id, imageBase64: same ? nil : seen?.0.base64JPEG,
+                text: words.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
+            return ToolRunResult(block: Self.firstContentBlock(of: block), capture: seen?.0)
+        }
+
+        if toolUse.name == ScreenDrawing.toolName {
+            guard let drawings = ScreenDrawing.parse(ComputerUseProtocol.decodeInput(toolUse.inputJSON), scaling: scaling) else {
+                return errorBlock("shapes is missing.")
+            }
+            append("Step \(stepCount): " + (drawings.isEmpty ? "draw nothing more" : "draw on the screen"))
+            ScreenDrawings.shared.show(drawings)
+            return result([drawings.isEmpty ? "Cleared." : "Drawn. The user sees it; your screenshots don't."], nil)
+        }
+        if toolUse.name == ComputerUseProtocol.lookToolName {
+            let number = (ComputerUseProtocol.decodeInput(toolUse.inputJSON)["number"] as? NSNumber)?.intValue ?? 0
+            guard executor.look(at: number) else { return errorBlock("There is no screen \(number).") }
+            append("Step \(stepCount): look at screen \(number)")
+            do { return result([], try await look(), always: true) } catch { return errorBlock(error.localizedDescription) }
+        }
+
         if SystemActionParser.toolNames.contains(toolUse.name) {
             do {
                 let action = try SystemActionParser.parse(
                     name: toolUse.name, input: ComputerUseProtocol.decodeInput(toolUse.inputJSON))
                 append("Step \(stepCount): \(Self.describe(action))")
+                if case .openApp(let name) = action, PrivateApps.isPrivate(app: name) { return errorBlock(PrivateApps.refusal) }
+                if let question = Safety.question(for: action, task: currentTask) {
+                    guard await Safety.approve(question, abandon: { self.spokeUp() }) else {
+                        try Task.checkCancellation()
+                        if spokeUp() { noticeInterruption(); return errorBlock("Not done: the user said something else instead.") }
+                        stop(reason: "I didn’t do it: you didn’t approve.")
+                        return errorBlock("Not approved.")
+                    }
+                    executor.resetCursorTracking()   // you moved the pointer to answer
+                }
                 let text = try await SystemActionExecutor.perform(action)
-                try? await Task.sleep(nanoseconds: withScreenshot ? 300_000_000 : 80_000_000)
-                let capture = withScreenshot ? try executor.captureScreen() : nil
-                let block = ComputerUseProtocol.toolResultMessage(
-                    toolUseID: toolUse.id, imageBase64: capture?.base64JPEG,
-                    text: text + "\n" + FrontmostContext.summary()
-                )
-                return ToolRunResult(block: Self.firstContentBlock(of: block), capture: capture)
+                executor.followFront()
+                guard withScreenshot else {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                    return result([text], nil)
+                }
+                await settle(since: last?.signature, least: 0.3)
+                return result([text], try await look())
             } catch {
                 return errorBlock(error.localizedDescription)
             }
@@ -779,41 +1024,68 @@ final class ComputerUseAgent: ObservableObject {
             input["action"] = toolUse.name
             let action = try ComputerActionParser.parse(input)
             append("Step \(stepCount): \(Self.describe(action))")
+            if PrivateApps.refuses(action, scaling: scaling) { return errorBlock(PrivateApps.refusal) }
 
-            if let question = Safety.question(for: action, scaling: scaling) {
-                guard await Safety.approve(question) else {
+            var asked = false
+            if let question = Safety.question(for: action, scaling: scaling, task: currentTask) {
+                asked = true
+                guard await Safety.approve(question, abandon: { self.spokeUp() }) else {
                     try Task.checkCancellation()
+                    if spokeUp() { noticeInterruption(); return errorBlock("Not done: the user said something else instead.") }
                     stop(reason: "I didn’t do it: you didn’t approve.")
                     return errorBlock("Not approved.")
                 }
                 executor.resetCursorTracking()   // you moved the pointer to answer
+                // The yes was for what was there when the card appeared.
+                try await Task.sleep(nanoseconds: 150_000_000)
+                guard Safety.question(for: action, scaling: scaling, task: currentTask) == question else {
+                    return errorBlock("The screen changed while waiting for approval, so nothing was done. Look again.")
+                }
             }
             Self.showCursorEffect(before: action)
+            if let goal = ComputerActionExecutor.start(of: action).map(scaling.screenPoint(fromImage:)), Safety.controlAllowed,
+               try await !executor.glide(to: goal, tolerance: Safety.tolerance) { throw TookOver() }
             var text = try executor.perform(action, scaling: scaling)
+            if case .wait(let seconds) = action { try await wait(seconds) }
             for _ in 1..<min(max(input["repeat"] as? Int ?? 1, 1), 100) {
                 try await Task.sleep(nanoseconds: 40_000_000)
+                if userTookOver() { throw TookOver() }
                 text = try executor.perform(action, scaling: scaling)
             }
+            // Your hand is still on the mouse right after answering a card.
+            if !asked { executor.holdCursor() }
             Self.showCursorEffect(after: action)
             // Give the UI a moment to react before looking at it again.
             // Only the last action of a batch needs a fresh screenshot (unless one was asked for).
             var needShot = withScreenshot
             if case .screenshot = action { needShot = true }
-            if case .wait = action {} else {
-                try? await Task.sleep(nanoseconds: needShot ? 150_000_000 : 50_000_000)
+            var isLook = false
+            switch action {
+            case .screenshot: isLook = true
+            case .wait, .cursorPosition: break
+            default:
+                if needShot { await settle(since: last?.signature, least: 0.15) } else { try? await Task.sleep(nanoseconds: 50_000_000) }
             }
-            let capture = needShot ? try executor.captureScreen() : nil
-            var context = FrontmostContext.summary()
-            if let capture { context += "\n" + ScreenControls.summary(scaling: capture.scaling) }
-            let block = ComputerUseProtocol.toolResultMessage(
-                toolUseID: toolUse.id, imageBase64: capture?.base64JPEG,
-                text: [text, context].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-            )
-            return ToolRunResult(block: Self.firstContentBlock(of: block), capture: capture)
+            return result([text], needShot ? try await look() : nil, always: isLook)
+        } catch is TookOver {
+            noticeInterruption()
+            return errorBlock("Not finished: the user paused you.")
         } catch {
             return errorBlock(error.localizedDescription)
         }
     }
+
+    /// Waits without holding anything up: Stop, Esc Esc, moving the mouse and new instructions all end it at once.
+    private func wait(_ seconds: Double) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            if userTookOver() || spokeUp() { throw TookOver() }
+        }
+    }
+
+    /// You spoke or asked for a pause since this turn began.
+    private func spokeUp() -> Bool { !changes.isEmpty || wantsPause != nil }
 
     /// Ripple around the pointer while the agent drives it, and a burst on clicks.
     private static func showCursorEffect(before action: ComputerAction) {
@@ -846,8 +1118,10 @@ final class ComputerUseAgent: ObservableObject {
 
     private func installEscapeMonitor() {
         removeEscapeMonitor()
-        escapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53 else { return }
+        let pressed: (NSEvent) -> Void = { [weak self] event in
+            // Not the Escape the agent itself presses.
+            guard event.keyCode == 53, !event.isARepeat,
+                  event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return }
             Task { @MainActor in
                 guard let self = self else { return }
                 let now = Date()
@@ -859,21 +1133,23 @@ final class ComputerUseAgent: ObservableObject {
                 }
             }
         }
+        // The global one never hears keys typed into OpenClick's own windows.
+        escapeMonitors = [NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: pressed),
+                          NSEvent.addLocalMonitorForEvents(matching: .keyDown) { pressed($0); return $0 }].compactMap { $0 }
     }
 
     private func removeEscapeMonitor() {
-        if let monitor = escapeMonitor {
-            NSEvent.removeMonitor(monitor)
-            escapeMonitor = nil
-        }
+        escapeMonitors.forEach(NSEvent.removeMonitor)
+        escapeMonitors = []
         lastEscapeTime = nil
     }
 
     // MARK: - Helpers
 
     private func append(_ line: String) {
+        guard ticket.accepts(Self.current) else { return }
         log.append(line)
-        if line.hasPrefix("Step "), !currentTask.isEmpty, DictationCommand.text(from: currentTask) == nil {
+        if line.hasPrefix("Step "), !currentTask.isEmpty, !isDictation {
             UnfinishedTask(task: currentTask, done: log.filter { $0.hasPrefix("Step ") }.suffix(15).map { $0 }, at: Date()).save()
         }
         AppLog.write("did", line)

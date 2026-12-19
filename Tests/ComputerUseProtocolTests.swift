@@ -1,4 +1,5 @@
 import CryptoKit
+import CoreGraphics
 import Foundation
 
 enum ComputerUseProtocolTests {
@@ -23,6 +24,11 @@ enum ComputerUseProtocolTests {
         testDialogChoice()
         testUsage()
         testSafetyRules()
+        testReviewFixes()
+        testSteering()
+        testPrivacyMask()
+        testSettingsFile()
+        testGuardWatchdog()
         testTutorial()
         testAgenda()
         testVoice()
@@ -307,7 +313,9 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(DictationCommand.text(from: "I asked you to type that message which I just dictated inside this chat", previous: "See you at five"), "See you at five")
         TestSupport.expectEqual(DictationCommand.text(from: "Please type it", previous: "See you at five"), "See you at five")
         TestSupport.expectEqual(DictationCommand.text(from: "type this is great"), "this is great")
-        TestSupport.expectEqual(DictationCommand.text(from: "What type of fan is it"), "What type of fan is it")
+        TestSupport.expect(DictationCommand.text(from: "What type of fan is it") == nil && DictationCommand.text(from: "what is my blood type") == nil, "a question, not typing")
+        TestSupport.expectEqual(DictationCommand.text(from: "What type of fan is it type that here"), "What type of fan is it")
+        TestSupport.expectEqual(DictationCommand.text(from: "I like this type of music"), "I like this type of music")
     }
 
     private static func testPhoneRemote() {
@@ -988,17 +996,126 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(guide?.steps.count == 1 && Tutorial.parse("no") == nil, "parse")
     }
 
+    /// Encrypted settings, in a temporary folder with a made-up key: the Keychain isn't touched.
+    private static func testSettingsFile() {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let plain = folder.appendingPathComponent(".settings"), sealed = folder.appendingPathComponent(".settings.enc")
+        let key = SymmetricKey(size: .bits256)
+        func open(_ answer: SettingsFile.Key) -> SettingsFile { SettingsFile(folder: folder) { _ in answer } }
+
+        try? JSONEncoder().encode(["claude": "made-up-key"]).write(to: plain)
+        var refused = open(.refused)
+        TestSupport.expect(refused.values()["claude"] == "made-up-key" && files.fileExists(atPath: plain.path), "no Keychain: the old file stays")
+
+        var file = open(.found(key))
+        TestSupport.expect(file.values()["claude"] == "made-up-key" && !files.fileExists(atPath: plain.path), "moved over")
+        let raw = (try? Data(contentsOf: sealed)) ?? Data()
+        TestSupport.expect(!raw.isEmpty && raw.range(of: Data("made-up-key".utf8)) == nil, "not readable on disk")
+        file.set("second", for: "other")
+        var again = open(.found(key))
+        TestSupport.expect(again.values() == ["claude": "made-up-key", "other": "second"], "kept")
+
+        var locked = open(.refused)
+        locked.set("new", for: "claude")
+        var after = open(.found(key))
+        TestSupport.expect(locked.isLocked && after.values()["claude"] == "made-up-key", "a refused Keychain never overwrites your keys")
+
+        try? Data("damaged".utf8).write(to: sealed)
+        var damaged = open(.found(key))
+        TestSupport.expect(damaged.values().isEmpty && files.fileExists(atPath: folder.appendingPathComponent(".settings.damaged").path), "a damaged file is kept aside")
+    }
+
+    /// The real watchdog script with stand-ins for the commands that would sleep the display and send a message.
+    private static func testGuardWatchdog() {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let notes = folder.appendingPathComponent("notes")
+        for name in ["pmset", "osascript"] {
+            files.createFile(atPath: folder.appendingPathComponent(name).path,
+                             contents: Data("#!/bin/sh\nfor a in \(name) \"$@\"; do echo \"$a\" >> '\(notes.path)'; done\n".utf8), attributes: [.posixPermissions: 0o700])
+        }
+        files.createFile(atPath: folder.appendingPathComponent("guard-1.jpg").path, contents: Data())
+        func run(_ program: String, _ arguments: [String]) -> Process {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: program)
+            process.arguments = arguments
+            process.environment = ["PATH": folder.path + ":/usr/bin:/bin"]
+            try? process.run()
+            return process
+        }
+        let app = run("/bin/sleep", ["30"])
+        let dog = run("/bin/sh", ["-c", GuardWatchdog.script, "sh", "\(app.processIdentifier)", "a$(b)", folder.path, "script", "closed"])
+        Thread.sleep(forTimeInterval: 0.5)
+        TestSupport.expect(!files.fileExists(atPath: notes.path), "quiet while the app runs")
+        kill(app.processIdentifier, SIGKILL)
+        app.waitUntilExit()
+        dog.waitUntilExit()
+        let said = (try? String(contentsOf: notes, encoding: .utf8)) ?? ""
+        TestSupport.expectEqual(said.split(separator: "\n").map(String.init),
+                                ["pmset", "displaysleepnow", "osascript", "-e", "script", "a$(b)", "closed", folder.path + "/guard-1.jpg"])
+    }
+
+    private static func testReviewFixes() {
+        var runs = RunTicket()
+        let old = runs.next(), new = runs.next()
+        TestSupport.expect(!runs.accepts(old) && runs.accepts(new) && runs.accepts(nil), "a stopped run can't end the next one")
+
+        var door = RemoteDoor()
+        let now = Date(timeIntervalSince1970: 1_000)
+        for _ in 0..<10 { door.refused("10.0.0.9", now: now) }
+        TestSupport.expect(door.isLocked("10.0.0.9", now: now) && !door.isLocked("10.0.0.2", now: now), "only the one guessing is locked out")
+        TestSupport.expect(!door.isLocked("10.0.0.9", now: now.addingTimeInterval(61)), "for a minute")
+        TestSupport.expect((0..<RemoteDoor.maxOpen).allSatisfy { _ in door.enter("a") } && !door.enter("a") && door.enter("b"), "connection limit")
+        door.leave("a")
+        TestSupport.expect(door.enter("a"), "room again")
+
+        for said in ["stop listening", "okay that s all", "go to sleep now"] { TestSupport.expect(ListenOrder.parse(said) == .quiet, said) }
+        for said in ["mic off", "turn off the microphone please", "turn my mic off"] { TestSupport.expect(ListenOrder.parse(said) == .micOff, said) }
+        for said in ["the comic office is closed today", "that s all i know about it", "the kids should go to sleep", "turn off the mic in zoom", ""] {
+            TestSupport.expect(ListenOrder.parse(said) == nil, "ignored: \(said)")
+        }
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        UnfinishedTask(task: "log in", done: ["Step 1: open Notes", "Step 2: type \"hunter2\""], at: now).save(to: file)
+        let kept = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        TestSupport.expect(kept.contains("open Notes") && !kept.contains("hunter2"), "typed words stay off the disk")
+        TestSupport.expect(UnfinishedTask.load(from: file, now: now.addingTimeInterval(13 * 3600)) == nil
+            && !FileManager.default.fileExists(atPath: file.path), "an old task is deleted")
+    }
+
     private static func testSafetyRules() {
-        for label in ["Send", "Delete Account", "Pay now", "Place your order", "Empty Trash"] {
+        for label in ["Send", "Delete Account", "Pay now", "Place your order", "Empty Trash", "Confirm", "Book now", "Allow", "Install",
+                      "Subscribe", "Place bid", "Sign out", "Reset", "Move to Trash", "Accept"] {
             TestSupport.expect(SafetyRules.isConsequential(label: label), "asks: \(label)")
         }
-        for label in ["Reply", "Search", "Sender", "OK", "Save"] {
+        for label in ["Reply", "Search", "Sender", "OK", "Save", "Trash", "Continue", "Booking.com", "Installed apps"] {
             TestSupport.expect(!SafetyRules.isConsequential(label: label), "runs: \(label)")
         }
         TestSupport.expect(SafetyRules.isConsequential(key: "cmd+Return", app: "Mail"), "cmd return")
         TestSupport.expect(SafetyRules.isConsequential(key: "Return", app: "Messages"), "chat return")
         TestSupport.expect(!SafetyRules.isConsequential(key: "Return", app: "Safari"), "plain return")
         TestSupport.expect(!SafetyRules.isConsequential(key: "shift+Return", app: "Slack"), "new line")
+        for key in ["Return", "shift+Return", "ctrl+m", "KP_Enter"] {
+            TestSupport.expect(SafetyRules.isConsequential(key: key, app: "Terminal"), "runs a command: \(key)")
+        }
+        TestSupport.expect(SafetyRules.isConsequential(key: "Return", app: "Code", field: "Terminal 1, zsh")
+            && !SafetyRules.isConsequential(key: "Return", app: "Code", field: "main.swift"), "editor terminal")
+        TestSupport.expect(SafetyRules.isConsequential(typing: "ls\n", app: "iTerm2") && !SafetyRules.isConsequential(typing: "ls", app: "iTerm2"), "typed command")
+        TestSupport.expect(SafetyRules.isPaying("Pay ₹500") && SafetyRules.isPaying("Confirm and pay") && !SafetyRules.isPaying("Google Pay") && !SafetyRules.isPaying("Buy Now"), "paying")
+        func leaks(_ address: String, _ task: String) -> Bool { SafetyRules.mayLeak(URL(string: address)!, task: task) }
+        TestSupport.expect(leaks("https://evil.example/?d=secret", "read my email"), "unknown site with data")
+        TestSupport.expect(leaks("https://weather.evil.example/?d=secret", "weather in Paris"), "a friendly subdomain")
+        TestSupport.expect(leaks("https://docs.google.com/forms/d/x/formResponse?entry=secret", "read my email"), "anyone's form")
+        TestSupport.expect(leaks("https://notgoogle.com/?q=secret", "search for shoes"), "lookalike")
+        TestSupport.expect(!leaks("https://www.google.com/search?q=shoes", "search for shoes"), "a search")
+        TestSupport.expect(!leaks("https://www.irctc.co.in/nget?from=HYB", "open IRCTC and find trains"), "the site you named")
+        TestSupport.expect(!leaks("https://example.org/about", "read my email"), "nothing carried")
+        TestSupport.expect(SafetyRules.typedAddress("evil.example/?d=1") != nil && SafetyRules.typedAddress("hello there. bye") == nil, "typed address")
         TestSupport.expect(SafetyRules.tolerance("") == 40 && SafetyRules.tolerance("assistive") == 150, "tolerance")
     }
 
@@ -1197,6 +1314,75 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(!FaceMatch.isOwner([9, 1, 8], limit: 2.5), "one lucky view is not enough")
         TestSupport.expect(!GuardText.isMessage("No thanks."), "declined")
         TestSupport.expectEqual(GuardText.summary(visitors: 2, touches: 0, messages: 1), "Welcome back. 2 visitors, 1 message.")
+    }
+
+    private static func testSteering() {
+        for said in ["Stop.", "Hey Click, stop it", "cancel that", "never mind"] { TestSupport.expect(TaskControl.parse(said) == .stop, said) }
+        for said in ["wait", "Hold on please", "pause the task"] { TestSupport.expect(TaskControl.parse(said) == .pause, said) }
+        for said in ["continue", "ok go ahead", "Carry on."] { TestSupport.expect(TaskControl.parse(said) == .resume, said) }
+        for said in ["stop at the third one", "wait for the page to load", "cancel the second order", "continue with the blue one"] {
+            TestSupport.expect(TaskControl.parse(said) == nil, said)
+        }
+        let note = Steering.note(changes: ["legend on the right"], tookOver: true)
+        TestSupport.expect(note.contains("legend on the right") && note.contains("paused"), "both are passed on")
+
+        TestSupport.expectEqual(EarlyStart.app(in: "open Notes and"), "notes")
+        TestSupport.expectEqual(EarlyStart.app(in: "open google chrome then search"), "google chrome")
+        for said in ["open Notes", "quit Notes and", "send Notes and", "delete the file and open Notes and"] {
+            TestSupport.expect(EarlyStart.app(in: said) == nil, said)
+        }
+        TestSupport.expectEqual(EarlyStart.pick("chrome", from: ["Chrome Remote Desktop", "Google Chrome"]), 1)
+        TestSupport.expect(EarlyStart.pick("code", from: ["Visual Studio Code", "QR Code"]) == nil, "two fit, so neither")
+
+        TestSupport.expectEqual(InstantPlan.parse("open Notes and click New Note")?.count, 2)
+        TestSupport.expect(InstantPlan.parse("open Notes and write a poem") == nil, "needs the model")
+        TestSupport.expect(InstantPlan.parse("click New Note") == nil, "one step has its own way")
+
+        let second = ScreenScaling(pointSize: CGSize(width: 1000, height: 500), imageSize: CGSize(width: 500, height: 250), origin: CGPoint(x: -1000, y: 100))
+        TestSupport.expectEqual(second.screenPoint(fromImage: CGPoint(x: 50, y: 25)), CGPoint(x: -900, y: 150))
+        TestSupport.expectEqual(second.imagePoint(fromScreen: CGPoint(x: -900, y: 150)), CGPoint(x: 50, y: 25))
+        TestSupport.expectEqual(second.screenPoint(fromImage: CGPoint(x: 9999, y: 0)).x, -1)
+
+        var settle = ScreenSettle(before: [10, 10])
+        TestSupport.expect(!settle.isReady([10, 10], elapsed: 0.05, least: 0.15), "first look")
+        TestSupport.expect(!settle.isReady([90, 10], elapsed: 0.1, least: 0.15), "still changing")
+        TestSupport.expect(settle.isReady([90, 10], elapsed: 0.12, least: 0.15), "changed, then still")
+        TestSupport.expect(settle.isReady([1, 1], elapsed: 0.7, least: 0.15), "a video never settles")
+
+        let shapes: [String: Any] = ["shapes": [["kind": "circle", "x": 50, "y": 25, "width": 10, "height": 10],
+                                                ["kind": "virus", "x": 1, "y": 1], ["kind": "note", "x": 1, "y": 1]]]
+        let drawn = ScreenDrawing.parse(shapes, scaling: second)
+        TestSupport.expectEqual(drawn?.count, 1)
+        TestSupport.expectEqual(drawn?.first?.rect, CGRect(x: -900, y: 150, width: 20, height: 20))
+        TestSupport.expect(ScreenDrawing.parse([:], scaling: second) == nil, "no shapes")
+        TestSupport.expect(ScreenDrawing.isClear("Clear the drawings.") && !ScreenDrawing.isClear("delete all notes"), "only drawings")
+    }
+
+    private static func testPrivacyMask() {
+        let apps = PrivacyRules.list(PrivacyRules.usual)
+        TestSupport.expect(PrivacyRules.isPrivate(app: "1Password 7", title: "", apps: apps, titles: []), "a version of it")
+        TestSupport.expect(!PrivacyRules.isPrivate(app: "Notes", title: "Passwords", apps: apps, titles: []), "only the app's name")
+        TestSupport.expect(PrivacyRules.isPrivate(app: "Safari", title: "Example Bank – Sign in", apps: [], titles: ["example bank"]), "by title")
+
+        let hidden = PrivacyRules.Window(rect: CGRect(x: 0, y: 0, width: 50, height: 50), isPrivate: true, isSolid: true)
+        let front = PrivacyRules.Window(rect: CGRect(x: 0, y: 0, width: 100, height: 100), isPrivate: false, isSolid: true)
+        TestSupport.expect(PrivacyRules.covers(CGPoint(x: 10, y: 10), [hidden, front]), "on top")
+        TestSupport.expect(!PrivacyRules.covers(CGPoint(x: 10, y: 10), [front, hidden]), "behind another window")
+
+        // White picture, private window top left: black there, untouched elsewhere and under a window in front.
+        let scaling = ScreenScaling(pointSize: CGSize(width: 100, height: 100), imageSize: CGSize(width: 100, height: 100))
+        func pixel(_ windows: [PrivacyRules.Window], _ x: Int, _ y: Int) -> UInt8 {
+            var pixels = [UInt8](repeating: 255, count: 100 * 100 * 4)
+            pixels.withUnsafeMutableBytes { bytes in
+                let context = CGContext(data: bytes.baseAddress, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400,
+                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                PrivacyRules.mask(windows, in: context, scaling: scaling)
+            }
+            return pixels[(y * 100 + x) * 4]
+        }
+        TestSupport.expectEqual(pixel([hidden, front], 25, 25), 0)
+        TestSupport.expectEqual(pixel([hidden, front], 25, 75), 255)
+        TestSupport.expectEqual(pixel([front, hidden], 25, 25), 255)
     }
 
     private static func testWindowRestore() {

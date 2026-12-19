@@ -49,6 +49,20 @@ enum GuardCommand: Equatable {
     }
 }
 
+/// Runs beside Guard mode as its own small process. Force Quit has to stay possible, so if OpenClick
+/// vanishes while guarding, this turns the display off (which asks for your password, if you have macOS
+/// set that way) and sends the alert. Everything variable arrives as an argument, never as script.
+/// Arguments: OpenClick's process number, the alert address or "", the photo folder, the AppleScript, the words.
+enum GuardWatchdog {
+    static let script = """
+    while kill -0 "$1" 2>/dev/null; do sleep 1; done
+    pmset displaysleepnow
+    [ -n "$2" ] || exit 0
+    photo=$(find "$3" -name 'guard-*.jpg' -mmin -2 2>/dev/null | sort | tail -n 1)
+    exec osascript -e "$4" "$2" "$5" ${photo:+"$photo"}
+    """
+}
+
 /// The face numbers as they sit on disk: AES-GCM, so a copied or altered file is useless.
 enum FaceVault {
     static func seal(_ views: [[Float]], key: SymmetricKey) -> Data? {

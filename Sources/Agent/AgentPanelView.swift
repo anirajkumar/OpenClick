@@ -146,7 +146,11 @@ final class AgentWindowController {
 
     private func startTask(_ text: String) {
         let key = ComputerUseAgent.storedAPIKey()
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty else {
+            say(AppSettingsStorage.isLocked ? "I can't read your saved key. Quit OpenClick, open it again and allow it to use the Keychain."
+                : "Add your AI provider key in Settings first.")
+            return
+        }
         // A soft tick instead of saying "On it" before every task; results are still spoken.
         if !FastCommandParser.isFast(text) && !self.agent.isRunning {
             switch TalkMode.current() {
@@ -261,6 +265,7 @@ final class AgentWindowController {
     func startVoice() {
         let voice = VoiceCommandController.shared
         voice.isBusy = { [weak self] in (self?.agent.isRunning ?? false) || Speaker.shared.isSpeaking }
+        voice.canSteer = { [weak self] in (self?.agent.steerable ?? false) && !Speaker.shared.isSpeaking }
         TutorialGuide.shared.takeOver = { [weak self] topic in
             self?.agent.start(task: "Show me how to do this: " + topic, apiKey: ComputerUseAgent.storedAPIKey(),
                               model: ComputerUseAgent.storedModel())
@@ -275,6 +280,23 @@ final class AgentWindowController {
             if case .start(let silent) = GuardCommand.parse(WakeWord.strip(text)) {
                 self.stopForGuard()
                 GuardControl.shared.start(silent: silent)
+                return
+            }
+            if self.agent.isRunning {
+                let said = WakeWord.strip(text)
+                if Safety.isAsking, let yes = SystemCommand.answer(said) {
+                    if yes { Speaker.shared.say("Press Now on the card to confirm.") } else { Safety.decline() }
+                    return
+                }
+                switch TaskControl.parse(said) {
+                case .stop: self.agent.stop(); return
+                case .pause: if self.agent.pause() { return }
+                case .resume: if self.agent.steerable { self.agent.carryOn(); return }
+                case nil: break
+                }
+            }
+            if ScreenDrawings.shared.isShowing, ScreenDrawing.isClear(WakeWord.strip(text)) {
+                ScreenDrawings.shared.clear()
                 return
             }
             if let mode = BarMode.parse(WakeWord.strip(text)) {
@@ -303,6 +325,8 @@ final class AgentWindowController {
                 self.agent.start(task: "Guide me: " + lesson, apiKey: ComputerUseAgent.storedAPIKey(), model: ComputerUseAgent.storedModel())
                 return
             }
+            // Anything else said during a task changes it.
+            if !SystemControl.isWaiting, self.agent.tell(WakeWord.strip(text)) { return }
             // While a guide is open: "next", "back", "show me".
             if TutorialGuide.shared.isOpen, !SystemControl.isWaiting, let step = Tutorial.command(text) {
                 TutorialGuide.shared.perform(step)
@@ -729,11 +753,15 @@ struct AgentPanelView: View {
 
     private var composer: some View {
         HStack(spacing: 8) {
-            TextField("Ask or tell me what to do…", text: $task)
+            TextField(agent.isRunning ? "Tell me what to change…" : "Ask or tell me what to do…", text: $task)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, design: .rounded))
-                .disabled(agent.isRunning)
-                .onSubmit { if canRun && !agent.isRunning { run() } }
+                .onSubmit {
+                    guard canRun else { return }
+                    let changing = agent.isRunning
+                    run()
+                    if changing { task = "" }
+                }
             Button {
                 if agent.isRunning { agent.stop() } else { run() }
             } label: {
@@ -848,7 +876,6 @@ enum PermissionLinks {
 }
 
 
-/// Keys and voice. Keys are stored in the app's private 0600 settings file and sent only to their own provider.
 /// Settings: answer only to your voice, and step aside during calls.
 private struct VoiceIDFields: View {
     @AppStorage(VoiceID.enabledKey) private var onlyMe = true
@@ -866,7 +893,7 @@ private struct VoiceIDFields: View {
                 if known { Button("Forget my voice") { VoiceID.forget(); known = false; status = "Forgotten." } }
             }
             if known && VoiceID.isBroken {
-                Text("Your recording wasn’t clear, so it isn’t being used. Please learn your voice again.")
+                Text("Your recording wasn’t clear, so “Hey Click” answers nobody. Learn your voice again, or untick the box below.")
                     .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if known { Toggle("Answer only to my voice", isOn: $onlyMe).toggleStyle(.checkbox).font(.system(size: 12)) }
@@ -929,7 +956,7 @@ struct SettingsView: View {
     @State private var status = ""
     @ObservedObject private var remote = PhoneRemote.shared
     @AppStorage(PhoneRemote.enabledKey) private var remoteOn = false
-    @AppStorage(PhoneRemote.secureKey) private var remoteSecure = false
+    @AppStorage(PhoneRemote.secureKey) private var remoteSecure = true
     @AppStorage(PhoneRemote.nameKey) private var remoteName = "openclick"
     @AppStorage(PhoneRemote.screenKey) private var remoteScreen = false
     @AppStorage(MascotView.use3DKey) private var mascot3D = true
@@ -944,6 +971,9 @@ struct SettingsView: View {
     @AppStorage(SafetyRules.countdownKey) private var countdown = 10
     @AppStorage(SafetyRules.driveKey) private var allowControl = true
     @AppStorage(SafetyRules.toleranceKey) private var tolerance = "standard"
+    @AppStorage(ActionSpeed.key) private var actionSpeed = ActionSpeed.balanced.rawValue
+    @AppStorage(PrivacyRules.appsKey) private var privateApps = PrivacyRules.usual
+    @AppStorage(PrivacyRules.titlesKey) private var privateTitles = ""
     @State private var voices: [CloudVoice] = []
     @State private var voiceStatus = ""
 
@@ -1080,7 +1110,17 @@ struct SettingsView: View {
                 Text("Assistive").tag("assistive")
             }
             .pickerStyle(.segmented).font(.system(size: 12))
-            note("Moving the pointer this much stops a task.")
+            note("Moving the pointer this much pauses a task. Say “continue” to go on.")
+            Picker("Action speed", selection: $actionSpeed) {
+                ForEach(ActionSpeed.allCases, id: \.rawValue) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented).font(.system(size: 12))
+            note("Deliberate glides the pointer so you can follow. Fast clicks as soon as it arrives.")
+            Text("Private apps, separated by commas").font(.system(size: 12))
+            TextField("", text: $privateApps, axis: .vertical).textFieldStyle(.roundedBorder).font(.system(size: 12)).lineLimit(1...4)
+            Text("Private windows, by words in their title").font(.system(size: 12))
+            TextField("For example the name of your bank", text: $privateTitles).textFieldStyle(.roundedBorder).font(.system(size: 12))
+            note("These are blacked out in every screenshot, and the AI may not click or type in them. A website counts only while its tab is the one showing. Screenshots come from the screen you are working on, whichever it is.")
         }
     }
 
@@ -1246,6 +1286,10 @@ struct SettingsView: View {
                     Toggle("Secure connection (HTTPS)", isOn: Binding(get: { remoteSecure },
                                                                       set: { remoteSecure = $0; remote.restart() }))
                         .toggleStyle(.switch).labelsHidden()
+                }
+                if !remoteSecure {
+                    Text("Without it, anyone on this Wi-Fi could copy your secret link and control this Mac.")
+                        .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
                 if remoteSecure {
                     HStack {
