@@ -1,5 +1,6 @@
 // The little HTTP the phone remote speaks, and its safety checks. Mirrors the Mac's RemoteRequest.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
@@ -52,6 +53,41 @@ public record RemoteRequest(string Method, string Path, string Token, byte[] Bod
         var b = address.GetAddressBytes();
         if (b.Length != 4) return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
         return b[0] == 10 || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254) || (b[0] == 172 && b[1] is >= 16 and <= 31);
+    }
+}
+
+/// One device guessing the link is locked out for a minute, and none may hold many connections.
+public class RemoteDoor
+{
+    public const int MaxOpen = 12, MaxWrong = 10;
+    private readonly Dictionary<string, int> wrong = [], open = [];
+    private readonly Dictionary<string, DateTime> locked = [];
+
+    public bool IsLocked(string host, DateTime now) => locked.TryGetValue(host, out var until) && now < until;
+
+    public void Refused(string host, DateTime now)
+    {
+        if (wrong.Count > 500) wrong.Clear();
+        foreach (var old in locked.Where(l => l.Value <= now).Select(l => l.Key).ToList()) locked.Remove(old);
+        wrong[host] = wrong.GetValueOrDefault(host) + 1;
+        if (wrong[host] < MaxWrong) return;
+        wrong.Remove(host);
+        locked[host] = now.AddSeconds(60);
+    }
+
+    public void Welcomed(string host) => wrong.Remove(host);
+
+    public bool Enter(string host)
+    {
+        if (open.GetValueOrDefault(host) >= MaxOpen) return false;
+        open[host] = open.GetValueOrDefault(host) + 1;
+        return true;
+    }
+
+    public void Leave(string host)
+    {
+        if (open.GetValueOrDefault(host) > 1) open[host]--;
+        else open.Remove(host);
     }
 }
 

@@ -79,6 +79,8 @@ public partial class MainWindow : Window
         tour = new(voice);
         reminderClock.Tick += (_, _) => ClearReminder();
         StartPins();
+        _ = Saved();   // an old unfinished task is deleted
+        if (Settings.Unreadable) Note("Error: your settings file couldn't be read, so nothing will be saved over it. Close whatever has it open and restart.");
         ticker.Tick += (_, _) => Render();
         calendar = new(Remind);
         calendar.Alerts(Settings.Load().Alerts);
@@ -603,6 +605,8 @@ public partial class MainWindow : Window
 
     private async Task Run(string task)
     {
+        // A task that was just stopped gets a moment to finish before the next one starts.
+        for (var i = 0; i < 30 && running is { IsCancellationRequested: true }; i++) await System.Threading.Tasks.Task.Delay(100);
         if (running != null) return;
         task = WakeWord.Strip(task);
         if (task.Length == 0) return;
@@ -909,7 +913,9 @@ public partial class MainWindow : Window
                 desktop.Pointer += clicked => Later(() => { if (running == cancel && !cancel.IsCancellationRequested) follower.Ride(clicked); });
                 var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative,
                     approve: settings.AskFirst && settings.AllowControl ? Approve : null,
-                    teach: teaching ? Teach : null);
+                    teach: teaching ? Teach : null,
+                    approveOpen: settings.AskFirst ? (open, stop) => open.Name == "open_url" && SafetyRules.MayLeak(open.Target, task)
+                        ? Ask($"Open {SafetyRules.Host(open.Target)} with details in the address?", stop) : System.Threading.Tasks.Task.FromResult(true) : null);
                 reply = await Task.Run(() => agent.Run(task + (note ?? "") + (mail ? "\n\n" + email.Prompt : "") + (whatsApp ? "\n\n" + WhatsAppRequest.Rules : "") + facts, context, cancel.Token), cancel.Token);
                 Keep(task, reply);
             }
@@ -975,6 +981,15 @@ public partial class MainWindow : Window
     private async Task<bool> Approve(ComputerAction action, Scaling scaling, CancellationToken cancel)
     {
         if (Safety.Question(action, scaling) is not { } question) return true;
+        if (!await Ask(question, cancel)) return false;
+        // The screen may have changed while the card was up: the yes was for what was there.
+        if (Safety.Question(action, scaling) == question) return true;
+        Later(() => Note("Not done: the screen changed while waiting."));
+        return false;
+    }
+
+    private async Task<bool> Ask(string question, CancellationToken cancel)
+    {
         return await Dispatcher.InvokeAsync(async () =>
         {
             Note(question);

@@ -9,9 +9,12 @@ public record Unfinished(string Task, List<string> Done, DateTime At)
     {
         try
         {
-            return JsonSerializer.Deserialize<Unfinished>(File.ReadAllText(file)) is { } saved && now - saved.At < TimeSpan.FromHours(12) ? saved : null;
+            if (JsonSerializer.Deserialize<Unfinished>(File.ReadAllText(file)) is { } saved && now - saved.At < TimeSpan.FromHours(12)) return saved;
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        catch (JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        Clear(file);
+        return null;
     }
 
     public void Save(string file)
@@ -19,7 +22,8 @@ public record Unfinished(string Task, List<string> Done, DateTime At)
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, JsonSerializer.Serialize(this));
+            // The words it typed could be anything, so they never reach the disk.
+            File.WriteAllText(file, JsonSerializer.Serialize(this with { Done = Done.Select(AppLog.Clean).ToList() }));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // saving must not stop the task
     }

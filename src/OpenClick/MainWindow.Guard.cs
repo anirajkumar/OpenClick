@@ -40,6 +40,7 @@ public partial class MainWindow
     private DateTime lastTouch, lastAlert;
     private CancellationTokenSource? alerting;
     private int sent, unsent;
+    private Process? watchdog;
 
     private static string Photos => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenClick", "Guard");
 
@@ -50,6 +51,10 @@ public partial class MainWindow
         // Signing in to Windows proves it is you, however the lock happened.
         SessionSwitchEventHandler signedIn = (_, e) => { if (e.Reason == SessionSwitchReason.SessionUnlock) Later(() => { if (guarding) Welcome(); }); };
         SystemEvents.SessionSwitch += signedIn;
+        // A screen plugged in while guarding is covered too.
+        EventHandler screens = (_, _) => Later(() => { if (watching) { Uncover(); Cover(); } });
+        SystemEvents.DisplaySettingsChanged += screens;
+        Application.Current.Exit += (_, _) => SystemEvents.DisplaySettingsChanged -= screens;
         Application.Current.Exit += (_, _) => SystemEvents.SessionSwitch -= signedIn;
         ClearOldPhotos();
     }
@@ -103,8 +108,20 @@ public partial class MainWindow
         onPower = OnPower();
         ClearOldPhotos();
         Cover();
+        watchdog = Watchdog.Start(AlertAddress);
         SetThreadExecutionState(0x80000003);   // keep the PC and its screen awake
         watch.Start();
+    }
+
+    private void Uncover()
+    {
+        var was = watching;
+        watching = false;   // or the covers refuse to close
+        foreach (var window in covers) window.Close();
+        covers.Clear();
+        coverLine = null;
+        greeters.Clear();
+        watching = was;
     }
 
     private void Cover()
@@ -155,10 +172,11 @@ public partial class MainWindow
         // Task Manager must be usable: step out of its way.
         var topmost = FrontProcess() != "taskmgr";
         foreach (var window in covers) if (window.Topmost != topmost) window.Topmost = topmost;
-        if (hooks.Unlocking) return;
+        // The charger is watched even while the sign-in box is open.
         var power = OnPower();
         if (onPower && !power) Intruder();
         onPower = power;
+        if (hooks.Unlocking) return;
         if (looking || eye == null) return;
         looking = true;
         try
@@ -347,11 +365,10 @@ public partial class MainWindow
         alerting = null;
         watch.Stop();
         StopWake();
+        Watchdog.Dismiss(watchdog);
+        watchdog = null;
         guarding = watching = takingMessage = hooks.Guarding = hooks.Unlocking = false;
-        foreach (var window in covers) window.Close();
-        covers.Clear();
-        coverLine = null;
-        greeters.Clear();
+        Uncover();
         eye?.Dispose();
         eye = null;
         SetThreadExecutionState(0x80000000);

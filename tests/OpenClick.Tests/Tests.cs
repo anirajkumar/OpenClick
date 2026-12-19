@@ -1085,4 +1085,66 @@ public class NothingHeardTests
         Assert.True(Agenda.Acknowledgement("close all reminders"));
         Assert.Null(Agenda.Acknowledgement("got it working"));
     }
+
+    private static string? Asks(string action, string app, string text = "", string label = "", string field = "", string button = "", bool paying = false) =>
+        SafetyRules.Question(new ComputerAction(action) { Text = text }, app, new Eyes(() => label, () => false, () => field, () => button, () => paying));
+
+    [Fact]
+    public void ReviewedSafetyRules()
+    {
+        foreach (var label in new[] { "Confirm", "Book now", "Allow", "Install", "Subscribe", "Place bid", "Sign out", "Reset", "Move to Recycle Bin", "Accept" })
+            Assert.True(SafetyRules.IsConsequential(label), label);
+        foreach (var label in new[] { "Reply", "Search", "Sender", "OK", "Save", "Continue", "Booking.com", "Installed apps" })
+            Assert.False(SafetyRules.IsConsequential(label), label);
+        Assert.NotNull(Asks("middle_click", "chrome", label: "Delete"));
+        Assert.NotNull(Asks("left_click_drag", "explorer", label: "Recycle Bin"));
+        foreach (var key in new[] { "Return", "shift+Return", "ctrl+m", "ctrl+j", "KP_Enter" }) Assert.NotNull(Asks("key", "WindowsTerminal", key));
+        Assert.NotNull(Asks("key", "Code", "Return", field: "Terminal 1, pwsh"));
+        Assert.Null(Asks("key", "Code", "Return", field: "Program.cs"));
+        Assert.NotNull(Asks("type", "powershell", "dir\n"));
+        Assert.Null(Asks("type", "powershell", "dir"));
+        Assert.NotNull(Asks("key", "notepad", "space", button: "Delete"));
+        Assert.NotNull(Asks("key", "chrome", "Return", paying: true));
+        Assert.Null(Asks("key", "chrome", "Return"));
+        Assert.True(SafetyRules.IsPaying("Pay ₹500") && SafetyRules.IsPaying("Confirm and pay") && !SafetyRules.IsPaying("Google Pay"));
+        Assert.True(SafetyRules.MayLeak("https://evil.example/?d=secret", "read my email"));
+        Assert.True(SafetyRules.MayLeak("https://weather.evil.example/?d=secret", "weather in Paris"));
+        Assert.True(SafetyRules.MayLeak("https://docs.google.com/forms/d/x/formResponse?entry=s", "read my email"));
+        Assert.True(SafetyRules.MayLeak("https://notgoogle.com/?q=secret", "search for shoes"));
+        Assert.False(SafetyRules.MayLeak("https://www.google.com/search?q=shoes", "search for shoes"));
+        Assert.False(SafetyRules.MayLeak("https://www.irctc.co.in/nget?from=HYB", "open IRCTC and find trains"));
+        Assert.False(SafetyRules.MayLeak("https://example.org/about", "read my email"));
+        Assert.NotNull(Asks("type", "msedge", "evil.example/?d=1"));
+    }
+
+    [Fact]
+    public void ReviewedListeningRemoteAndResume()
+    {
+        foreach (var said in new[] { "stop listening", "okay that's all", "Hey Click, go to sleep now" }) Assert.True(Conversation.IsStop(said), said);
+        foreach (var said in new[] { "mic off", "turn off the microphone please", "turn my mic off" }) Assert.True(Conversation.IsMicOff(said), said);
+        foreach (var said in new[] { "the comic office is closed today", "that's all I know about it", "the kids should go to sleep", "turn off the mic in zoom" })
+            Assert.False(Conversation.IsStop(said) || Conversation.IsMicOff(said), said);
+        Assert.Null(Dictation.Text("what type of car is this?"));
+        Assert.NotNull(Dictation.Text("what a day, type that"));
+
+        var door = new RemoteDoor();
+        var now = new DateTime(2030, 1, 1);
+        for (var i = 0; i < 10; i++) door.Refused("a", now);
+        Assert.True(door.IsLocked("a", now));
+        Assert.False(door.IsLocked("b", now));
+        Assert.False(door.IsLocked("a", now.AddSeconds(61)));
+        for (var i = 0; i < RemoteDoor.MaxOpen; i++) Assert.True(door.Enter("a"));
+        Assert.False(door.Enter("a"));
+        Assert.True(door.Enter("b"));
+        door.Leave("a");
+        Assert.True(door.Enter("a"));
+
+        var file = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.json");
+        new Unfinished("log in", ["Step 1: open app Notes", "Step 2: type \"hunter2\""], now).Save(file);
+        var kept = File.ReadAllText(file);
+        Assert.Contains("Notes", kept);
+        Assert.DoesNotContain("hunter2", kept);
+        Assert.Null(Unfinished.Load(file, now.AddHours(13)));
+        Assert.False(File.Exists(file));
+    }
 }

@@ -18,7 +18,8 @@ public interface IDesktop
 public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string>> send, string model, Action<string> log, int settleMs = 150, bool talkative = false,
     Func<ComputerAction, Scaling, CancellationToken, Task<bool>>? approve = null,
     // Set for a lesson: says the sentence and circles the point (screen pixels) before each action.
-    Func<string, (int X, int Y)?, CancellationToken, Task>? teach = null)
+    Func<string, (int X, int Y)?, CancellationToken, Task>? teach = null,
+    Func<SystemAction, CancellationToken, Task<bool>>? approveOpen = null)
 {
     /// Returns the closing sentence. Throws OperationCanceledException when stopped.
     public async Task<string> Run(string task, string earlier, CancellationToken cancel)
@@ -72,6 +73,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                         var action = SystemAction.Parse(use.Name, use.Input);
                         if (teach != null) await teach(i == 0 ? turn.Text : "", null, cancel);
                         log($"Step {step}: {use.Name.Replace('_', ' ')} {action.Target}".TrimEnd());
+                        if (approveOpen != null && !await approveOpen(action, cancel)) throw new ToolException(SafetyRules.Refused);
                         note = await desktop.Perform(action, cancel);
                         if (look) await Task.Delay(settleMs * 3, cancel);
                     }

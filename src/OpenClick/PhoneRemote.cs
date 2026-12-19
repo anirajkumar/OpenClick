@@ -20,8 +20,7 @@ internal sealed class PhoneRemote : IDisposable
     private static readonly int[] Ports = [8766, 8767, 47615, 47616];
     private TcpListener? listener;
     private X509Certificate2? certificate;
-    private int failures;
-    private DateTime lockedUntil;
+    private readonly RemoteDoor door = new();
 
     public string Token { get; set; } = "";
     public string? Link { get; private set; }
@@ -63,11 +62,13 @@ internal sealed class PhoneRemote : IDisposable
     private async Task Serve(TcpClient client, X509Certificate2? secure)
     {
         using var held = client;
+        if (client.Client.RemoteEndPoint is not IPEndPoint from || !RemoteRequest.IsLocal(from.Address)) return;
+        var host = from.Address.ToString();
+        lock (door) if (!door.Enter(host)) return;
         // Don't let a silent connection linger.
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try
         {
-            if (client.Client.RemoteEndPoint is not IPEndPoint from || !RemoteRequest.IsLocal(from.Address)) return;
             Stream stream = client.GetStream();
             if (secure != null)
             {
@@ -85,7 +86,7 @@ internal sealed class PhoneRemote : IDisposable
                 data.Write(chunk, 0, read);
                 if (RemoteRequest.Parse(data.ToArray(), out request) == RemoteParse.Invalid) return;
             }
-            var (status, type, body) = await Answer(request);
+            var (status, type, body) = await Answer(request, host);
             var head = $"HTTP/1.1 {status}\r\nContent-Type: {type}\r\nContent-Length: {body.Length}\r\n"
                 + "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n";
             await stream.WriteAsync(Encoding.UTF8.GetBytes(head), limit.Token);
@@ -94,9 +95,10 @@ internal sealed class PhoneRemote : IDisposable
         }
         catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException
                                   or System.Security.Authentication.AuthenticationException) { }
+        finally { lock (door) door.Leave(host); }
     }
 
-    private async Task<(string, string, byte[])> Answer(RemoteRequest request)
+    private async Task<(string, string, byte[])> Answer(RemoteRequest request, string host)
     {
         static (string, string, byte[]) Text(string status, string text) => (status, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text));
         if (request is { Method: "GET", Path: "/" })
@@ -108,14 +110,14 @@ internal sealed class PhoneRemote : IDisposable
         }
         if (request.Method == "GET" && (request.Path.StartsWith("/apple-touch-icon") || request.Path is "/icon.png" or "/nono.wav" or "/favicon.ico"))
             return Text("404 Not Found", "");
-        lock (this)
+        lock (door)
         {
-            if (DateTime.UtcNow < lockedUntil || !RemoteRequest.Matches(request.Token, Token))
+            if (door.IsLocked(host, DateTime.UtcNow) || !RemoteRequest.Matches(request.Token, Token))
             {
-                if (++failures >= 10) { failures = 0; lockedUntil = DateTime.UtcNow.AddSeconds(60); }
+                door.Refused(host, DateTime.UtcNow);
                 return Text("403 Forbidden", "Wrong or old link.");
             }
-            failures = 0;
+            door.Welcomed(host);
         }
         return Handle == null ? Text("404 Not Found", "") : await Handle(request);
     }

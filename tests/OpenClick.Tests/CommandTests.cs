@@ -58,7 +58,7 @@ public class CommandTests
         Assert.Equal("See you at five", Dictation.Text("I asked you to type that message which I just dictated inside this chat", "See you at five"));
         Assert.Equal("See you at five", Dictation.Text("Please type it", "See you at five"));
         Assert.Equal("this is great", Dictation.Text("type this is great"));
-        Assert.Equal("What type of fan is it", Dictation.Text("What type of fan is it"));
+        Assert.Null(Dictation.Text("What type of fan is it"));
     }
 
     [Fact]

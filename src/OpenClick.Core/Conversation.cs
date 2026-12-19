@@ -17,15 +17,22 @@ public sealed class Conversation
     public void End() => Awake = false;
     public bool Idle(DateTime now) => Awake && now - last > IdleLimit;
 
-    public static readonly string[] MicOffPhrases = ["microphone off", "turn off the mic", "mic off"];
-    public static readonly string[] StopPhrases = ["stop listening", "go to sleep", "stop hands free", "that's all"];
+    /// "Stop listening" and "microphone off" count only as the whole thing said, so a sentence
+    /// that merely mentions them (or a video playing nearby) does nothing.
+    private static bool Whole(string said, string phrase)
+    {
+        var text = Regex.Replace(said.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
+        return Regex.IsMatch(text, $"^((ok|okay|please|now|and) )*({phrase})( (now|please|thanks|thank you|for now))*$");
+    }
 
     /// Turns the microphone off altogether; "stop listening" only ends the conversation.
-    public static bool IsMicOff(string said) =>
-        Regex.IsMatch(Regex.Replace(said.ToLowerInvariant(), "[^a-z0-9]+", " "), @"\b(microphone off|turn off the mic|turn off the microphone|turn the microphone off|mic off)\b");
+    public static bool IsMicOff(string said)
+    {
+        const string mic = "(mic|mike|microphone)";
+        return Whole(Command(said), $"{mic} off|turn off (the |my )?{mic}|turn (the |my )?{mic} off");
+    }
 
-    public static bool IsStop(string said) =>
-        Regex.IsMatch(Regex.Replace(said.ToLowerInvariant(), "[^a-z0-9]+", " "), @"\b(stop listening|go to sleep|stop hands free|that s all|thats all)\b");
+    public static bool IsStop(string said) => Whole(Command(said), "stop listening|go to sleep|stop hands free|that s all|thats all");
 
     /// The command in a sentence heard during a conversation: a repeated or leftover wake word goes.
     public static string Command(string said) =>

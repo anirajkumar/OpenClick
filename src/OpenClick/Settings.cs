@@ -31,7 +31,7 @@ internal sealed class Settings
     public Dictionary<string, string> Secrets { get; set; } = [];
     public string GuardAlertTo { get; set; } = "";
     public bool Remote { get; set; }
-    public bool RemoteSecure { get; set; }
+    public bool RemoteHttps { get; set; } = true;   // a new name, so everyone gets HTTPS once
     public bool RemoteScreen { get; set; }
     public bool Mascot3D { get; set; } = true;
     public bool Floating { get; set; }
@@ -68,8 +68,13 @@ internal sealed class Settings
     public static string ModelsFolder => InFolder("3D Models");
     public string DiagramBackground { get; set; } = "studio";
 
+    /// Set when the file exists but can't be read: it is then never written over.
+    [JsonIgnore]
+    public static bool Unreadable { get; private set; }
+
     public static Settings Load()
     {
+        Unreadable = false;
         try
         {
             var text = File.ReadAllText(Path_);
@@ -78,13 +83,23 @@ internal sealed class Settings
             if (text.Contains("\"Current\":")) settings.Save();
             return settings;
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (JsonException)
+        {
+            // Damaged: kept aside, not thrown away.
+            try { File.Move(Path_, Path_ + ".damaged", overwrite: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Unreadable = true; }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Unreadable = true; }
+        return new();
     }
 
     public void Save()
     {
+        if (Unreadable) return;
         Directory.CreateDirectory(Path.GetDirectoryName(Path_)!);
-        File.WriteAllText(Path_, JsonSerializer.Serialize(this));
+        File.WriteAllText(Path_ + ".tmp", JsonSerializer.Serialize(this));
+        File.Move(Path_ + ".tmp", Path_, overwrite: true);
     }
 
     public void SetKey(ProviderKind provider, string key) =>

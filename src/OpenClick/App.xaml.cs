@@ -14,6 +14,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is [Watchdog.Argument]) { Watchdog.Run(); Shutdown(); return; }
         single = new Mutex(true, "OpenClick.SingleInstance", out var first);
         if (!first)
         {

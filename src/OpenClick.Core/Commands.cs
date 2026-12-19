@@ -199,6 +199,9 @@ public static class Dictation
         static Match Find(string pattern, string text) => Regex.Match(text, pattern, RegexOptions.IgnoreCase);
         static string? Tidy(string text) => text.Trim() is { Length: > 0 } clean ? clean : null;
         if (!Find(@"\btype[ds]?\b", raw).Success || Find(Elsewhere, raw).Success) return null;
+        // "What type of car is this?" asks something; "what type of car is this, type that" still types.
+        if (Find(@"^\s*(?:hey click[\s,]+)?(?:what|which|who|how|why|is|are|do|does|tell me)\b", raw).Success
+            && !Find(@"\btype[ds]?\b", Regex.Replace(raw, @"\b(?:(?:what|which|blood)\s+types?|types?\s+of)\b", " ", RegexOptions.IgnoreCase)).Success) return null;
         // "type that": the words are the ones before it, or the ones you said a moment ago.
         var back = Find(@"\btyped?\s+(?:that|this|it|the same|what i (?:just )?(?:said|dictated))(?:\s+(?:message|sentence|question|text))?(?=\s*$|\s*[.,?!]|\s+(?:here|there|in|into|inside|on|which|please|now|for me)\b)", raw);
         if (back.Success) return Tidy(Regex.Replace(raw[..back.Index], @"\b" + LeadIn + "+$", "", RegexOptions.IgnoreCase)) ?? previous;

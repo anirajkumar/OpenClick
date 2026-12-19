@@ -1,6 +1,8 @@
 // Asks before the agent sends, deletes, pays or types a password. No answer in time means no.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,15 +21,33 @@ internal static class Safety
         Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var pid);
         var app = "";
         try { app = Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { }
-        return SafetyRules.Question(action, app, () => Read(() => Label(action, scaling), ""),
-            () => Read(() => AutomationElement.FocusedElement.Current.IsPassword, false));
+        var focused = () => AutomationElement.FocusedElement;
+        return SafetyRules.Question(action, app, new Eyes(
+            () => Read(() => Label(action, scaling), ""),
+            () => Read(() => focused().Current.IsPassword, false),
+            () => Read(() => focused().Current.Name, ""),
+            () => Read(() => EnterButton(), ""),
+            () => Read(() => Buttons(AutomationElement.FromHandle(Native.GetForegroundWindow())).Any(SafetyRules.IsPaying), false, 4000)));
+    }
+
+    private static IEnumerable<string> Buttons(AutomationElement window) => window
+        .FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))
+        .Cast<AutomationElement>().Select(b => b.Current.Name);
+
+    /// The focused button, or in a dialog (whose default button Enter presses) one that would matter.
+    private static string EnterButton()
+    {
+        var focused = AutomationElement.FocusedElement.Current;
+        if (focused.ControlType == ControlType.Button) return focused.Name;
+        var window = AutomationElement.FromHandle(Native.GetForegroundWindow());
+        return window.Current.ClassName == "#32770" ? Buttons(window).FirstOrDefault(SafetyRules.IsConsequential) ?? "" : "";
     }
 
     /// UI Automation can hang on a busy app, and elements vanish while being read.
-    private static T Read<T>(Func<T> get, T otherwise)
+    private static T Read<T>(Func<T> get, T otherwise, int wait = 1500)
     {
         var task = Task.Run(() => { try { return get(); } catch (Exception) { return otherwise; } });
-        return task.Wait(1500) ? task.Result : otherwise;
+        return task.Wait(wait) ? task.Result : otherwise;
     }
 
     private static string Label(ComputerAction action, Scaling scaling)

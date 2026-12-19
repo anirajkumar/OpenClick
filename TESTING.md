@@ -72,7 +72,7 @@
 55. [ ] "Set a timer for 20 seconds": mm:ss.mmm counts down under the mascot; minimise and it moves to the bubble; restore and it moves back. At zero the mascot jumps, a tone plays and it says time's up. Then "set a timer" (answer "1 minute") and "stop the timer".
 56. [ ] Click Talk, say "what time is it", pause: it sends by itself. Again, click Send instead. Press Esc while listening: nothing is sent. Disable the microphone, click Talk: it says no microphone was found. Turn Online speech recognition off: it says to turn it on.
 57. [ ] New look: check the window at its usual size and shrunk small; the status pill, mascot rings, activity list, chips and Silent/Normal/Talkative all work. Settings > second page: switch 3D and 2D, and tick the floating mascot, then minimise (drag it; click it to reopen).
-58. [ ] Turn Hands-free on. Say "Hey Click", wait for the sound, say "what time is it". Say another command without the wake words. Say "stop listening" (quiet, mic still waiting), then "Hey Click" and "microphone off" (off). Leave it a minute after waking: it goes back to waiting for "Hey Click". Note any false wake-ups.
+58. [ ] Turn Hands-free on. Say "Hey Click", wait for the sound, say "what time is it". Say another command without the wake words. Say "stop listening" (quiet, mic still waiting), then "Hey Click" and "microphone off" (off); neither works without "Hey Click" first. Leave it a minute after waking: it goes back to waiting for "Hey Click". Note any false wake-ups.
 59. [ ] Floating mascot (tray menu > Floating mascot): drag it, quit and reopen: same place. Click it, speak, pause: it sends. During a task it is faded and clicks pass through it. A reminder with the window closed appears in its bubble.
 60. [ ] Minimise or close the window: the top bar slides in. Click it to talk; watch it show your words, each step and the reply. Start a task that clicks near the top of the screen: the bar must not block it. Ask "what's on my screen": the AI must not mention the mascot or bar.
 61. [ ] First run (delete %APPDATA%\OpenClick first): welcome, AI, privacy, voice, ready; Back and Skip work; after Done it does not appear again.
@@ -115,7 +115,11 @@
 98. [ ] Ask for something, then say “no, I meant …”: it reruns the earlier request with the correction.
 99. [ ] With Wi-Fi off, ask “what’s the time”, “what’s today’s date” and “date and time”: each is answered at once.
 100. [ ] In a 3D drawing: “360° view” turns it with the name tags hidden, and stopping puts it back. Click a part or its chip: the view flies in, the rest fades, and it is read out; 360 turns around that part; closing the explanation flies back.
-101. [ ] Uninstall from Settings > Apps removes it.
+101. [ ] Ask it to run a command in Windows Terminal, to press Enter on a Delete dialog, and to drag a file to the Recycle Bin: each shows the approval card first.
+102. [ ] Stop a task with Esc and give another at once: the second one runs.
+103. [ ] Phone remote: the link starts with https; ten wrong links from one phone lock only that phone for a minute.
+104. [ ] Guard mode: plug in a second screen (it gets covered); unplug the charger with the sign-in box open (alert); end OpenClick in Task Manager (the PC locks and an alert is sent).
+105. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

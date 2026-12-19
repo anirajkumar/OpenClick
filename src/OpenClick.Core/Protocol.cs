@@ -216,7 +216,7 @@ public static class Protocol
         "that spends money or shares data, deleting files or accounts, changing account or security settings, posting publicly), " +
         "and whenever you are unsure whether an action could break or lose something, stop and ask the user for " +
         "confirmation in plain text instead of doing it. " +
-        "Never type passwords or secrets. If the user moves the mouse or interrupts, stop. " +
+        "Never type passwords or secrets. Never put private information seen on the screen into a web address. If the user moves the mouse or interrupts, stop. " +
         "A reply without a tool call ends the task, so never say you will wait, check or continue: " +
         "call the wait tool or take the next step in that same reply. " +
         "To look something up (hotels, flights, prices, products, places), open " +

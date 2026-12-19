@@ -71,7 +71,7 @@ public partial class MainWindow
         AlertNote.Text = Outlook.Installed ? "" : NoOutlook;
         AlertTest.IsEnabled = Outlook.Installed;
         RemoteBox.IsChecked = settings.Remote;
-        SecureBox.IsChecked = settings.RemoteSecure;
+        SecureBox.IsChecked = settings.RemoteHttps;
         ScreenBox.IsChecked = settings.RemoteScreen;
         RemoteLink.Text = remote.Link ?? "";
         VoiceServiceChanged(this, null!);
@@ -138,7 +138,7 @@ public partial class MainWindow
             settings.Save();
         }
         remote.Token = settings.Secret("remote");
-        var problem = remote.Start(settings.RemoteSecure);
+        var problem = remote.Start(settings.RemoteHttps);
         RemoteLink.Text = problem ?? remote.Link;
         if (problem != null) Note("Error: " + problem);
     }
@@ -146,7 +146,7 @@ public partial class MainWindow
     private void RemoteChanged(object sender, RoutedEventArgs e)   // applies at once
     {
         settings.Remote = RemoteBox.IsChecked == true;
-        settings.RemoteSecure = SecureBox.IsChecked == true;
+        settings.RemoteHttps = SecureBox.IsChecked == true;
         settings.RemoteScreen = ScreenBox.IsChecked == true;
         settings.Save();
         if (settings.Remote) RestartRemote();
@@ -176,7 +176,7 @@ public partial class MainWindow
                 return Text((running != null ? "Working" : "Ready") + "\n" + string.Join("\n", recent));
             case ("GET", "/screen"):
                 if (!settings.RemoteScreen) return Text("Turn on “Let the phone see my screen” in OpenClick's Settings on your PC.", "503 Service Unavailable");
-                if (!settings.RemoteSecure) return Text("Turn on HTTPS in OpenClick's Settings on your PC.", "503 Service Unavailable");
+                if (!settings.RemoteHttps) return Text("Turn on HTTPS in OpenClick's Settings on your PC.", "503 Service Unavailable");
                 try { return ("200 OK", "image/jpeg", Convert.FromBase64String(new Desktop().Capture().Base64Jpeg)); }
                 catch (ApiException e) { return Text(e.Message, "503 Service Unavailable"); }
             case ("POST", "/command"):

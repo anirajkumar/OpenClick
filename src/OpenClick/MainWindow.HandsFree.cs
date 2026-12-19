@@ -128,8 +128,6 @@ public partial class MainWindow
     {
         if (!waking) return;
         StopWake();
-        if (Conversation.IsMicOff(heard)) { MicOff(); return; }
-        if (Conversation.IsStop(heard)) { Hush(); Answer("Okay, going quiet."); return; }
         tucked = false;
         SystemSounds.Asterisk.Play();
         talk.Wake(DateTime.UtcNow);
