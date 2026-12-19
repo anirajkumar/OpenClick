@@ -5,6 +5,14 @@ enum GuardCommand: Equatable {
     case start(silent: Bool)
     case stop
 
+    /// While guarding, any short "… I'm back" asks to unlock: the wake word is often misheard,
+    /// and Touch ID still decides.
+    static func isReturn(_ raw: String) -> Bool {
+        let text = raw.lowercased().replacingOccurrences(of: "’", with: "'")
+        return parse(raw) == .stop || text.split(separator: " ").count <= 8
+            && text.range(of: #"\b((i'?m|i am) back|unlock|stop (the )?(guard|guarding|watching))\b"#, options: .regularExpression) != nil
+    }
+
     static func parse(_ raw: String) -> GuardCommand? {
         var text = raw.lowercased().replacingOccurrences(of: "’", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
@@ -31,6 +39,19 @@ enum GuardCommand: Equatable {
                 || matches("((start|turn on|switch on|enable|activate) )?(the )?((silent |spy )guard( mode)?|guard mode|spy mode)\(tail)")
         else { return nil }
         return .start(silent: text.range(of: #"\b(silent|silently|quietly|secretly|spy)\b"#, options: .regularExpression) != nil)
+    }
+}
+
+/// Is this the owner? The limit comes from how much your own learned views differ from each other.
+enum FaceMatch {
+    static func limit(_ nearest: [Float]) -> Float? {
+        guard nearest.count >= 5 else { return nil }
+        return nearest.sorted()[(nearest.count - 1) * 9 / 10] * 1.25
+    }
+
+    static func isOwner(_ distances: [Float], limit: Float) -> Bool {
+        let close = distances.sorted().prefix(2)
+        return close.count == 2 && close.reduce(0, +) / 2 <= limit
     }
 }
 

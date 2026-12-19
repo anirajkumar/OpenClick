@@ -821,6 +821,7 @@ private struct GuardFields: View {
     var close: () -> Void
     @AppStorage(GuardControl.alertKey) private var alertTo = ""
     @State private var status = ""
+    @State private var knowsFace = OwnerFace.isLearned
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -838,6 +839,17 @@ private struct GuardFields: View {
                 Button("Guard now") { close(); VoiceCommandController.shared.onCommand?("guard my laptop") }
                 Button("Silent guard") { close(); VoiceCommandController.shared.onCommand?("silent guard") }
             }
+            HStack {
+                Button(knowsFace ? "Learn my face again" : "Learn my face") {
+                    Task { @MainActor in
+                        status = await OwnerFace.learn { status = $0 }
+                        knowsFace = OwnerFace.isLearned
+                    }
+                }
+                if knowsFace { Button("Forget my face") { OwnerFace.forget(); knowsFace = false; status = "Forgotten." } }
+            }
+            Text("So it greets you instead of asking a stranger’s questions. It stays on this Mac, and you still unlock with Touch ID.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !status.isEmpty { Text(status).font(.system(size: 11)).foregroundStyle(.secondary) }
         }
     }

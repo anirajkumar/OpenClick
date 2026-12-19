@@ -36,6 +36,8 @@ final class GuardControl: ObservableObject {
     private var lastAlert = Date.distantPast
     private var lastTouch = Date.distantPast
     private var onPower = false
+    private var wasAway = false
+    private var lastPrompt = Date.distantPast
     private var wasHandsFree = false
     private var unlocking = false
     private var visitors = 0, touches = 0, sent = 0, failed = 0
@@ -94,6 +96,8 @@ final class GuardControl: ObservableObject {
         camera.start()
         watching = true
         presence = Presence()
+        wasAway = false
+        lastPrompt = .distantPast
         pointerTravel = 0
         lastAlert = .distantPast
         onPower = Self.isOnPower()
@@ -156,7 +160,9 @@ final class GuardControl: ObservableObject {
         let power = Self.isOnPower()
         if onPower && !power { touched() }
         onPower = power
+        if camera?.seesFace == false { wasAway = true }
         guard let camera, presence.look(face: camera.seesFace) else { return }
+        if recognisesOwner { welcomeOwner(); return }
         visitors += 1
         if silent {
             report("Someone is at your Mac.")
@@ -166,6 +172,17 @@ final class GuardControl: ObservableObject {
         }
     }
 
+    /// You, back after stepping out of view (not still sitting there from the countdown).
+    private var recognisesOwner: Bool {
+        wasAway && camera?.isOwner == true && Date().timeIntervalSince(lastPrompt) > 60
+    }
+
+    private func welcomeOwner() {
+        lastPrompt = Date()
+        unlock()
+        if !silent { say("Welcome back, \(owner). Touch the sensor to unlock.") }
+    }
+
     private func listen() {
         let voice = VoiceCommandController.shared
         if !voice.handsFree || voice.sleeping { voice.resume() }
@@ -173,6 +190,7 @@ final class GuardControl: ObservableObject {
 
     private func touched() {
         guard Date().timeIntervalSince(lastTouch) > 20 else { return }
+        if recognisesOwner { welcomeOwner(); return }
         lastTouch = Date()
         touches += 1
         caught = touches
@@ -210,7 +228,7 @@ final class GuardControl: ObservableObject {
 
     /// Everything heard or typed while guarding ends here.
     func heard(_ text: String) {
-        if GuardCommand.parse(text) == .stop { unlock(); return }
+        if GuardCommand.isReturn(text) { unlock(); return }
         guard watching, !silent, GuardText.isMessage(text) else { return }
         messages.append(text)
         say("Thank you. I'll pass that on.")
@@ -319,13 +337,28 @@ final class GuardControl: ObservableObject {
 }
 
 /// The camera, looked at about once a second for a face. Nothing is recorded.
-private final class GuardCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+final class GuardCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "openclick.guard.camera")
     private let lock = NSLock()
     private var frame: CVPixelBuffer?
     private var face = false
+    private var box = CGRect.zero
+    private var matches = 0
+    private let known = OwnerFace.load()
+    private lazy var limit = FaceMatch.limit(known.indices.compactMap { i in
+        OwnerFace.distances(known[i], to: known.enumerated().filter { $0.offset != i }.map(\.element)).min()
+    })
     private var lookedAt = Date.distantPast
+
+    /// Two looks in a row that match your learned face.
+    var isOwner: Bool { lock.lock(); defer { lock.unlock() }; return matches >= 2 }
+
+    /// The one face in view right now, described.
+    func faceNow() -> VNFeaturePrintObservation? {
+        lock.lock(); let (pixels, box) = (face && self.box != .zero ? frame : nil, self.box); lock.unlock()
+        return pixels.flatMap { OwnerFace.describe($0, box: box) }
+    }
 
     var seesFace: Bool { lock.lock(); defer { lock.unlock() }; return face }
 
@@ -350,9 +383,17 @@ private final class GuardCamera: NSObject, AVCaptureVideoDataOutputSampleBufferD
         lookedAt = Date()
         let request = VNDetectFaceRectanglesRequest()
         try? VNImageRequestHandler(cvPixelBuffer: pixels).perform([request])
+        let faces = request.results ?? []
+        // Only a face on its own can be you: with company, everyone is a visitor.
+        var mine = false
+        if faces.count == 1, let limit, let view = OwnerFace.describe(pixels, box: faces[0].boundingBox) {
+            mine = FaceMatch.isOwner(OwnerFace.distances(view, to: known), limit: limit)
+        }
         lock.lock(); defer { lock.unlock() }
         frame = pixels
-        face = !(request.results ?? []).isEmpty
+        face = !faces.isEmpty
+        box = faces.count == 1 ? faces[0].boundingBox : .zero
+        matches = mine ? matches + 1 : 0
     }
 
     /// The latest frame as a JPEG only you can read.

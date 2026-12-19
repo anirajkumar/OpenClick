@@ -1097,6 +1097,14 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(GuardText.sendProblem("execution error: Access not allowed. (-10003)").contains("(-10003)"), "code shown")
         TestSupport.expectEqual(GuardText.firstName("A Niraj Kumar"), "Niraj")
         TestSupport.expectEqual(GuardText.summary(visitors: 1, touches: 0, messages: 0, failed: 1), "Welcome back. 1 visitor. 1 alert could not be sent.")
+        for said in ["it's me I'm back", "Fake click I'm back", "hey quick I am back"] {
+            TestSupport.expect(GuardCommand.isReturn(said), said)
+        }
+        TestSupport.expect(!GuardCommand.isReturn("please tell him the parcel is here and I am back on Monday morning"), "a message")
+        TestSupport.expectEqual(FaceMatch.limit([1, 1, 2, 2, 4]), 2.5)
+        TestSupport.expect(FaceMatch.limit([1]) == nil, "too few views")
+        TestSupport.expect(FaceMatch.isOwner([9, 2, 3], limit: 2.5), "two close views")
+        TestSupport.expect(!FaceMatch.isOwner([9, 1, 8], limit: 2.5), "one lucky view is not enough")
         TestSupport.expect(!GuardText.isMessage("No thanks."), "declined")
         TestSupport.expectEqual(GuardText.summary(visitors: 2, touches: 0, messages: 1), "Welcome back. 2 visitors, 1 message.")
     }

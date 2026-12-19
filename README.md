@@ -78,7 +78,7 @@ Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings)
 
 Say "guard my laptop" or "keep an eye on my laptop", and after ten seconds OpenClick covers the screen and watches through the camera. It greets whoever turns up, offers to take a message, and warns anyone who touches the keyboard or trackpad or unplugs the charger. "Silent guard" keeps the screen black, says nothing and takes photos. Say "Hey Click, I'm back" (or press "Owner: unlock"), then confirm with Touch ID or your Mac password.
 
-Faces are detected on your Mac. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works. Secretly photographing people is restricted in some places.
+Faces are detected on your Mac. "Learn my face" in Settings lets it greet you by name and go straight to Touch ID; this is a convenience, not security, and only numbers describing your face are stored, on this Mac. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works. Secretly photographing people is restricted in some places.
 
 ## Email and messages
 
