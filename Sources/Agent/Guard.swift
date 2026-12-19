@@ -11,6 +11,10 @@ enum GuardCommand: Equatable {
             .replacingOccurrences(of: #"^((hey click|ok|okay|now|please|can you|could you|click|so|and|just)\b[,. ]*)+"#, with: "", options: .regularExpression)
         // "I'm stepping out for a while, just keep an eye on my laptop".
         text = text.replacingOccurrences(of: #"^(i'?m|i am|i'?ll be|i will be|i have to|i need to|i'?ve got to)\b[a-z' ]*\b(away|out|off|break|leaving|lunch|moment|minute|while)\b.*?(?=\b((silently|quietly|secretly) )?(guard|protect|watch|keep (an |a )?eye)\b)"#, with: "", options: .regularExpression)
+        // Speech often writes "watch my laptop" as "what's my laptop"; only with a "while I'm away" after it.
+        text = text.replacingOccurrences(of: #"^what'?s (?=(my|the|this) (laptop|mac|computer) (while|until|till) i)"#, with: "watch ", options: .regularExpression)
+        // "Guard my laptop" is often heard as "guide my laptop", which means nothing else.
+        text = text.replacingOccurrences(of: #"^(guide|god|card) (?=(my|the|this) (laptop|mac|computer)\b)"#, with: "guard ", options: .regularExpression)
         func matches(_ pattern: String) -> Bool { text.range(of: "^(\(pattern))$", options: .regularExpression) != nil }
         let mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)"
         if matches("(stop|end|exit|turn off|switch off|disable) (the )?(\(mode)|watching( my (laptop|mac|computer))?)")
@@ -18,7 +22,12 @@ enum GuardCommand: Equatable {
             || matches("i have returned|stand down|(stop|end) ((the |your )?(watchman( (role|mode|duty))?|watch( duty)?))") { return .stop }
         let thing = "(my |the |this )?(laptop|mac ?book|mac|computer|desk)"
         let tail = "( (silently|quietly|secretly|please|for me|in silent mode|in spy mode|for (a )?(while|bit|moment|few minutes)|(while|until|till) i[' a-z]*))*"
-        guard matches("((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) \(thing)\(tail)")
+        // However it is put, "watch my laptop" plus a word about leaving means guard, unless it is a question.
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        let leaving = has(#"\b(guard|protect|watch( over)?|keep (an |a )?eye on) \#(thing)\b(?! (usage|use|screen|video|time))"#)
+            && has(#"\b(away|stepping|leaving|gone|lunch|break|out|back)\b"#)
+            && !has(#"^(how|why|what|when|did|do|does|were|are|is|was|don'?t|stop)\b"#)
+        guard leaving || matches("((silently|quietly|secretly) )?(guard|protect|watch( over)?|keep (an |a )?eye on) \(thing)\(tail)")
                 || matches("((start|turn on|switch on|enable|activate) )?(the )?((silent |spy )guard( mode)?|guard mode|spy mode)\(tail)")
         else { return nil }
         return .start(silent: text.range(of: #"\b(silent|silently|quietly|secretly|spy)\b"#, options: .regularExpression) != nil)
@@ -50,10 +59,13 @@ enum GuardText {
     }
 
     static func greeting(owner: String) -> String {
-        "Hi, \(owner.isEmpty ? "the owner" : owner) can't come to the laptop right now. Can I take a message?"
+        "Excuse me, what's up? I'm on watch for \(owner.isEmpty ? "the owner" : owner), so do you have a message?"
     }
 
-    static let warning = "Please don't touch this laptop. I've taken a photo and I'm letting the owner know."
+    /// Only says the owner is being told when there is somewhere to send it.
+    static func warning(alerting: Bool) -> String {
+        "Whoa, hands off! Say cheese, \(alerting ? "your photo is going to the owner" : "I've taken your photo")."
+    }
 
     /// What to tell you when Messages refuses, from the script's error output.
     static func sendProblem(_ output: String) -> String {

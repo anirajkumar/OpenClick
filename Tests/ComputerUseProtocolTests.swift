@@ -1061,10 +1061,16 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(GuardCommand.parse("Guard my laptop."), .start(silent: false))
         TestSupport.expectEqual(GuardCommand.parse("Hey Click, keep an eye on my Laptop"), .start(silent: false))
         for said in ["I'm stepping out for a while just keep an eye on my laptop", "Click keep an eye on my laptop while I am stepping away for a while",
-                     "I am going for lunch, so please watch my laptop until I get back"] {
+                     "I am going for lunch, so please watch my laptop until I get back",
+                     "What's my laptop while I'm going away now",
+                     "Watch my laptop I'm I'm going away", "Guide my laptop", "Watch my laptop I will be back"] {
             TestSupport.expectEqual(GuardCommand.parse(said), .start(silent: false))
         }
         TestSupport.expect(GuardCommand.parse("I need to protect my laptop") == nil, "not stepping away")
+        TestSupport.expect(GuardCommand.parse("what's my laptop model") == nil, "a real question")
+        TestSupport.expect(GuardCommand.parse("guide me through my laptop settings") == nil, "a tutorial")
+        TestSupport.expect(GuardCommand.parse("how do I protect my laptop when I'm away") == nil, "asking how")
+        TestSupport.expect(GuardCommand.parse("don't watch my laptop when I step out") == nil, "told not to")
         TestSupport.expect(GuardCommand.parse("So while I was away you were keeping an eye on my laptop") == nil, "a question about it")
         TestSupport.expectEqual(GuardCommand.parse("silently guard my Mac"), .start(silent: true))
         TestSupport.expectEqual(GuardCommand.parse("start spy mode"), .start(silent: true))

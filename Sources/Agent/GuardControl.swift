@@ -18,6 +18,9 @@ final class GuardControl: ObservableObject {
     @Published private(set) var armed = false
     @Published private(set) var silent = false
     @Published private(set) var line = ""
+    @Published private(set) var countdown = 0
+    @Published private(set) var caught = 0
+    private var badge: NSPanel?
 
     private var watching = false
     private var camera: GuardCamera?
@@ -49,7 +52,7 @@ final class GuardControl: ObservableObject {
         guard !armed else { return }
         armed = true
         self.silent = silent
-        visitors = 0; touches = 0; sent = 0; failed = 0; messages = []
+        visitors = 0; touches = 0; caught = 0; sent = 0; failed = 0; messages = []
         starting = Task {
             let camera = GuardCamera()
             guard await AVCaptureDevice.requestAccess(for: .video), camera.prepare() else {
@@ -59,10 +62,31 @@ final class GuardControl: ObservableObject {
             }
             let note = alertTo == nil ? " There's no number for alerts yet, so I'll only keep photos." : ""
             say("\(silent ? "Silent guard" : "Guard mode") starts in ten seconds.\(note)")
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard !Task.isCancelled else { return }
+            showCountdown()
+            for left in stride(from: 10, to: 0, by: -1) {
+                countdown = left
+                NSSound(named: left > 3 ? "Tink" : "Ping")?.play()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            badge?.close(); badge = nil
             arm(camera)
         }
+    }
+
+    /// A big number in the middle of the screen that doesn't get in your way.
+    private func showCountdown() {
+        let screen = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let panel = NSPanel(contentRect: NSRect(x: screen.midX - 130, y: screen.midY - 130, width: 260, height: 260),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .screenSaver
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.ignoresMouseEvents = true
+        panel.contentView = NSHostingView(rootView: GuardCountdown(control: self))
+        panel.orderFrontRegardless()
+        badge = panel
     }
 
     private func arm(_ camera: GuardCamera) {
@@ -151,7 +175,8 @@ final class GuardControl: ObservableObject {
         guard Date().timeIntervalSince(lastTouch) > 20 else { return }
         lastTouch = Date()
         touches += 1
-        if !silent { say(GuardText.warning) }
+        caught = touches
+        if !silent { say(GuardText.warning(alerting: alertTo != nil)) }
         report("Someone touched your Mac.")
     }
 
@@ -232,6 +257,7 @@ final class GuardControl: ObservableObject {
         starting?.cancel(); alerting?.cancel(); alerting = nil
         touching?.cancel(); touching = nil
         timer?.invalidate(); timer = nil
+        badge?.close(); badge = nil
         if let events { NSEvent.removeMonitor(events) }
         events = nil
         camera?.stop(); camera = nil
@@ -348,24 +374,71 @@ private final class CoverWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
-private struct GuardCover: View {
+private struct GuardCountdown: View {
     @ObservedObject var control: GuardControl
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.black.opacity(0.82))
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 10).padding(14)
+            Circle().trim(from: 0, to: Double(control.countdown) / 10)
+                .stroke(PanelStyle.gradient, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .rotationEffect(.degrees(-90)).padding(14)
+                .animation(.linear(duration: 1), value: control.countdown)
+            VStack(spacing: 0) {
+                Image(systemName: control.silent ? "eye.slash.fill" : "eye.fill").font(.system(size: 22))
+                Text("\(control.countdown)").font(.system(size: 90, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text("ARMING").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(4).opacity(0.7)
+            }
+            .foregroundStyle(.white)
+        }
+    }
+}
+
+struct GuardCover: View {
+    @ObservedObject var control: GuardControl
+    @State private var pulse = false
 
     var body: some View {
         VStack(spacing: 24) {
             if !control.silent {
-                MascotView(size: 160, mood: "happy")
+                Label("GUARD MODE", systemImage: "shield.lefthalf.filled")
+                    .font(.system(size: 15, weight: .heavy, design: .rounded)).tracking(6)
+                    .foregroundStyle(PanelStyle.gradient)
+                TimelineView(.periodic(from: .now, by: 1)) { time in
+                    Text(time.date, format: .dateTime.hour().minute().second())
+                        .font(.system(size: 54, weight: .thin, design: .rounded)).monospacedDigit()
+                }
+                ZStack {   // radar rings
+                    ForEach(0..<3, id: \.self) { ring in
+                        Circle().stroke(PanelStyle.gradient, lineWidth: 2)
+                            .frame(width: 170, height: 170)
+                            .scaleEffect(pulse ? 2 : 1).opacity(pulse ? 0 : 0.8)
+                            .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(ring) * 0.8), value: pulse)
+                    }
+                    MascotView(size: 160, mood: control.caught > 0 ? "sad" : "happy")
+                }
+                .frame(height: 340)
                 Text(control.line)
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .multilineTextAlignment(.center).frame(maxWidth: 700)
-                Text("This laptop is being watched by its camera.")
-                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Circle().fill(Color.red).frame(width: 9, height: 9).opacity(pulse ? 1 : 0.2)
+                        .animation(.easeInOut(duration: 0.8).repeatForever(), value: pulse)
+                    Text(control.caught > 0 ? "\(control.caught) caught touching · camera on" : "Camera on. Smile.")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(.secondary)
+                }
             }
             Button("Owner: unlock") { control.unlock() }
                 .buttonStyle(.plain).foregroundStyle(.white.opacity(control.silent ? 0.25 : 0.6))
         }
         .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        .background {
+            if control.silent { Color.black }
+            else { RadialGradient(colors: [Color(red: 0.14, green: 0.07, blue: 0.18), .black], center: .center, startRadius: 50, endRadius: 800) }
+        }
+        .onAppear { pulse = true }
     }
 }
