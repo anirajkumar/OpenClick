@@ -1,8 +1,10 @@
+import CryptoKit
 import Foundation
 
 enum ComputerUseProtocolTests {
     static func run() {
         testScaling()
+        testHistory()
         testActionParsing()
         testResponseParsing()
         testRequestShape()
@@ -725,7 +727,10 @@ enum ComputerUseProtocolTests {
         memory.record(task: "play music", result: "Playing.", day: "2026-01-02")
         TestSupport.expect(memory.toCompact(today: "2026-01-02")?.contains("open notes") == true, "older days only")
         TestSupport.expect(memory.toCompact(today: "2026-01-02")?.contains("play music") == false, "today stays")
-        memory.compacted("Uses Notes.", today: "2026-01-02")
+        memory.compacted("Uses Notes.", folded: memory.foldable(today: "2026-01-02"))
+        var long = Memory()
+        for i in 0..<31 { long.record(task: "task \(i)", result: "ok", day: "2026-01-02") }
+        TestSupport.expectEqual(long.foldable(today: "2026-01-02").count, 21)
         TestSupport.expect(memory.recent.count == 1 && memory.context(includeRecent: true).contains("Uses Notes.")
             && !memory.context(includeRecent: false).contains("Uses Notes."), "summarised")
         TestSupport.expect(memory.toCompact(today: "2026-01-02") == nil, "once a day")
@@ -761,6 +766,19 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(CameraRequest.wantsVideo("watch me and tell me what am I doing") && !CameraRequest.wantsVideo("what am I holding"), "video only for movement")
         TestSupport.expect(CameraRequest.isClose("close the camera") && CameraRequest.isClose("Stop watching me.") && !CameraRequest.isClose("close safari"), "close")
         TestSupport.expect(!CameraRequest.isAboutView("open notes") && !CameraRequest.isAboutView("remind me to stretch") && !CameraRequest.isAboutView("tell me a joke"), "other commands pass")
+    }
+
+    private static func testHistory() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("history-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: file) }
+        AppLog.write("heard", "open notes", to: file, enabled: true)
+        AppLog.write("said", "Done.", to: file, enabled: true)
+        AppLog.write("heard", "find a hotel", to: file, enabled: true)
+        let talks = History.talks(from: file)
+        TestSupport.expectEqual(talks.map(\.ask), ["open notes", "find a hotel"])
+        TestSupport.expectEqual(talks[0].replies, ["Done."])
+        History.delete([talks[0]], from: file)
+        TestSupport.expectEqual(History.talks(from: file).map(\.ask), ["find a hotel"])
     }
 
     private static func testLogAndChat() {
@@ -1098,10 +1116,33 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(GuardText.sendProblem("execution error: Access not allowed. (-10003)").contains("(-10003)"), "code shown")
         TestSupport.expectEqual(GuardText.firstName("A Niraj Kumar"), "Niraj")
         TestSupport.expectEqual(GuardText.summary(visitors: 1, touches: 0, messages: 0, failed: 1), "Welcome back. 1 visitor. 1 alert could not be sent.")
-        for said in ["it's me I'm back", "Fake click I'm back", "hey quick I am back"] {
+        for said in ["it's me I'm back", "Fake click I'm back", "hey quick I am back", "Hey click I back", "he click am back"] {
             TestSupport.expect(GuardCommand.isReturn(said), said)
         }
         TestSupport.expect(!GuardCommand.isReturn("please tell him the parcel is here and I am back on Monday morning"), "a message")
+        TestSupport.expect(!GuardCommand.isReturn("ask him to call me back"), "a call-back request")
+        TestSupport.expect(!GuardCommand.isReturn("I will be back at five"), "a visitor leaving")
+        let key = SymmetricKey(size: .bits256)
+        let sealed = FaceVault.seal([[1, 2]], key: key)!
+        TestSupport.expectEqual(FaceVault.open(sealed, key: key), [[1, 2]])
+        TestSupport.expect(FaceVault.open(sealed, key: SymmetricKey(size: .bits256)) == nil, "another key")
+        TestSupport.expect(UnfinishedReply.matches("The results are still blank. I'll wait a few more seconds for them."), "only announced")
+        TestSupport.expect(!UnfinishedReply.matches("The top three are A, B and C. Shall I open one, or let me check prices?"), "asks you")
+        TestSupport.expect(!UnfinishedReply.matches("Done, your note is saved."), "finished")
+        for said in ["They have loaded now I think", "They have I think", "ok it is showing now", "what about the second one"] {
+            TestSupport.expect(FollowUp.matches(said), said)
+        }
+        TestSupport.expect(!FollowUp.matches("open notes"), "a new request")
+        let line = "one two three four five six seven eight nine ten"
+        TestSupport.expectEqual(SpokenText.soFar(line, progress: 0), "one two three four")
+        TestSupport.expectEqual(SpokenText.soFar(line, progress: 0.6), "one two three four five six")
+        TestSupport.expectEqual(SpokenText.soFar(line, progress: 1), line)
+        TestSupport.expectEqual(BarMode.parse("Hide the bar."), .hidden)
+        TestSupport.expectEqual(BarMode.parse("auto hide the bar"), .auto)
+        TestSupport.expectEqual(BarMode.parse("show the floating bar"), .always)
+        TestSupport.expect(BarMode.parse("show the bar chart") == nil, "something else")
+        TestSupport.expectEqual(FaceMatch.distance([0, 0], [3, 4]), 5)
+        TestSupport.expectEqual(FaceMatch.limit(views: [[0], [0], [1], [1], [2], [2]], perPose: 2), 1.25)
         TestSupport.expectEqual(FaceMatch.limit([1, 1, 2, 2, 4]), 2.5)
         TestSupport.expect(FaceMatch.limit([1]) == nil, "too few views")
         TestSupport.expect(FaceMatch.isOwner([9, 2, 3], limit: 2.5), "two close views")

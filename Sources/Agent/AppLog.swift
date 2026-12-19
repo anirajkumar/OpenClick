@@ -50,3 +50,50 @@ enum AppLog {
         try? FileManager.default.removeItem(at: file.appendingPathExtension("old"))
     }
 }
+
+/// Past conversations, read back from the log so you can look at them and delete them.
+enum History {
+    struct Talk: Identifiable, Equatable {
+        let id: Int
+        let date: Date
+        /// What you asked, or nil for something OpenClick said on its own.
+        var ask: String?
+        var replies: [String]
+        var lines: [String]
+    }
+
+    private static func files(_ file: URL) -> [URL] { [file.appendingPathExtension("old"), file] }
+
+    /// Oldest first. A talk starts with something heard, or after two quiet minutes.
+    static func talks(from file: URL = AppLog.file) -> [Talk] {
+        var talks: [Talk] = []
+        var last = Date.distantPast
+        let stamp = ISO8601DateFormatter()
+        for url in files(file) {
+            for line in ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) {
+                let parts = line.split(separator: " ", maxSplits: 2).map(String.init)
+                guard parts.count == 3, let date = stamp.date(from: parts[0]), parts[1].hasSuffix(":") else { continue }
+                let kind = parts[1].dropLast(), text = parts[2]
+                if kind == "heard" || talks.isEmpty || date.timeIntervalSince(last) > 120 {
+                    talks.append(Talk(id: talks.count, date: date, ask: kind == "heard" ? text : nil, replies: [], lines: []))
+                }
+                // What it said is what you read back; its steps are only kept for deleting.
+                if kind == "said" { talks[talks.count - 1].replies.append(text) }
+                talks[talks.count - 1].lines.append(line)
+                last = date
+            }
+        }
+        return talks
+    }
+
+    /// Removes these talks from the log files themselves.
+    static func delete(_ talks: [Talk], from file: URL = AppLog.file) {
+        let gone = Set(talks.flatMap(\.lines))
+        for url in files(file) {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let kept = text.split(separator: "\n").filter { !gone.contains(String($0)) }.map { $0 + "\n" }.joined()
+            try? Data(kept.utf8).write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+    }
+}

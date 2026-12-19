@@ -49,6 +49,17 @@ final class StatusItemController: NSObject {
             float.target = self
             float.state = FloatingMascot.shared.enabled ? .on : .off
             menu.addItem(float)
+            let bar = NSMenuItem(title: "Floating bar", action: nil, keyEquivalent: "")
+            let choices = NSMenu()
+            for mode in BarMode.allCases {
+                let choice = NSMenuItem(title: mode.title, action: #selector(setBar), keyEquivalent: "")
+                choice.target = self
+                choice.representedObject = mode.rawValue
+                choice.state = BarMode.current == mode ? .on : .off
+                choices.addItem(choice)
+            }
+            bar.submenu = choices
+            menu.addItem(bar)
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit OpenClick", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             item?.menu = menu
@@ -68,6 +79,10 @@ final class StatusItemController: NSObject {
     @objc private func stopAll() { AgentWindowController.shared.stopEverything() }
 
     @objc private func toggleFloating() { FloatingMascot.shared.setEnabled(!FloatingMascot.shared.enabled) }
+    @objc private func setBar(_ choice: NSMenuItem) {
+        UserDefaults.standard.set(choice.representedObject as? String, forKey: BarMode.key)
+        ListeningHUD.shared.refresh()
+    }
     @objc private func showWindow() { AgentWindowController.shared.show() }
 }
 
@@ -76,7 +91,11 @@ private struct StatusIconView: View {
     @ObservedObject var agent = AgentWindowController.shared.agent
 
     var body: some View {
-        MascotView(working: voice.micOpen || agent.isRunning, size: 13)
+        // Grey and still while it only waits for the wake word; colour and jumping once it has it.
+        let excited = voice.awake || voice.listening || voice.muted || agent.isRunning
+        MascotView(working: excited, size: 13)
+            .grayscale(excited ? 0 : 1)
+            .opacity(excited ? 1 : 0.8)
             .frame(width: 34, height: 22)
     }
 }

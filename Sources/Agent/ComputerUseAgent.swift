@@ -19,6 +19,15 @@ final class ComputerUseAgent: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var log: [String] = []
+    /// After deleting history, so it doesn't stay on screen.
+    func clearLog() { log = []; lastTalk = nil }
+    /// The last request and answer, kept in memory for ten minutes so follow-ups make sense.
+    private var lastTalk: (ask: String, reply: String, at: Date)?
+    private var recentTalk: (ask: String, reply: String, at: Date)? {
+        lastTalk.flatMap { Date().timeIntervalSince($0.at) < 600 ? $0 : nil }
+    }
+    func followsUp(_ text: String) -> Bool { recentTalk != nil && FollowUp.matches(text) }
+    private func justBefore() -> String { recentTalk.map { FollowUp.note(ask: $0.ask, reply: $0.reply) } ?? "" }
     @Published private(set) var stepCount = 0
 
     private var runTask: Task<Void, Never>?
@@ -93,6 +102,7 @@ final class ComputerUseAgent: ObservableObject {
             memory.save()
             if command == .forgetAll {
                 chatHistory = []
+                lastTalk = nil
                 try? FileManager.default.removeItem(at: DiagramLibrary.defaultFile)
             }
             log = ["Task: \(trimmedTask)"]
@@ -157,6 +167,9 @@ final class ComputerUseAgent: ObservableObject {
         removeEscapeMonitor()
         CursorOverlay.shared.stop()
         phase = newPhase
+        if !currentTask.isEmpty, DictationCommand.text(from: currentTask) == nil {
+            lastTalk = (currentTask, finalReply, Date())
+        }
         switch newPhase {
         case .finished:
             UnfinishedTask.clear()
@@ -214,9 +227,10 @@ final class ComputerUseAgent: ObservableObject {
             if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
             }
             var capture = try executor.captureScreen()
-            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + (note ?? "") + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + remembered(), imageBase64: capture.base64JPEG)]
+            var messages: [[String: Any]] = [ComputerUseProtocol.userTextMessage(task + (note ?? "") + "\n\n[" + FrontmostContext.summary() + "]\n" + ScreenControls.summary(scaling: capture.scaling) + justBefore() + remembered(), imageBase64: capture.base64JPEG)]
 
             var repeatGuard = RepeatGuard()
+            var nudges = 0
 
             for _ in 0..<ComputerUseConfig.maxSteps {
                 try Task.checkCancellation()
@@ -240,6 +254,11 @@ final class ComputerUseAgent: ObservableObject {
                     return
                 }
                 guard !turn.toolUses.isEmpty else {
+                    if nudges < 2, UnfinishedReply.matches(turn.text) {
+                        nudges += 1
+                        messages.append(["role": "user", "content": "You haven't finished. Do that now with a tool call, then give the result."])
+                        continue
+                    }
                     finalReply = turn.text
                     finish(.finished)
                     return
@@ -299,10 +318,11 @@ final class ComputerUseAgent: ObservableObject {
 
     private var compacting = false
 
-    /// Once a day, on the first request: fold earlier days into a short summary. A failure just tries again later.
+    /// Folds earlier days, or a long today, into a short summary. A failure just tries again later.
     private func compactMemory(apiKey: String) {
         let today = UsageLog.day(Date())
         guard !compacting, UserDefaults.standard.bool(forKey: Memory.recentKey),
+              case let folded = Memory.load().foldable(today: today), !folded.isEmpty,
               let history = Memory.load().toCompact(today: today),
               var request = try? JSONSerialization.jsonObject(with: QuestionHeuristic.requestBody(
                   model: ComputerUseConfig.chatModel, messages: [ComputerUseProtocol.userTextMessage(history)])) as? [String: Any]
@@ -317,7 +337,7 @@ final class ComputerUseAgent: ObservableObject {
                   let notes = try? ComputerUseProtocol.parseResponse(data).text, !notes.isEmpty,
                   UserDefaults.standard.bool(forKey: Memory.recentKey) else { return }
             var memory = Memory.load()
-            memory.compacted(notes, today: today)
+            memory.compacted(notes, folded: folded)
             memory.save()
         }
     }
@@ -387,7 +407,7 @@ final class ComputerUseAgent: ObservableObject {
             var messages = chatHistory
             messages.append(ComputerUseProtocol.userTextMessage(question))
             // Memory goes with this request only, not into the chat history.
-            let asked = chatHistory + [ComputerUseProtocol.userTextMessage(question + remembered())]
+            let asked = chatHistory + [ComputerUseProtocol.userTextMessage(question + justBefore() + remembered())]
             let body = try QuestionHeuristic.requestBody(model: model, messages: asked)
             let data = try await Self.send(body: body, apiKey: apiKey) { [weak self] message in
                 Task { @MainActor in self?.append(message) }

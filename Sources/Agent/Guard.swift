@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The words and rules of Guard mode. Pure, so it can be tested without a camera.
@@ -5,12 +6,16 @@ enum GuardCommand: Equatable {
     case start(silent: Bool)
     case stop
 
-    /// While guarding, any short "… I'm back" asks to unlock: the wake word is often misheard,
-    /// and Touch ID still decides.
+    /// While guarding, anything that sounds like "I'm back" asks to unlock: speech often
+    /// garbles the start, and Touch ID still decides.
     static func isReturn(_ raw: String) -> Bool {
+        if parse(raw) == .stop { return true }
         let text = raw.lowercased().replacingOccurrences(of: "’", with: "'")
-        return parse(raw) == .stop || text.split(separator: " ").count <= 8
-            && text.range(of: #"\b((i'?m|i am) back|unlock|stop (the )?(guard|guarding|watching))\b"#, options: .regularExpression) != nil
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        if has(#"\b(i'?m|i am|am) back\b"#) && text.split(separator: " ").count <= 10 { return true }
+        // "back" alone, but not somebody asking for a call back.
+        return text.split(separator: " ").count <= 8 && has(#"\b(back|unlock)\b"#)
+            && !has(#"\b(call|text|ring|give|get|pay|bring|come|be|write|phone)( \w+)? back\b"#)
     }
 
     static func parse(_ raw: String) -> GuardCommand? {
@@ -44,11 +49,37 @@ enum GuardCommand: Equatable {
     }
 }
 
+/// The face numbers as they sit on disk: AES-GCM, so a copied or altered file is useless.
+enum FaceVault {
+    static func seal(_ views: [[Float]], key: SymmetricKey) -> Data? {
+        (try? JSONEncoder().encode(views)).flatMap { try? AES.GCM.seal($0, using: key).combined }
+    }
+
+    static func open(_ data: Data, key: SymmetricKey) -> [[Float]]? {
+        (try? AES.GCM.SealedBox(combined: data))
+            .flatMap { try? AES.GCM.open($0, using: key) }
+            .flatMap { try? JSONDecoder().decode([[Float]].self, from: $0) }
+    }
+}
+
 /// Is this the owner? The limit comes from how much your own learned views differ from each other.
 enum FaceMatch {
     static func limit(_ nearest: [Float]) -> Float? {
         guard nearest.count >= 5 else { return nil }
         return nearest.sorted()[(nearest.count - 1) * 9 / 10] * 1.25
+    }
+
+    static func distance(_ a: [Float], _ b: [Float]) -> Float {
+        guard a.count == b.count, !a.isEmpty else { return .infinity }
+        return zip(a, b).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }.squareRoot()
+    }
+
+    /// Views arrive a few per pose. Each is compared with the other poses only, so the limit
+    /// covers real movement and not three near-identical frames.
+    static func limit(views: [[Float]], perPose: Int) -> Float? {
+        limit(views.indices.compactMap { i in
+            views.indices.filter { $0 / perPose != i / perPose }.map { distance(views[i], views[$0]) }.min()
+        })
     }
 
     static func isOwner(_ distances: [Float], limit: Float) -> Bool {

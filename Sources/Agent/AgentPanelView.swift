@@ -140,7 +140,7 @@ final class AgentWindowController {
         // A soft tick instead of saying "On it" before every task; results are still spoken.
         if !FastCommandParser.isFast(text) && !self.agent.isRunning {
             switch TalkMode.current() {
-            case .talkative: Speaker.shared.say(["On it!", "Sure, let me do that.", "You got it, working on it."].randomElement()!)
+            case .talkative: Speaker.shared.say(agent.followsUp(text) ? "I see, let me look." : ["On it!", "Sure, let me do that.", "You got it, working on it."].randomElement()!)
             case .normal: NSSound(named: "Tink")?.play()
             case .silent: break
             }
@@ -262,6 +262,12 @@ final class AgentWindowController {
             if case .start(let silent) = GuardCommand.parse(WakeWord.strip(text)) {
                 self.stopForGuard()
                 GuardControl.shared.start(silent: silent)
+                return
+            }
+            if let mode = BarMode.parse(WakeWord.strip(text)) {
+                UserDefaults.standard.set(mode.rawValue, forKey: BarMode.key)
+                ListeningHUD.shared.refresh()
+                Speaker.shared.say(mode.reply)
                 return
             }
             if RepeatRequest.matches(text) {
@@ -741,12 +747,7 @@ struct AgentPanelView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 if agent.log.isEmpty {
-                    Text("Your conversation and actions appear here.\nHold Right ⌥ to command, Right ⌘ to dictate.")
-                        .font(.system(size: 11, design: .rounded))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 28)
+                    EarlierTalks()
                 }
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(agent.log.enumerated()), id: \.offset) { index, line in
@@ -841,10 +842,8 @@ private struct GuardFields: View {
             }
             HStack {
                 Button(knowsFace ? "Learn my face again" : "Learn my face") {
-                    Task { @MainActor in
-                        status = await OwnerFace.learn { status = $0 }
-                        knowsFace = OwnerFace.isLearned
-                    }
+                    status = ""
+                    FaceLearner.shared.open { status = $0; knowsFace = OwnerFace.isLearned }
                 }
                 if knowsFace { Button("Forget my face") { OwnerFace.forget(); knowsFace = false; status = "Forgotten." } }
             }
@@ -878,6 +877,7 @@ struct SettingsView: View {
     @AppStorage(AgendaControl.alertsKey) private var agendaAlerts = false
     @State private var agendaNote = ""
     @AppStorage(AppLog.key) private var keepLog = false
+    @AppStorage(BarMode.key) private var barMode = BarMode.always.rawValue
     @AppStorage(EmailSettings.providerKey) private var emailApp = "mail"
     @AppStorage(EmailSettings.accountsKey) private var emailAccounts = ""
     @AppStorage(SafetyRules.countdownKey) private var countdown = 10
@@ -950,6 +950,7 @@ struct SettingsView: View {
                     agendaCard
                     wellbeingCard
                     emailCard
+                    barCard
                     logCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
@@ -1058,10 +1059,21 @@ struct SettingsView: View {
         }
     }
 
+    private var barCard: some View {
+        card("Floating bar", icon: "capsule") {
+            Picker("Floating bar", selection: $barMode) {
+                ForEach(BarMode.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            note("Auto-hide shows it only while I'm listening to you, working or speaking. Or say “hide the bar” and “show the bar”.")
+        }
+    }
+
     private var logCard: some View {
         card("Troubleshooting log", icon: "doc.text") {
             Toggle("Keep a log on this Mac", isOn: $keepLog).toggleStyle(.checkbox).font(.system(size: 12))
             HStack {
+                Button("Past conversations") { HistoryWindow.open() }
                 Button("Show log") { NSWorkspace.shared.activateFileViewerSelecting([AppLog.file]) }
                 Button("Delete log") { AppLog.delete() }
             }
@@ -1216,5 +1228,29 @@ struct TalkModePicker: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .onChange(of: mode) { if $0 == TalkMode.silent.rawValue { Speaker.shared.stop() } }
+    }
+}
+
+/// What you talked about before this launch.
+private struct EarlierTalks: View {
+    @State private var talks: [History.Talk] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if talks.isEmpty {
+                Text("Your conversation and actions appear here.\nHold Right ⌥ to command, Right ⌘ to dictate.")
+                    .font(.system(size: 11, design: .rounded)).multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 28)
+            } else {
+                HStack {
+                    Text("Earlier").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("See all & delete") { HistoryWindow.open() }.buttonStyle(.link).font(.system(size: 11))
+                }
+                ForEach(talks) { TalkRow(talk: $0) }
+            }
+        }
+        .padding(12)
+        .onAppear { talks = Array(History.talks().filter { $0.ask != nil }.suffix(15).reversed()) }
     }
 }

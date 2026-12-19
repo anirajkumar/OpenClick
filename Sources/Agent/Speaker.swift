@@ -11,6 +11,7 @@ final class Speaker {
     static func voiceIDKey(_ p: TTSProvider) -> String { "OpenClickVoiceID_\(p.rawValue)" }
 
     private let synth = AVSpeechSynthesizer()
+    private let words = SpokenWords()
     private var player: AVAudioPlayer?
     private var fetchTask: Task<Void, Never>?
     /// Last cloud-voice failure, shown in Settings (never contains the key or the text).
@@ -120,7 +121,16 @@ final class Speaker {
         CloudSpeech.voiceLanguage(for: line, selected: CloudSpeech.selected(UserDefaults.standard.string(forKey: CloudSpeech.languageKey) ?? ""))
     }
 
+    /// How far through the last line the voice is, 0 to 1.
+    var progress: Double {
+        if fetching { return 0 }
+        if let player, player.isPlaying, player.duration > 0 { return player.currentTime / player.duration }
+        return synth.isSpeaking ? words.progress : 1
+    }
+
     private func speakSystem(_ line: String) {
+        words.progress = 0
+        synth.delegate = words
         let utterance = AVSpeechUtterance(string: line)
         utterance.voice = language(of: line).flatMap { code in
             AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(code + "-") }
@@ -202,5 +212,14 @@ final class Speaker {
     static func label(for voice: AVSpeechSynthesisVoice) -> String {
         let tier = voice.quality == .premium ? " (Premium)" : voice.quality == .enhanced ? " (Enhanced)" : ""
         return "\(voice.name) · \(voice.language)\(tier)"
+    }
+}
+
+/// Where the Mac's own voice has got to.
+private final class SpokenWords: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+    var progress = 0.0
+
+    func speechSynthesizer(_ synth: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        progress = Double(range.location + range.length) / Double(max((utterance.speechString as NSString).length, 1))
     }
 }

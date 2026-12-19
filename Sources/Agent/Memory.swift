@@ -12,6 +12,11 @@ struct Memory: Codable, Equatable {
 
     var facts: [String] = []
     var recent: [Entry] = []
+
+    mutating func forgetRecent(_ asks: [String]) {
+        let gone = asks.map { $0.lowercased() }
+        recent.removeAll { entry in gone.contains { $0.contains(entry.task.lowercased()) } }
+    }
     /// Earlier days, boiled down to a few lines.
     var summary: String?
 
@@ -48,17 +53,22 @@ struct Memory: Codable, Equatable {
         recent = Array(recent.suffix(Self.maxRecent))
     }
 
-    /// What to summarise: everything from before today, with the summary so far. Nil if nothing is older.
+    /// What to fold into the summary: earlier days, and all but the last ten once today gets long.
+    func foldable(today: String) -> [Entry] {
+        recent.count > 30 ? Array(recent.dropLast(10)) : recent.filter { $0.day != today }
+    }
+
+    /// The request for the summary, with the summary so far. Nil if there is nothing to fold.
     func toCompact(today: String) -> String? {
-        let old = recent.filter { $0.day != today }
+        let old = foldable(today: today)
         guard !old.isEmpty else { return nil }
         return (summary.map { "Summary so far:\n\($0)\n" } ?? "")
             + "Requests to fold in:\n" + old.map { "- \($0.task) → \($0.result)" }.joined(separator: "\n")
     }
 
-    mutating func compacted(_ new: String, today: String) {
+    mutating func compacted(_ new: String, folded: [Entry]) {
         summary = String(new.prefix(1500))
-        recent.removeAll { $0.day != today }
+        recent.removeAll { folded.contains($0) }
     }
 
     static let compactPrompt = """

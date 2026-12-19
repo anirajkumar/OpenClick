@@ -53,7 +53,9 @@ final class ListeningHUD {
             return
         }
         if voice.micOpen || agent.isRunning { dismissed = false }
-        if dismissed {
+        // Auto-hide: nothing to show while it only waits for "Hey Click".
+        let idle = !agent.isRunning && !voice.awake && !voice.listening && !voice.muted && !Speaker.shared.isSpeaking
+        if dismissed || BarMode.current == .hidden || (BarMode.current == .auto && idle && agent.phase == .idle) {
             hideTimer?.invalidate(); hideTimer = nil
             hide()
             return
@@ -76,6 +78,8 @@ final class ListeningHUD {
             hideTimer = Timer.scheduledTimer(withTimeInterval: 7 + Double(min(agent.finalReply.count, 140)) / 20, repeats: false) { [weak self] _ in
                 Task { @MainActor in
                     self?.hideTimer = nil
+                    // Not while it is still being read out.
+                    if Speaker.shared.isSpeaking { self?.refresh(); return }
                     AgentWindowController.shared.agent.dismissResult()
                     self?.refresh()
                 }
@@ -96,7 +100,17 @@ final class ListeningHUD {
             p.hasShadow = false
             p.ignoresMouseEvents = false
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            p.contentView = NSHostingView(rootView: StatusBulbView().onTapGesture { AgentWindowController.shared.barTapped() }.help("Click to stop or start listening"))
+            p.contentView = NSHostingView(rootView: StatusBulbView().onTapGesture { AgentWindowController.shared.barTapped() }.help("Click to stop or start listening")
+                .contextMenu {
+                    Button("Auto-hide") {
+                        UserDefaults.standard.set(BarMode.auto.rawValue, forKey: BarMode.key)
+                        ListeningHUD.shared.refresh()
+                    }
+                    Button("Hide this bar") {
+                        UserDefaults.standard.set(BarMode.hidden.rawValue, forKey: BarMode.key)
+                        ListeningHUD.shared.refresh()
+                    }
+                })
             panel = p
         }
         guard let p = panel else { return }
@@ -145,7 +159,7 @@ private struct StatusBulbView: View {
 
     private var look: Look {
         if voice.muted && !agent.isRunning {
-            let reply = agent.finalReply.isEmpty ? "Speaking…" : String(agent.finalReply.prefix(140)).replacingOccurrences(of: "\n", with: " ")
+            let reply = agent.finalReply.isEmpty ? "Speaking…" : SpokenText.shorten(agent.finalReply, limit: 140)
             return Look(text: reply, color: .green, pulse: 0.8)
         }
         if voice.sleeping && !voice.micOpen && !agent.isRunning {
@@ -156,7 +170,7 @@ private struct StatusBulbView: View {
         }
         switch agent.phase {
         case .running: return Look(text: ActivityText.from(log: agent.log), color: Brand.pink, pulse: 1.0)
-        case .finished: return Look(text: agent.finalReply.isEmpty ? "Done" : String(agent.finalReply.prefix(140)).replacingOccurrences(of: "\n", with: " "), color: .green, pulse: 0)
+        case .finished: return Look(text: agent.finalReply.isEmpty ? "Done" : SpokenText.shorten(agent.finalReply, limit: 140), color: .green, pulse: 0)
         case .stopped(let r): return Look(text: r, color: .yellow, pulse: 0)
         case .failed(let m): return Look(text: m, color: .red, pulse: 0)
         case .idle: break
@@ -166,6 +180,13 @@ private struct StatusBulbView: View {
             return Look(text: text, color: .gray, pulse: 0)
         }
         return Look(text: "Say “Hey Click”…", color: Brand.orange.opacity(0.6), pulse: 0.5)
+    }
+
+    private var speaking: Bool {
+        guard !agent.isRunning else { return false }
+        if voice.muted { return true }
+        if case .finished = agent.phase { return Speaker.shared.isSpeaking }
+        return false
     }
 
     private var working: Bool { agent.isRunning || (voice.micOpen && voice.speaking) }
@@ -178,8 +199,14 @@ private struct StatusBulbView: View {
             HStack(spacing: 10) {
                 MascotBadge(color: l.color, pulse: l.pulse, working: working)
                 Group {
+                    // What is being said scrolls along with the voice.
+                    if speaking {
+                        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                            Text(SpokenText.soFar(Speaker.shared.lastSpoken, progress: Speaker.shared.progress))
+                                .lineLimit(1).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     // Your own words keep the newest end in view; everything else reads from the start.
-                    if !agent.isRunning && (voice.awake || voice.listening) {
+                    } else if !agent.isRunning && (voice.awake || voice.listening) {
                         Text(l.text).lineLimit(1).truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         Ticker(text: l.text).id(l.text)

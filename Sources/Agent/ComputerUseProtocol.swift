@@ -213,7 +213,13 @@ enum ComputerUseProtocol {
         forward, delete or call unless the user asked for exactly that; if more than one chat could be meant, ask which. \
         You cannot watch or guard the Mac yourself: only Guard mode can, and it shows a full screen cover. Never say you are keeping an eye or watching; tell them to say "guard my laptop". \
         Never type passwords or secrets. If the user moves the mouse or interrupts, stop. \
-        When the task is done, reply with one short sentence and no further tool calls.
+        A reply without a tool call ends the task, so never say you will wait, check or continue: \
+        call the wait tool or take the next step in that same reply. \
+        To look something up (hotels, flights, prices, products, places), open \
+        https://www.google.com/search?q= followed by the words with open_url, wait for the results, then \
+        finish by naming the best three you can see with their price and rating, and ask which to open. \
+        Do this yourself without asking first; only booking or paying needs the user's yes. \
+        When the task is done, reply with one short sentence (a few for search results) and no further tool calls.
         """
     }
 
@@ -609,6 +615,13 @@ enum TalkMode: String, CaseIterable, Identifiable {
 enum SpokenText {
     /// Makes model text suitable to read aloud: no markdown or links, at most two sentences,
     /// and never longer than `limit` characters.
+    /// The words said by now, so a one-line caption can follow the voice.
+    static func soFar(_ line: String, progress: Double) -> String {
+        let words = line.split(separator: " ")
+        let count = Int((Double(words.count) * min(max(progress, 0), 1)).rounded(.up))
+        return words.prefix(max(count, 4)).joined(separator: " ")
+    }
+
     static func shorten(_ text: String, limit: Int = 280, sentences most: Int = 2) -> String {
         var t = text.replacingOccurrences(of: "https?://\\S+", with: "a link", options: .regularExpression)
         for mark in ["**", "__", "`", "#", "*"] { t = t.replacingOccurrences(of: mark, with: "") }
@@ -1897,6 +1910,62 @@ enum WakeWord {
         said.replacingOccurrences(
             of: #"(?i)^\s*(hey[ ,]+click\b[ ,.!]*|click[ ,.!]+(?=(can you|could you|would you|how|what|why|where|who|when|guide me|show me|tell me|resume|mark and|explain|remind me|hello|please|if i|i want|i will|do you|are you|is there)\b))"#,
             with: "", options: .regularExpression)
+    }
+}
+
+/// The floating capsule under the menu bar: always there, only while busy, or never.
+enum BarMode: String, CaseIterable {
+    case always, auto, hidden
+    static let key = "OpenClickBarMode"
+
+    static var current: BarMode { BarMode(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .always }
+
+    var title: String {
+        switch self {
+        case .always: return "Always show"
+        case .auto: return "Auto-hide"
+        case .hidden: return "Hide"
+        }
+    }
+
+    var reply: String {
+        switch self {
+        case .always: return "Here's the bar."
+        case .auto: return "The bar will only show while I'm busy."
+        case .hidden: return "Bar hidden. Say show the bar to bring it back."
+        }
+    }
+
+    /// "Hide the bar", "auto hide the bar", "show the bar".
+    static func parse(_ raw: String) -> BarMode? {
+        let text = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        guard text.range(of: #"^(please )?(auto[ -]?hide|hide|remove|show|bring back) (the |your )?(floating |status )?(bar|hud)( please)?$"#,
+                         options: .regularExpression) != nil else { return nil }
+        if text.contains("auto") { return .auto }
+        return text.contains("hide ") || text.contains("remove ") ? .hidden : .always
+    }
+}
+
+/// "They have loaded now" only makes sense after what was just said.
+enum FollowUp {
+    static func matches(_ text: String) -> Bool {
+        text.lowercased().range(of: #"^((ok(ay)?|so|and|no|yes|but|now)[,.]? )*(they|they've|it|it's|that|that's|those|these|there|what about|how about|the (first|second|third|last|other)|also)\b|\b(loaded|showing( up)?|there)( now)?\b"#,
+                                options: .regularExpression) != nil
+    }
+
+    static func note(ask: String, reply: String) -> String {
+        "\n\nJust before this, the user asked \"\(ask.prefix(300))\" and you answered \"\(reply.prefix(600))\". " +
+        "What they say now is very likely a follow-up to that, possibly misheard: if it can be, carry that task on " +
+        "(look at the screen again and give the result) instead of asking what they mean."
+    }
+}
+
+/// A reply that only announces the next step ("I'll wait for the results") hasn't finished the task.
+enum UnfinishedReply {
+    static func matches(_ text: String) -> Bool {
+        let t = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        return !t.contains("?") && t.range(of: #"\b(i'll|i will|let me|i'm going to)( \w+)? (wait|check|try|look|scroll|search|open|take)\b"#,
+                                          options: .regularExpression) != nil
     }
 }
 
