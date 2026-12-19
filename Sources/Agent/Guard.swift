@@ -23,6 +23,8 @@ enum GuardCommand: Equatable {
         text = text.replacingOccurrences(of: #"^what'?s (?=(my|the|this) (laptop|mac|computer) (while|until|till) i)"#, with: "watch ", options: .regularExpression)
         // "Guard my laptop" is often heard as "guide my laptop", which means nothing else.
         text = text.replacingOccurrences(of: #"^(guide|god|card) (?=(my|the|this) (laptop|mac|computer)\b)"#, with: "guard ", options: .regularExpression)
+        // "got" is a real word, so only as the whole request.
+        text = text.replacingOccurrences(of: #"^(got|gaurd|gard|cod|guards) (?=(my|the|this) (laptop|mac|computer)[.!]?$)"#, with: "guard ", options: .regularExpression)
         func matches(_ pattern: String) -> Bool { text.range(of: "^(\(pattern))$", options: .regularExpression) != nil }
         let mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)"
         if matches("(stop|end|exit|turn off|switch off|disable) (the )?(\(mode)|watching( my (laptop|mac|computer))?)")

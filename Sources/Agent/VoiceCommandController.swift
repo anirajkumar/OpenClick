@@ -26,6 +26,9 @@ final class VoiceCommandController: ObservableObject {
     /// Hands-free switched itself off after a quiet minute (tap the top bar to resume).
     @Published private(set) var sleeping = false
     private(set) var sleptAt = Date.distantPast
+    /// Phrases the recognizer should expect, so "guard" isn't written down as "got".
+    nonisolated private static let hints = ["Hey Click", "guard my laptop", "watch my laptop", "guard mode", "silent guard", "I'm back"]
+
     private var lastActivity = Date()
     private var idleTimer: Timer?
     /// A conversation ends after this long with no command or task.
@@ -506,6 +509,7 @@ final class VoiceCommandController: ObservableObject {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true
+        req.contextualStrings = Self.hints
         box.set(req)
         task?.cancel()
         taskStarted = Date()
@@ -688,6 +692,7 @@ final class VoiceCommandController: ObservableObject {
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
+        req.contextualStrings = Self.hints
         if #available(macOS 13.0, *) { req.addsPunctuation = dictating }
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
         request = req
