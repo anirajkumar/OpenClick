@@ -41,9 +41,14 @@ final class StatusItemController: NSObject {
                 menu.addItem(start)
             }
             if isActive {
-                let stop = NSMenuItem(title: "Stop listening", action: #selector(stopAll), keyEquivalent: "")
+                let stop = NSMenuItem(title: "Stop listening", action: #selector(goQuiet), keyEquivalent: "")
                 stop.target = self
                 menu.addItem(stop)
+            }
+            if VoiceCommandController.shared.micOpen {
+                let off = NSMenuItem(title: "Turn microphone off", action: #selector(stopAll), keyEquivalent: "")
+                off.target = self
+                menu.addItem(off)
             }
             let float = NSMenuItem(title: "Floating mascot", action: #selector(toggleFloating), keyEquivalent: "")
             float.target = self
@@ -76,6 +81,7 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func startListening() { VoiceCommandController.shared.resume() }
+    @objc private func goQuiet() { AgentWindowController.shared.hush() }
     @objc private func stopAll() { AgentWindowController.shared.stopEverything() }
 
     @objc private func toggleFloating() { FloatingMascot.shared.setEnabled(!FloatingMascot.shared.enabled) }

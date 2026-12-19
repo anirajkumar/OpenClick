@@ -12,7 +12,15 @@ final class VoiceCommandController: ObservableObject {
     static let handsFreeKey = "OpenClickHandsFree"
 
     @Published private(set) var listening = false      // push-to-talk mic open
-    @Published private(set) var awake = false          // hands-free heard the wake phrase
+    @Published private(set) var awake = false {
+        didSet { if awake { hushed = false } }
+    }
+    /// After "stop listening": the mic still waits for "Hey Click", but the bar stays out of sight.
+    @Published private(set) var hushed = false
+    func hush() {
+        hushed = true
+        if handsFreeActive { resetCommand(); beginTask() }
+    }
     @Published private(set) var heard = ""
     @Published private(set) var problem: String?
     @Published var handsFree: Bool = UserDefaults.standard.bool(forKey: VoiceCommandController.handsFreeKey) {
@@ -489,6 +497,7 @@ final class VoiceCommandController: ObservableObject {
     var isBusy: () -> Bool = { false }
     private var ignoreUntil = Date.distantPast
     private var lastFlush = Date.distantPast
+    private static let micOffPhrases = ["microphone off", "turn off the mic", "mic off"]
     private static let stopPhrases = ["stop listening", "go to sleep", "stop hands free", "that s all", "thats all"]
 
     /// `awake` = conversation mode: after "Hey Click" we keep taking commands, one after another,
@@ -556,14 +565,12 @@ final class VoiceCommandController: ObservableObject {
         }
         // Compare without punctuation, so "Hey, Click." still matches. Same length as `text`.
         let flat = String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " })
+        if Self.micOffPhrases.contains(where: { flat.contains($0) }) {
+            pause(); Speaker.shared.say("Okay, microphone off.")
+            return
+        }
         if Self.stopPhrases.contains(where: { flat.contains($0) }) {
-            if awake {
-                // End the conversation: back to waiting for the wake phrase.
-                resetCommand(); Speaker.shared.say("Okay, going quiet."); beginTask()
-            } else {
-                // Already only waiting for "Hey Click", so "stop listening" means turn the mic off.
-                pause(); Speaker.shared.say("Okay, microphone off.")
-            }
+            hush(); Speaker.shared.say("Okay, going quiet.")
             return
         }
         // Agent working or speaking (plus a short tail for recognition lag): ignore, and keep

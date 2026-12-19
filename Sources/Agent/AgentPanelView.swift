@@ -96,6 +96,16 @@ final class AgentWindowController {
         Speaker.shared.stop()
     }
 
+    /// "Stop listening" from the menu: stop the work and tuck the bar away until "Hey Click".
+    func hush() {
+        CameraShot.shared.close()
+        if agent.isRunning { agent.stop() }
+        ScreenTourOverlay.shared.close()
+        Speaker.shared.stop()
+        VoiceCommandController.shared.hush()
+        ListeningHUD.shared.refresh()
+    }
+
     /// Nothing of yours keeps running or showing when the guard takes over.
     func stopForGuard() {
         CameraShot.shared.close()

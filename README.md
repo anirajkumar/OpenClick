@@ -10,7 +10,7 @@
 
 ## What it does
 
-- **Voice control:** say "Hey Click" and keep giving commands until you say "stop listening". Or hold Right Option to talk.
+- **Voice control:** say "Hey Click" and keep giving commands until you say "stop listening" (hides the bar until "Hey Click"; "microphone off" turns the mic off). Or hold Right Option to talk.
 - **Instant commands:** "open Notes", "quit WhatsApp", "open a new tab", "open irctc.co.in" run immediately, with no model call.
 - **Screen agent:** for anything else ("click the bookmark and copy the hero text"), the AI looks at the screen and clicks, types and presses keys.
 - **Answers questions:** "how are you?" or "what's the capital of Japan?" get a short spoken reply.

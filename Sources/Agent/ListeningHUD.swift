@@ -55,7 +55,7 @@ final class ListeningHUD {
         if voice.micOpen || agent.isRunning { dismissed = false }
         // Auto-hide: nothing to show while it only waits for "Hey Click".
         let idle = !agent.isRunning && !voice.awake && !voice.listening && !voice.muted && !Speaker.shared.isSpeaking
-        if dismissed || BarMode.current == .hidden || (BarMode.current == .auto && idle && agent.phase == .idle) {
+        if dismissed || BarMode.current == .hidden || (voice.hushed && !voice.awake && !voice.listening && !agent.isRunning) || (BarMode.current == .auto && idle && agent.phase == .idle) {
             hideTimer?.invalidate(); hideTimer = nil
             hide()
             return
