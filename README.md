@@ -127,6 +127,7 @@ Say "remember …" to save a fact, "forget that" or "forget everything" to remov
 - Esc twice, moving the mouse, tapping the status bar or the Stop button all stop the agent.
 - It asks for confirmation before irreversible or outward-facing actions and never types passwords.
 - Hold Right Command to dictate straight into the focused text field; hold Right Option to give a command.
+- Or say "type …": any sentence with "type" in it goes into the focused field ("see you at five, type that here"; "type that" repeats what you just said). Nothing is sent. Sentences that start with "open", "search", "remind", "set", "show me" or "how do I" are handled as usual.
 - Phone remote (off by default, Settings): your iPhone's browser sends commands over your Wi-Fi.
   It is unencrypted HTTP protected by a secret link, so use it only on a network you trust.
 - Instant window commands, without Claude: "open irctc.co.in on bottom left and google.com on bottom right",

@@ -301,6 +301,12 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(DictationCommand.text(from: "type") == nil, "nothing to type")
         TestSupport.expect(DictationCommand.text(from: "typescript docs") == nil, "whole word only")
         TestSupport.expect(DictationCommand.text(from: "open Notes and type hello") == nil, "multi-step goes to the model")
+        TestSupport.expectEqual(DictationCommand.text(from: "Can you type hello there in this text box"), "hello there")
+        TestSupport.expectEqual(DictationCommand.text(from: "Is the fan too loud type that message here in this text input button on Claude"), "Is the fan too loud")
+        TestSupport.expectEqual(DictationCommand.text(from: "I asked you to type that message which I just dictated inside this chat", previous: "See you at five"), "See you at five")
+        TestSupport.expectEqual(DictationCommand.text(from: "Please type it", previous: "See you at five"), "See you at five")
+        TestSupport.expectEqual(DictationCommand.text(from: "type this is great"), "this is great")
+        TestSupport.expectEqual(DictationCommand.text(from: "What type of fan is it"), "What type of fan is it")
     }
 
     private static func testPhoneRemote() {
@@ -773,6 +779,10 @@ enum ComputerUseProtocolTests {
         defer { try? FileManager.default.removeItem(at: file) }
         AppLog.write("heard", "open notes", to: file, enabled: true)
         AppLog.write("said", "Done.", to: file, enabled: true)
+        let dictated = file.appendingPathExtension("typed")
+        AppLog.write("heard", "see you at five type that here", to: dictated, enabled: true)
+        TestSupport.expect((try? String(contentsOf: dictated, encoding: .utf8))?.contains("see you") == false, "dictation not logged")
+        try? FileManager.default.removeItem(at: dictated)
         AppLog.write("heard", "find a hotel", to: file, enabled: true)
         let talks = History.talks(from: file)
         TestSupport.expectEqual(talks.map(\.ask), ["open notes", "find a hotel"])

@@ -28,7 +28,9 @@ enum AppLog {
 
     static func write(_ kind: String, _ text: String, to file: URL = file, enabled: Bool = UserDefaults.standard.bool(forKey: key)) {
         guard enabled else { return }
-        let line = Data("\(Date().ISO8601Format()) \(kind): \(clean(text))\n".utf8)
+        // What you dictate isn't kept, wherever "type" sits in the sentence.
+        let kept = kind == "heard" && DictationCommand.text(from: text) != nil ? "type [dictated words, not kept]" : clean(text)
+        let line = Data("\(Date().ISO8601Format()) \(kind): \(kept)\n".utf8)
         let files = FileManager.default
         try? files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let size = (try? files.attributesOfItem(atPath: file.path))?[.size] as? Int, size > limit {

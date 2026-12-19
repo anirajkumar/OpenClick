@@ -240,6 +240,7 @@ final class AgentWindowController {
     }
 
     private let dictationTyper = ComputerActionExecutor()
+    private var lastSpoken: String?   // for "type that"; kept in memory only
 
     /// Puts words into whatever field has the cursor.
     private func dictate(_ text: String) {
@@ -387,6 +388,14 @@ final class AgentWindowController {
                     text = message.task(saying: text)
                 }
             }
+            // Anything with "type" in it is plain dictation, ahead of email, messages and the model:
+            // no mouse, no API key.
+            if let words = DictationCommand.text(from: text, previous: self.lastSpoken) {
+                SystemControl.forget()
+                self.dictate(words)
+                return
+            }
+            self.lastSpoken = text
             // Email choice and "open my email": no AI needed.
             if let provider = EmailSettings.providerChange(text) {
                 UserDefaults.standard.set(provider.rawValue, forKey: EmailSettings.providerKey)
@@ -469,8 +478,6 @@ final class AgentWindowController {
                 return
             }
             SystemControl.forget()
-            // "Type …" is plain dictation: no model, no mouse, no API key.
-            if let words = DictationCommand.text(from: text) { self.dictate(words); return }
             self.startTask(text)
         }
         voice.onDictation = { [weak self] words in if !GuardControl.shared.armed { self?.dictate(words) } }

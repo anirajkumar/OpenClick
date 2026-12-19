@@ -1132,12 +1132,39 @@ enum SpokenSum {
     }
 }
 
-/// "Type …": everything after the word is typed as spoken into whatever text field has focus.
+/// Anything you say with the word "type" in it goes into the text field that has focus:
+/// "type hello", "can you type hello", "…the message… type that here", or "type that" on its own
+/// for what you said just before.
 enum DictationCommand {
-    static func text(from raw: String) -> String? {
-        guard let prefix = raw.range(of: #"^\s*((please|now|and)\s+)?type\b[\s,:.]*"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
-        let text = raw[prefix.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+    private static let leadIn = #"(?:(?:i (?:asked|told|want|need) you to|i said|can you|could you|would you|will you|please|now|and|so|just|also|ok(?:ay)?)\b[\s,]*)"#
+    /// These need more than typing: going somewhere first, or a different job altogether.
+    private static let elsewhere = #"^\s*(?:(?:please|now|and|can you|could you)\s+)*(?:open|go to|launch|switch|search|remind|set|show me|teach me|how (?:do|to|can))\b"#
+
+    static func text(from raw: String, previous: String? = nil) -> String? {
+        func find(_ pattern: String, in text: String) -> Range<String.Index>? {
+            text.range(of: pattern, options: [.regularExpression, .caseInsensitive])
+        }
+        func tidy(_ text: Substring) -> String? {
+            let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? nil : clean
+        }
+        guard find(#"\btype[ds]?\b"#, in: raw) != nil, find(elsewhere, in: raw) == nil else { return nil }
+        // "type that": the words are the ones before it, or the ones you said a moment ago.
+        if let back = find(#"\btyped?\s+(?:that|this|it|the same|what i (?:just )?(?:said|dictated))(?:\s+(?:message|sentence|question|text))?(?=\s*$|\s*[.,?!]|\s+(?:here|there|in|into|inside|on|which|please|now|for me)\b)"#, in: raw) {
+            var before = String(raw[..<back.lowerBound])
+            if let tail = find(#"\b"# + leadIn + #"+$"#, in: before) { before.removeSubrange(tail) }
+            return tidy(before[...]) ?? previous
+        }
+        // "type …": what follows, without the "in this text box" that says where.
+        if let start = find(#"^\s*"# + leadIn + #"*type\b[\s,:.]*"#, in: raw) {
+            var rest = String(raw[start.upperBound...])
+            if let place = find(#"\s+(?:in|into|inside|on)\s+(?:this|the|that)\s+(?:[\w']+\s+){0,3}?(?:box|field|textbox|input)(?:\s+(?:button|box|field|area))?(?:\s+(?:on|of|in)\s+\w+)?[.!]?\s*$"#, in: rest) {
+                rest.removeSubrange(place)
+            }
+            return tidy(rest[...])
+        }
+        // "type" anywhere else: the whole sentence.
+        return tidy(raw[...])
     }
 }
 
