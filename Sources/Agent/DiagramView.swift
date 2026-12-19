@@ -50,6 +50,7 @@ struct DiagramPanel: View {
     let toggle: () -> Void
     let close: () -> Void
     @State private var chosen: Int?
+    @State private var spinning = false
     @AppStorage("OpenClickDiagramBackground") private var backdrop = "studio"
 
     static let ink = Color(red: 0.08, green: 0.07, blue: 0.13)
@@ -57,11 +58,11 @@ struct DiagramPanel: View {
     var body: some View {
         VStack(spacing: 10) {
             header
-            DiagramScene(diagram: diagram, file: file, picked: pick)
+            DiagramScene(diagram: diagram, file: file, focus: chosen, spinning: spinning, picked: pick)
             if !floating || file != nil { chips }   // your own model has no labels: these are its parts
             if !floating || chosen != nil { card }
             if !floating {
-                Text("Drag to turn · scroll to zoom · click a part for more · ⌥ drag to move · Esc to close")
+                Text("Drag to turn · scroll to zoom · click a part to zoom in · ⌥ drag to move · Esc to close")
                     .font(.system(size: 10, design: .rounded)).foregroundStyle(.secondary)
             }
         }
@@ -134,6 +135,7 @@ struct DiagramPanel: View {
             .overlay(WindowDragHandle())
             .help("Drag to move, to another screen too")
             Spacer()
+            pill(spinning ? "Stop turning" : "360° view", spinning ? "pause.fill" : "rotate.3d", filled: spinning) { spinning.toggle() }
             backgroundMenu
             if !floating { pill("Float on screen", "sparkles", action: toggle) }
             if floating { pill("Close", "xmark", action: close) }
@@ -216,7 +218,8 @@ struct DiagramPanel: View {
 
     private func pick(_ index: Int) {
         chosen = index
-        Speaker.shared.say(diagram.parts[index].explanation)
+        let part = diagram.parts[index]
+        Speaker.shared.say(part.explanation + " " + part.details)
     }
 }
 
@@ -239,10 +242,14 @@ private final class DiagramSCNView: SCNView {
 struct DiagramScene: NSViewRepresentable {
     let diagram: Diagram
     var file: URL? = nil
+    var focus: Int? = nil
+    var spinning = false
     let picked: (Int) -> Void
 
     final class Coordinator: NSObject {
         var picked: (Int) -> Void = { _ in }
+        var focus: Int?
+        var spinning = false
         @objc func click(_ gesture: NSClickGestureRecognizer) {
             guard let view = gesture.view as? SCNView else { return }
             var node = view.hitTest(gesture.location(in: view), options: nil).first?.node
@@ -268,16 +275,97 @@ struct DiagramScene: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: SCNView, context: Context) { context.coordinator.picked = picked }
+    func updateNSView(_ view: SCNView, context: Context) {
+        let state = context.coordinator
+        state.picked = picked
+        if state.focus != focus {
+            state.focus = focus
+            Self.zoom(view, to: focus)
+        }
+        if state.spinning != spinning || state.focus != nil {
+            state.spinning = spinning
+            Self.turn(view.scene, spinning)
+        }
+        Self.tags(view.scene, visible: focus == nil && !spinning)   // names would swim or block the close-up
+    }
+
+    private static func turntable(_ scene: SCNScene?) -> SCNNode? { scene?.rootNode.childNode(withName: "turntable", recursively: false) }
+
+    /// A slow full turn, round whatever is in the middle of the view; stopping puts it back.
+    static func turn(_ scene: SCNScene?, _ on: Bool) {
+        guard let table = turntable(scene) else { return }
+        if on {
+            if table.action(forKey: "spin") == nil {
+                table.runAction(.repeatForever(.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 14)), forKey: "spin")
+            }
+        } else if table.action(forKey: "spin") != nil {
+            table.removeAction(forKey: "spin")
+            table.eulerAngles = table.presentation.eulerAngles
+            SCNTransaction.begin(); SCNTransaction.animationDuration = 0.5
+            table.eulerAngles = SCNVector3Zero
+            SCNTransaction.commit()
+        }
+    }
+
+    static func tags(_ scene: SCNScene?, visible: Bool) {
+        turntable(scene)?.enumerateChildNodes { node, _ in if node.name == "tag" { node.isHidden = !visible } }
+    }
+
+    /// Flies in to one part and fades the rest; nil flies back out.
+    static func zoom(_ view: SCNView, to index: Int?) {
+        guard let scene = view.scene, let table = turntable(scene),
+              let camera = scene.rootNode.childNode(withName: "camera", recursively: false) else { return }
+        // Start from wherever you had dragged the view to.
+        if let seen = view.pointOfView, seen !== camera { camera.transform = seen.presentation.worldTransform }
+        view.pointOfView = camera
+
+        let part = index.flatMap { table.childNode(withName: "\($0)", recursively: false) }
+        var low = SIMD3<Float>(repeating: .infinity), high = -low
+        for node in part?.childNodes ?? [] where node.name != "tag" {
+            let (a, b) = node.boundingBox
+            for x in [a.x, b.x] { for y in [a.y, b.y] { for z in [a.z, b.z] {
+                // In the turntable's own space, so it doesn't matter how far round it has turned.
+                let point = table.simdConvertPosition(SIMD3<Float>(Float(x), Float(y), Float(z)), from: node)
+                low = simd_min(low, point); high = simd_max(high, point)
+            } } }
+        }
+        let found = part != nil && low.x.isFinite
+        let centre = found ? (low + high) / 2 : .zero
+        let whole = Float((view.scene?.rootNode.value(forKey: "bounds") as? Double) ?? 3)
+        let home = SIMD3<Float>(0.9, 0.8, 2.9) * whole
+        let radius = max(simd_length(high - low) / 2, whole * 0.12)
+        let distance = found ? min(simd_length(home), radius / sin(Float(camera.camera?.fieldOfView ?? 60) * .pi / 360) * 1.25) : simd_length(home)
+
+        // Turning now goes round this part; moving the pivot and the position together shows nothing.
+        table.removeAction(forKey: "spin")
+        table.eulerAngles = SCNVector3Zero
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0
+        table.simdPivot = simd_float4x4(SIMD4(1, 0, 0, 0), SIMD4(0, 1, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(centre.x, centre.y, centre.z, 1))
+        table.simdPosition = centre
+        SCNTransaction.commit()
+
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.9
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        for node in table.childNodes where Int(node.name ?? "") != nil { node.opacity = !found || node === part ? 1 : 0.15 }
+        camera.simdPosition = centre + simd_normalize(home) * distance
+        camera.simdLook(at: centre)
+        SCNTransaction.commit()
+        view.defaultCameraController.target = SCNVector3(centre.x, centre.y, centre.z)
+    }
 
     private static let tags: [NSColor] = [.systemYellow, .systemPink, .systemGreen, .systemBlue, .systemOrange, .systemTeal]
 
     static func scene(_ diagram: Diagram, file: URL? = nil) -> SCNScene {
         let scene = SCNScene()
         light(scene)
+        let table = SCNNode()   // everything you look at; the camera and lights stay put
+        table.name = "turntable"
+        scene.rootNode.addChildNode(table)
         var bounds = 3.0
-        if let file { bounds = load(file, into: scene) }
-        for part in diagram.parts {
+        if let file { bounds = load(file, into: table) }
+        for part in diagram.parts where file == nil {
             for shape in part.shapes {
                 for point in shape.points ?? [] where shape.kind != "box" {
                     let lathe = shape.kind == "lathe"
@@ -289,11 +377,12 @@ struct DiagramScene: NSViewRepresentable {
                 }
             }
         }
-        for (index, part) in diagram.parts.enumerated() {
+        // Your own model is one real object: the drawn stand-in shapes and tags would sit on top of it.
+        for (index, part) in diagram.parts.enumerated() where file == nil {
             let group = SCNNode()
             group.name = "\(index)"
             for shape in part.shapes { group.addChildNode(node(shape)) }
-            scene.rootNode.addChildNode(group)
+            table.addChildNode(group)
 
             // A tag outside the item, joined to its part by a thin line.
             let count = Double(part.shapes.count)
@@ -311,7 +400,9 @@ struct DiagramScene: NSViewRepresentable {
                                    elements: [SCNGeometryElement(indices: [Int32(0), 1], primitiveType: .line)])
             line.firstMaterial?.diffuse.contents = NSColor.white.withAlphaComponent(0.7)
             line.firstMaterial?.lightingModel = .constant
-            group.addChildNode(SCNNode(geometry: line))
+            let thread = SCNNode(geometry: line)
+            thread.name = "tag"
+            group.addChildNode(thread)
 
             let plane = SCNPlane(width: width, height: height)
             plane.firstMaterial?.diffuse.contents = image
@@ -320,9 +411,12 @@ struct DiagramScene: NSViewRepresentable {
             let label = SCNNode(geometry: plane)
             label.position = to
             label.constraints = [SCNBillboardConstraint()]
+            label.name = "tag"
             group.addChildNode(label)
         }
+        scene.rootNode.setValue(bounds, forKey: "bounds")
         let camera = SCNNode()
+        camera.name = "camera"
         camera.camera = SCNCamera()
         camera.position = SCNVector3(bounds * 0.9, bounds * 0.8, bounds * 2.9)
         camera.look(at: SCNVector3(0, 0, 0))
@@ -345,7 +439,7 @@ struct DiagramScene: NSViewRepresentable {
     }
 
     /// A real model file, centred and scaled to fit. Returns the camera's bounds.
-    private static func load(_ file: URL, into scene: SCNScene) -> Double {
+    private static func load(_ file: URL, into table: SCNNode) -> Double {
         let loaded: SCNScene? = ["stl", "ply", "obj"].contains(file.pathExtension.lowercased())
             ? SCNScene(mdlAsset: MDLAsset(url: file)) : try? SCNScene(url: file)
         guard let loaded else { return 3 }
@@ -356,7 +450,7 @@ struct DiagramScene: NSViewRepresentable {
         guard largest > 0 else { return 3 }
         model.pivot = SCNMatrix4MakeTranslation((low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2)
         model.scale = SCNVector3(9 / largest, 9 / largest, 9 / largest)
-        scene.rootNode.addChildNode(model)
+        table.addChildNode(model)
         return 4.5
     }
 

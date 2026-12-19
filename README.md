@@ -30,6 +30,8 @@ Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions
 
 ## 3D explanations
 
+Click a part to fly in to it, with the other parts faded and the fuller explanation read out. "360° view" turns the model slowly, round the chosen part if there is one. A downloaded model of your own is one object, so it turns but cannot zoom to named parts.
+
 Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made of simple shapes appears: drag to turn it any way, click a part to read and hear about it, or press "Float on screen" to drop the window background. "Explain this" sends a screenshot along. With Claude this uses `claude-sonnet-5-5`, so it costs more than an everyday task.
 
 Models float on the screen by default; the Background button puts them on a studio, space, sunset or your own picture. For a photorealistic model, put a file such as `heart.usdz` (also OBJ, STL, DAE) into Background › My 3D models folder, then ask for "a heart in 3D". Your file is shown instead of a drawn one.
