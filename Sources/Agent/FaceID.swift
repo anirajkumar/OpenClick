@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import CoreImage
+import CoreML
 import CryptoKit
 import Security
 import SwiftUI
@@ -63,13 +64,59 @@ enum OwnerFace {
                                              older: ["face.json", "face.bin"])
 
     static var isLearned: Bool { store.exists }
-    static func load() -> [[Float]] { store.load() }
+    /// Readings made with the other method can't be compared, so they count as not learned.
+    static func load() -> [[Float]] { store.load().filter { ($0.count == 512) == (model != nil) } }
+
+    /// A face-recognition model (AuraFace v1, Apache-2.0), used when it is installed. Without it,
+    /// faces are compared as pictures, which light and background can fool.
+    static var modelFolder: URL { Memory.defaultFile.deletingLastPathComponent().appendingPathComponent("auraface_v1.mlmodelc") }
+    private static let model: MLModel? = try? MLModel(contentsOf: modelFolder)
+    static var usesModel: Bool { model != nil }
+
+    /// 512 numbers for the one face in `image`, turned upright and scaled by its eyes, nose and mouth.
+    private static func identify(_ image: CGImage, near box: CGRect) -> [Float]? {
+        guard let model else { return nil }
+        let request = VNDetectFaceLandmarksRequest()
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        let size = CGSize(width: image.width, height: image.height)
+        guard let face = request.results?.max(by: { $0.boundingBox.intersection(box).width < $1.boundingBox.intersection(box).width }),
+              let marks = face.landmarks, let left = marks.leftEye, let right = marks.rightEye, let nose = marks.nose,
+              let lips = marks.outerLips else { return nil }
+        func middle(_ region: VNFaceLandmarkRegion2D) -> CGPoint {
+            let points = region.pointsInImage(imageSize: size)
+            return CGPoint(x: points.reduce(0) { $0 + $1.x } / CGFloat(max(points.count, 1)), y: points.reduce(0) { $0 + $1.y } / CGFloat(max(points.count, 1)))
+        }
+        let eyes = [middle(left), middle(right)].sorted { $0.x < $1.x }
+        let mouth = lips.pointsInImage(imageSize: size)
+        guard let mouthLeft = mouth.min(by: { $0.x < $1.x }), let mouthRight = mouth.max(by: { $0.x < $1.x }),
+              let turn = FaceMatch.alignment([eyes[0], eyes[1], middle(nose), mouthLeft, mouthRight]) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: 112 * 112 * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: 112, height: 112, bitsPerComponent: 8, bytesPerRow: 448,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.concatenate(turn)
+            context.draw(image, in: CGRect(origin: .zero, size: size))
+            return true
+        }
+        guard drawn, let input = try? MLMultiArray(shape: [1, 3, 112, 112], dataType: .float32) else { return nil }
+        let values = input.dataPointer.bindMemory(to: Float.self, capacity: 3 * 112 * 112)
+        for index in 0..<(112 * 112) {
+            for channel in 0..<3 { values[channel * 112 * 112 + index] = Float(pixels[index * 4 + channel]) / 127.5 - 1 }
+        }
+        guard let provider = try? MLDictionaryFeatureProvider(dictionary: ["data": input]),
+              let found = try? model.prediction(from: provider).featureValue(for: "embedding")?.multiArrayValue, found.count == 512 else { return nil }
+        let numbers = (0..<512).map { found[$0].floatValue }
+        let length = numbers.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        return length > 0 ? numbers.map { $0 / length } : nil
+    }
     static func save(_ views: [[Float]]) -> Bool { store.save(views) }
     static func forget() { store.forget() }
 
     /// The numbers describing the face inside `box`.
     static func describe(_ pixels: CVPixelBuffer, box: CGRect) -> [Float]? {
         let image = CIImage(cvPixelBuffer: pixels)
+        if usesModel { return CIContext().createCGImage(image, from: image.extent).flatMap { identify($0, near: box) } }
         let size = image.extent.size
         let face = CGRect(x: box.minX * size.width, y: box.minY * size.height, width: box.width * size.width, height: box.height * size.height)
             .insetBy(dx: -box.width * size.width * 0.1, dy: -box.height * size.height * 0.1)

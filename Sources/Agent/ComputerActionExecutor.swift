@@ -84,6 +84,12 @@ final class ComputerActionExecutor {
 
     func signatureNow() -> [UInt8] { CGDisplayCreateImage(display()).map(Self.signature) ?? [] }
 
+    /// What the next screenshot will measure, so the controls can be read while it is taken.
+    func scalingNow() -> ScreenScaling {
+        let bounds = CGDisplayBounds(display())
+        return ScreenScaling(pointSize: bounds.size, imageSize: ScreenScaling.imageSize(for: bounds.size), origin: bounds.origin)
+    }
+
     /// One screen, with private apps blacked out. Nothing is returned if it can't tell what is private.
     func captureScreen() throws -> Capture {
         let id = display(), bounds = CGDisplayBounds(id)

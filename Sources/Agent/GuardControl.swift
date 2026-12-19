@@ -398,7 +398,7 @@ final class GuardCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
     private var matches = 0
     private let known = OwnerFace.load()
     // Capped, and on the strict side: a relative taken for you would get no greeting.
-    private lazy var limit = FaceMatch.limit(views: known, perPose: FaceLearner.perStep).map { min($0, 0.42) }
+    private lazy var limit = FaceMatch.limit(views: known, perPose: FaceLearner.perStep).map { min($0, FaceMatch.cap(for: known.first)) }
     private var lookedAt = Date.distantPast
 
     /// Two looks in a row that match your learned face.

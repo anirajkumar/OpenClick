@@ -15,7 +15,7 @@ enum VoiceID {
         guard isLearned else { return false }
         if cached == nil { cached = store.load() }
         guard let prints = cached, !prints.isEmpty else { return true }
-        return prints.count > 1 && VoiceMatch.consistency(prints) < VoiceMatch.usable
+        return prints.count > 1 && VoiceMatch.consistency(VoiceMatch.Profile(prints).sentences) < VoiceMatch.usable
     }
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
@@ -44,16 +44,20 @@ enum VoiceID {
     /// rather than letting everyone in.
     static func check(_ samples: [Float]) -> VoiceMatch.Verdict {
         guard enabled, isLearned else { return .you }
-        guard !isBroken else { return .cantCheck }
+        guard !isBroken else { AppLog.write("did", "Voice check: the saved voice can't be used"); return .cantCheck }
         let speech = VoiceMatch.utterance(samples)
-        guard speech.count > VoiceMatch.rate * 3 / 10 else { return .unsure }   // too little to judge
-        guard let prints = cached, let heard = voiceprint(of: speech) else { return .cantCheck }
-        // Against all three readings, not just the closest one.
-        let score = prints.map { VoiceMatch.similarity($0, heard) }.reduce(0, +) / Float(prints.count)
-        let own = VoiceMatch.consistency(prints)
-        let verdict = VoiceMatch.verdict(score: score, speechCount: speech.count, own: own)
-        AppLog.write("did", String(format: "Voice check: \(verdict), score %.2f, needed %.2f, own %.2f, %.1f s", score,
-                                   VoiceMatch.limit(speechCount: speech.count, own: own), own, Double(speech.count) / Double(VoiceMatch.rate)))
+        guard speech.count > VoiceMatch.rate / 5 else {   // too little to judge
+            AppLog.write("did", "Voice check: too little speech")
+            return .unsure
+        }
+        guard let prints = cached, let heard = voiceprint(of: speech) else {
+            AppLog.write("did", "Voice check: the voice model didn't run")
+            return .cantCheck
+        }
+        let (score, limit) = VoiceMatch.Profile(prints).judge(heard, speechCount: speech.count)
+        let verdict = VoiceMatch.verdict(score: score, limit: limit)
+        AppLog.write("did", String(format: "Voice check: \(verdict), score %.2f, needed %.2f, %.1f s", score, limit,
+                                   Double(speech.count) / Double(VoiceMatch.rate)))
         return verdict
     }
 }
@@ -96,7 +100,11 @@ final class VoiceLearner: NSObject, ObservableObject, NSWindowDelegate {
     static let sentences = ["Hey Click, open my email and read me the newest message.",
                             "Hey Click, what is on my calendar this afternoon, and who am I meeting?",
                             "Hey Click, minimize yourself, then remind me to call home at six."]
-    static let seconds = 7.0
+    static let wakeReadings = 3
+    static let steps = sentences.count + wakeReadings
+    static func words(_ step: Int) -> String { step < sentences.count ? sentences[step] : "Hey Click" }
+    /// All readings are in; now it checks that it knows you.
+    @Published private(set) var trying = false
 
     @Published private(set) var step = 0
     @Published private(set) var progress = 0.0
@@ -114,7 +122,7 @@ final class VoiceLearner: NSObject, ObservableObject, NSWindowDelegate {
     func open(done: @escaping (String) -> Void) {
         close()
         self.done = done
-        step = 0; progress = 0; finished = false; message = ""
+        step = 0; progress = 0; finished = false; message = ""; trying = false
         levels = [Float](repeating: 0, count: Self.barCount)
         VoiceCommandController.shared.setLearning(true)
         show()
@@ -129,8 +137,9 @@ final class VoiceLearner: NSObject, ObservableObject, NSWindowDelegate {
         do { try engine.start() } catch { return end("I can't use the microphone.") }
         var prints: [[Float]] = []
         var mismatches = 0
-        while prints.count < Self.sentences.count {
+        while prints.count < Self.steps {
             step = prints.count; progress = 0
+            let short = prints.count >= Self.sentences.count
             // A call's voice would end up in your voiceprint.
             while MicUse.otherAppListening() {
                 message = "Another app is using the microphone. End your call to continue."
@@ -138,31 +147,67 @@ final class VoiceLearner: NSObject, ObservableObject, NSWindowDelegate {
                 if Task.isCancelled { return }
             }
             if message.hasPrefix("Another app") { message = "" }
-            ring.clear()
-            for tick in 1...Int(Self.seconds * 10) {
-                try? await Task.sleep(nanoseconds: 100_000_000)
+            guard let samples = await hear(short: short) else {
                 if Task.isCancelled { return }
-                progress = Double(tick) / (Self.seconds * 10)
-                levels = levels.dropFirst() + [ring.level()]
+                message = short ? "I didn't catch that. Say “Hey Click” again." : "I didn't hear enough. Read it again, a little louder."
+                continue
             }
-            let speech = VoiceMatch.utterance(ring.recent())
-            guard speech.count > VoiceMatch.rate * 2 else { message = "I didn't hear enough. Read it again, a little louder."; continue }
+            let speech = VoiceMatch.utterance(samples)
             guard let print = VoiceID.voiceprint(of: speech) else { return end("The voice model couldn't run.") }
-            if prints.contains(where: { VoiceMatch.similarity($0, print) < VoiceMatch.usable }) {
+            // A short phrase is only like other short ones, and less alike even then.
+            let alike = short ? prints.dropFirst(Self.sentences.count) : prints.prefix(Self.sentences.count)
+            if alike.contains(where: { VoiceMatch.similarity($0, print) < (short ? 0.3 : VoiceMatch.usable) }) {
                 mismatches += 1
                 message = "That didn't sound like the same voice. Read it again, somewhere quieter."
                 if mismatches == 2 {   // the odd one out may be an earlier reading
-                    prints = []; mismatches = 0
-                    message = "Let's start over, somewhere quieter, with no one else talking."
+                    prints = short ? Array(prints.prefix(Self.sentences.count)) : []
+                    mismatches = 0
+                    message = short ? "Let's do the three “Hey Click”s again, with no one else talking."
+                        : "Let's start over, somewhere quieter, with no one else talking."
                 }
                 continue
             }
+            mismatches = 0
             message = ""
             prints.append(print)
             step = prints.count; progress = 1
             NSSound(named: "Pop")?.play()
         }
-        end(VoiceID.save(prints) ? "Got it. I'll answer only to your voice." : "I couldn't save your voice.")
+        guard VoiceID.save(prints) else { return end("I couldn't save your voice.") }
+        // Proof that it works, the same way it will be checked from now on.
+        trying = true
+        message = ""
+        for attempt in 1...3 {
+            progress = 0
+            guard let samples = await hear(short: true) else {
+                if Task.isCancelled { return }
+                message = "I didn't catch that. Say “Hey Click”."
+                continue
+            }
+            if VoiceID.check(samples) == .you { return end("Got it. I recognised you.") }
+            message = attempt < 3 ? "I didn't recognise that. Say “Hey Click” once more." : ""
+        }
+        end("Saved, but I didn't recognise you just now. Try “Learn my voice again” somewhere quieter.")
+    }
+
+    /// Records one reading: starts when you do and ends when you pause. Nil when nothing usable was said.
+    private func hear(short: Bool) async -> [Float]? {
+        ring.clear()
+        var listen = VoiceMatch.Listen(least: short ? 0.1 : 2, pause: short ? 0.8 : 1.1)   // "Hey Click" can be two tenths of a second loud
+        while true {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if Task.isCancelled { return nil }
+            let level = ring.level()
+            levels = levels.dropFirst() + [level]
+            progress = min(1, progress + 0.005)
+            switch listen.tick(loud: level > 0.05) {
+            case .going: continue
+            case .nothing: return nil
+            case .done:
+                let samples = ring.recent()
+                return VoiceMatch.utterance(samples).count > VoiceMatch.rate / 5 ? samples : nil
+            }
+        }
     }
 
     private func end(_ result: String) {
@@ -205,7 +250,7 @@ private struct VoiceLearnView: View {
     @ObservedObject var learner: VoiceLearner
 
     var body: some View {
-        VoiceLearnContent(step: learner.step, progress: learner.progress, levels: learner.levels,
+        VoiceLearnContent(step: learner.step, trying: learner.trying, progress: learner.progress, levels: learner.levels,
                           message: learner.message, finished: learner.finished, close: learner.close)
     }
 }
@@ -213,18 +258,19 @@ private struct VoiceLearnView: View {
 /// What the window shows: which sentence, the sound arriving, the time left and what is done.
 struct VoiceLearnContent: View {
     let step: Int
+    var trying = false
     let progress: Double
     let levels: [Float]
     let message: String
     let finished: Bool
     let close: () -> Void
 
-    private var hearing: Bool { (levels.suffix(5).max() ?? 0) > 0.08 }
-    private var total: Int { VoiceLearner.sentences.count }
+    private var hearing: Bool { (levels.suffix(5).max() ?? 0) > 0.05 }
+    private var total: Int { VoiceLearner.steps }
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 14) {
+            HStack(spacing: 8) {
                 ForEach(0..<total, id: \.self) { index in
                     Image(systemName: index < step ? "checkmark.circle.fill" : "\(index + 1).circle\(index == step && !finished ? ".fill" : "")")
                         .font(.system(size: 22))
@@ -239,12 +285,13 @@ struct VoiceLearnContent: View {
                 Spacer()
                 Button("Close", action: close).keyboardShortcut(.defaultAction)
             } else {
-                Text("Read this aloud").font(.system(size: 12)).foregroundStyle(.secondary)
-                Text("“\(VoiceLearner.sentences[min(step, total - 1)])”")
+                Text(trying ? "Now try it. Say" : step < VoiceLearner.sentences.count ? "Read this aloud" : "Now just say")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("“\(VoiceLearner.words(min(step, total - 1)))”")
                     .font(.system(size: 18, weight: .semibold, design: .rounded)).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 3) {
                     ForEach(levels.indices, id: \.self) { index in
-                        Capsule().fill(levels[index] > 0.08 ? PanelStyle.orange : Color.secondary.opacity(0.35))
+                        Capsule().fill(levels[index] > 0.05 ? PanelStyle.orange : Color.secondary.opacity(0.35))
                             .frame(width: 6, height: 6 + CGFloat(levels[index]) * 64)
                     }
                 }
@@ -253,7 +300,7 @@ struct VoiceLearnContent: View {
                 Label(hearing ? "I can hear you" : "Waiting for your voice…", systemImage: hearing ? "waveform" : "mic")
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(hearing ? Color.green : Color.secondary)
                 ProgressView(value: progress).tint(PanelStyle.orange)
-                Text(message.isEmpty ? "Recording · \(Int((VoiceLearner.seconds * (1 - progress)).rounded(.up))) seconds left" : message)
+                Text(message.isEmpty ? "Take your time. I move on when you stop speaking." : message)
                     .font(.system(size: 11)).foregroundStyle(message.isEmpty ? Color.secondary : Color.red)
             }
         }

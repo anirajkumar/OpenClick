@@ -83,7 +83,7 @@ Your wording picks who does the work. "Open my usage" just does it. "Guide me…
 
 ## Only your voice
 
-Settings, "My voice", "Learn my voice": read three sentences. After that, "Hey Click" and commands from other voices are ignored (Guard mode still takes messages from visitors). It runs on this Mac and only encrypted numbers describing your voice are kept. It helps in a noisy room; it is not a password, and it can't remove voices talking over yours.
+Settings, "My voice", "Learn my voice": read three sentences, say "Hey Click" three times, then once more to check it knows you. It waits for you to finish each one. After that, "Hey Click" and commands from other voices are ignored (Guard mode still takes messages from visitors). It runs on this Mac and only encrypted numbers describing your voice are kept. It helps in a noisy room; it is not a password, and it can't remove voices talking over yours.
 
 If it can't tell whether it was you, it asks you to say it again. If your recording can't be used, "Hey Click" answers nobody until you learn your voice again or untick "Answer only to my voice". Say "no, I meant …" to fix the last request instead of repeating it.
 
@@ -103,7 +103,7 @@ Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings)
 
 Say "guard my laptop" or "keep an eye on my laptop", and after ten seconds OpenClick covers the screen and watches through the camera. It greets whoever turns up, offers to take a message, and warns anyone who touches the keyboard or trackpad or unplugs the charger. "Silent guard" keeps the screen black, says nothing and takes photos. Say "Hey Click, I'm back" (or press "Owner: unlock"), then confirm with Touch ID or your Mac password.
 
-Faces are detected on your Mac. "Learn my face" in Settings lets it greet you by name and go straight to Touch ID; this is a convenience, not security, and only numbers describing your face are stored, encrypted on this Mac with a key kept in your Keychain. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works: OpenClick then turns the display off and sends the alert. Have macOS ask for your password as soon as the display turns off (System Settings › Lock Screen). Secretly photographing people is restricted in some places.
+Faces are detected on your Mac. "Learn my face" in Settings lets it greet you by name and go straight to Touch ID; this is a convenience, not security, and only numbers describing your face are stored, encrypted on this Mac with a key kept in your Keychain. If the AuraFace v1 model (Apache-2.0, about 125 MB) is in OpenClick's Application Support folder as `auraface_v1.mlmodelc`, faces are matched with it, on your Mac; without it they are compared as pictures, which light and background can fool. Learn your face again after adding it. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works: OpenClick then turns the display off and sends the alert. Have macOS ask for your password as soon as the display turns off (System Settings › Lock Screen). Secretly photographing people is restricted in some places.
 
 ## Email and messages
 

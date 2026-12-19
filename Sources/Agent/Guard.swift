@@ -96,6 +96,32 @@ enum FaceMatch {
         })
     }
 
+    /// Where the eyes, nose and mouth corners sit in the 112-pixel picture the face model expects,
+    /// measured from the bottom left: left eye, right eye, nose, left and right mouth corner.
+    static let template: [CGPoint] = [CGPoint(x: 38.2946, y: 60.3037), CGPoint(x: 73.5318, y: 60.4986), CGPoint(x: 56.0252, y: 40.2634),
+                                      CGPoint(x: 41.5493, y: 19.6345), CGPoint(x: 70.7299, y: 19.7959)]
+
+    /// The turn, scale and shift (no mirroring or stretching) that best lays `points` over `targets`.
+    static func alignment(_ points: [CGPoint], onto targets: [CGPoint] = template) -> CGAffineTransform? {
+        guard points.count == targets.count, points.count > 1 else { return nil }
+        let n = CGFloat(points.count)
+        let sm = CGPoint(x: points.reduce(0) { $0 + $1.x } / n, y: points.reduce(0) { $0 + $1.y } / n)
+        let tm = CGPoint(x: targets.reduce(0) { $0 + $1.x } / n, y: targets.reduce(0) { $0 + $1.y } / n)
+        var re: CGFloat = 0, im: CGFloat = 0, size: CGFloat = 0
+        for (p, t) in zip(points, targets) {
+            let (px, py, tx, ty) = (p.x - sm.x, p.y - sm.y, t.x - tm.x, t.y - tm.y)
+            re += px * tx + py * ty
+            im += px * ty - py * tx
+            size += px * px + py * py
+        }
+        guard size > 0 else { return nil }
+        re /= size; im /= size
+        return CGAffineTransform(a: re, b: im, c: -im, d: re, tx: tm.x - (re * sm.x - im * sm.y), ty: tm.y - (im * sm.x + re * sm.y))
+    }
+
+    /// The face model's numbers are compared by angle; the older picture numbers lie much closer together.
+    static func cap(for view: [Float]?) -> Float { view?.count == 512 ? 1.05 : 0.42 }
+
     static func isOwner(_ distances: [Float], limit: Float) -> Bool {
         let close = distances.sorted().prefix(2)
         return close.count == 2 && close.reduce(0, +) / 2 <= limit

@@ -9,7 +9,7 @@ enum ScreenControls {
 
     static func summary(scaling: ScreenScaling) -> String {
         if PrivateApps.isInFront { return "" }
-        let lines = find(budget: 0.15).compactMap { line($0, scaling: scaling) }.prefix(60)
+        let lines = Array(find(budget: 0.15).lazy.compactMap { line($0, scaling: scaling) }.prefix(60))
         return lines.isEmpty ? "" : "Controls in the front window (name and x,y to click):\n" + lines.joined(separator: "\n")
     }
 

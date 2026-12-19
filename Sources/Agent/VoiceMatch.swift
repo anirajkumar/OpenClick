@@ -15,7 +15,14 @@ enum VoiceMatch {
             if levels[index] >= floor { kept.append(index); quiet = 0 } else if !kept.isEmpty { quiet += 1 }
             if quiet > 40 || kept.count >= 10 * rate / size { break }
         }
-        return kept.reversed().flatMap { frames[$0] }
+        // The soft sounds inside a word or between two words belong to it: "Hey Click" is two short
+        // bursts, and without what lies between them there is too little to tell a voice by.
+        var span: [Int] = []
+        for index in kept.reversed() {
+            if let last = span.last, index - last <= 10 { span += (last + 1)..<index }
+            span.append(index)
+        }
+        return span.flatMap { frames[$0] }
     }
 
     /// Down to 16 kHz by averaging; good enough to tell voices apart.
@@ -39,20 +46,63 @@ enum VoiceMatch {
     /// got into the recording (a call, a TV, another person) and it can't be used.
     static let usable: Float = 0.45
 
-    /// How alike counts as you: a bit under your own consistency, but never so low that family gets in.
-    /// A short "Hey Click" says less about a voice, so it gets a little more room.
-    static func limit(speechCount: Int, own: Float) -> Float {
-        let long = min(0.65, max(0.55, own - 0.15))
-        return speechCount >= rate * 2 ? long : long - 0.07
+    /// Your readings: three sentences, then three short "Hey Click"s (recordings made before that have none).
+    /// How alike counts as you is measured from them: a bit under what your own readings score against
+    /// each other, within bounds, so it fits your voice, microphone and room.
+    struct Profile {
+        let sentences: [[Float]], wake: [[Float]]
+
+        init(_ prints: [[Float]]) {
+            sentences = Array(prints.prefix(3))
+            wake = Array(prints.dropFirst(3))
+        }
+
+        private static func mean(_ heard: [Float], _ prints: [[Float]]) -> Float {
+            prints.isEmpty ? 0 : prints.map { similarity($0, heard) }.reduce(0, +) / Float(prints.count)
+        }
+        private static func best(_ heard: [Float], _ prints: [[Float]]) -> Float { prints.map { similarity($0, heard) }.max() ?? 0 }
+        private static func without<T>(_ index: Int, _ list: [T]) -> [T] { list.enumerated().filter { $0.offset != index }.map(\.element) }
+
+        /// A second of speech says little about a voice, and the model scores it quite unlike a sentence.
+        /// So a short phrase is held against your short readings and gets its own line.
+        func judge(_ heard: [Float], speechCount: Int) -> (score: Float, limit: Float) {
+            if speechCount < VoiceMatch.rate * 3 / 2, wake.count > 1 {
+                let all = sentences + wake
+                let own = wake.indices.map { Self.best(wake[$0], Self.without(sentences.count + $0, all)) }.min() ?? 0
+                return (Self.best(heard, all), min(0.55, max(0.30, own - 0.12)))
+            }
+            let own = sentences.count > 1 ? sentences.indices.map { Self.mean(sentences[$0], Self.without($0, sentences)) }.min() ?? 0 : 0.67
+            let long = min(0.62, max(0.45, own - 0.15))
+            return (Self.mean(heard, sentences), speechCount >= VoiceMatch.rate * 3 ? long : long - 0.07)
+        }
     }
 
     /// `cantCheck`: your voice was learned, but there is nothing usable to compare with right now.
     enum Verdict: Equatable { case you, unsure, someoneElse, cantCheck }
 
     /// Just under the line may be you through noise: ask, don't guess.
-    static func verdict(score: Float, speechCount: Int, own: Float) -> Verdict {
-        let limit = limit(speechCount: speechCount, own: own)
-        return score >= limit ? .you : score >= limit - 0.07 ? .unsure : .someoneElse
+    static func verdict(score: Float, limit: Float) -> Verdict {
+        score >= limit ? .you : score >= limit - 0.07 ? .unsure : .someoneElse
+    }
+
+    /// Reading aloud: has it been said? Once you have spoken, a pause ends it; nobody is cut off mid-sentence.
+    struct Listen {
+        let least: Double, pause: Double
+        private var spoken = 0.0, quiet = 0.0, waited = 0.0
+
+        init(least: Double, pause: Double) { self.least = least; self.pause = pause }
+
+        enum State { case going, done, nothing }
+
+        /// Call every `step` seconds with whether a voice is heard now.
+        mutating func tick(loud: Bool, step: Double = 0.1) -> State {
+            waited += step
+            if loud { spoken += step; quiet = 0 } else if spoken > 0 { quiet += step }
+            if spoken >= least, quiet >= pause { return .done }
+            if spoken == 0, waited >= 10 { return .nothing }
+            if quiet >= 4 { return .nothing }           // a cough, then silence
+            return waited >= 20 ? (spoken >= least ? .done : .nothing) : .going
+        }
     }
 
     static func similarity(_ a: [Float], _ b: [Float]) -> Float {

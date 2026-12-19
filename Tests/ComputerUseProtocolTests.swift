@@ -908,16 +908,36 @@ enum ComputerUseProtocolTests {
     private static func testVoice() {
         TestSupport.expectEqual(Correction.task(from: "No, I meant Priya", previous: "message Sam"), "message Sam\nCorrection, I meant: Priya")
         TestSupport.expect(Correction.task(from: "no I mean it", previous: nil) == nil && Correction.task(from: "what I meant was fine", previous: "x") == nil, "not a correction")
-        TestSupport.expect(VoiceMatch.verdict(score: 0.7, speechCount: 48_000, own: 0.75) == .you && VoiceMatch.verdict(score: 0.56, speechCount: 48_000, own: 0.75) == .unsure
-            && VoiceMatch.verdict(score: 0.49, speechCount: 48_000, own: 0.75) == .someoneElse, "a relative's voice is not yours")
+        TestSupport.expect(VoiceMatch.verdict(score: 0.7, limit: 0.6) == .you && VoiceMatch.verdict(score: 0.56, limit: 0.6) == .unsure
+            && VoiceMatch.verdict(score: 0.49, limit: 0.6) == .someoneElse, "a relative's voice is not yours")
         let loud = (0..<16_000).map { Float(sin(Double($0) * 0.2)) * 0.3 }, quiet = [Float](repeating: 0, count: 32_000)
         let last = VoiceMatch.utterance(loud + loud + quiet + loud + quiet)
         TestSupport.expect(abs(last.count - 16_000) < 1_000, "only the last thing said")
         TestSupport.expect(VoiceMatch.utterance(quiet).isEmpty, "silence")
+        // "Hey Click": two bursts of 0.09 s with a soft 0.15 s between them count as one phrase.
+        let burst = [Float](repeating: 0.3, count: 1440), soft = [Float](repeating: 0.01, count: 2400)
+        TestSupport.expect(abs(VoiceMatch.utterance(quiet + burst + soft + burst + quiet).count - (1440 * 2 + 2400)) <= 960, "one phrase, gap included")
         TestSupport.expect(VoiceMatch.resample([Float](repeating: 0.5, count: 48_000), from: 48_000).count == 16_000, "resample")
         TestSupport.expect(VoiceMatch.similarity([1, 0], [1, 0]) > 0.99 && VoiceMatch.similarity([1, 0], [0, 1]) < 0.01, "similarity")
-        TestSupport.expect(VoiceMatch.limit(speechCount: 48_000, own: 0.8) > VoiceMatch.limit(speechCount: 12_000, own: 0.8), "short gets more room")
-        TestSupport.expect(VoiceMatch.limit(speechCount: 48_000, own: 0.3) == 0.55 && VoiceMatch.limit(speechCount: 48_000, own: 0.99) == 0.65, "limit bounds")
+        // Unit vectors at chosen angles stand in for voiceprints.
+        func at(_ degrees: Float) -> [Float] { [cos(degrees * .pi / 180), sin(degrees * .pi / 180)] }
+        let profile = VoiceMatch.Profile([at(0), at(20), at(40), at(90), at(100), at(110)])
+        let long = profile.judge(at(20), speechCount: 64_000), mid = profile.judge(at(20), speechCount: 32_000)
+        TestSupport.expect(long.score > long.limit && long.limit >= 0.45 && long.limit <= 0.62, "a sentence against your sentences")
+        TestSupport.expect(mid.limit < long.limit, "less speech gets a little more room")
+        let short = profile.judge(at(105), speechCount: 12_000)
+        TestSupport.expect(short.score > 0.99 && short.limit == 0.55, "a short phrase against your short readings")
+        TestSupport.expect(profile.judge(at(200), speechCount: 12_000).score < 0.3, "someone else's short phrase")
+        TestSupport.expect(VoiceMatch.Profile([at(0), at(20), at(40)]).judge(at(20), speechCount: 12_000).limit < long.limit, "an older recording still works")
+        var listen = VoiceMatch.Listen(least: 2, pause: 1)
+        var states: [VoiceMatch.Listen.State] = []
+        for tick in 0..<200 where states.last != .done {
+            // 3 s of waiting, 6 s of reading with a short breath in it, then quiet.
+            states.append(listen.tick(loud: (30..<60).contains(tick) || (65..<95).contains(tick)))
+        }
+        TestSupport.expect((104...106).contains(states.count), "waits for you to start, and for the whole sentence")
+        var silent = VoiceMatch.Listen(least: 2, pause: 1)
+        TestSupport.expect((0..<105).map { _ in silent.tick(loud: false) }.contains(.nothing), "nothing said")
         TestSupport.expect(MicUse.counts("com.anthropic.claudefordesktop.helper") && MicUse.counts("net.whatsapp.WhatsApp")
             && !MicUse.counts("com.apple.CoreSpeech") && !MicUse.counts("com.openclick.app"), "who is a call")
     }
@@ -1307,6 +1327,15 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(BarMode.parse("show the floating bar"), .always)
         TestSupport.expect(BarMode.parse("show the bar chart") == nil, "something else")
         TestSupport.expectEqual(FaceMatch.distance([0, 0], [3, 4]), 5)
+        // A face twice the size, turned a quarter and moved: it is laid back over the template.
+        let moved = FaceMatch.template.map { CGPoint(x: -2 * $0.y + 300, y: 2 * $0.x + 50) }
+        let back = FaceMatch.alignment(moved)!
+        for (point, target) in zip(moved, FaceMatch.template) {
+            let landed = point.applying(back)
+            TestSupport.expect(abs(landed.x - target.x) < 0.01 && abs(landed.y - target.y) < 0.01, "aligned")
+        }
+        TestSupport.expect(FaceMatch.alignment([.zero, .zero, .zero, .zero, .zero]) == nil, "no face to align")
+        TestSupport.expect(FaceMatch.cap(for: [Float](repeating: 0, count: 512)) > FaceMatch.cap(for: [0]), "model numbers spread wider")
         TestSupport.expectEqual(FaceMatch.limit(views: [[0], [0], [1], [1], [2], [2]], perPose: 2), 1.25)
         TestSupport.expectEqual(FaceMatch.limit([1, 1, 2, 2, 4]), 2.5)
         TestSupport.expect(FaceMatch.limit([1]) == nil, "too few views")

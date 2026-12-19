@@ -336,7 +336,7 @@ final class ComputerUseAgent: ObservableObject {
                     }
                     if nudges < 2, UnfinishedReply.matches(turn.text) {
                         nudges += 1
-                        messages.append(["role": "user", "content": "You haven't finished. Do that now with a tool call, then give the result."])
+                        messages.append(ComputerUseProtocol.userTextMessage("You haven't finished. Do that now with a tool call, then give the result."))
                         continue
                     }
                     finalReply = turn.text
@@ -412,9 +412,14 @@ final class ComputerUseAgent: ObservableObject {
 
     /// The screen and its named controls, read side by side.
     private func look() async throws -> (ComputerActionExecutor.Capture, String) {
+        let expected = executor.scalingNow()
+        let reading = Task.detached(priority: .userInitiated) { ScreenControls.summary(scaling: expected) }
         let capture = try executor.captureScreen()
+        var controls = await reading.value
         let scaling = capture.scaling
-        let controls = await Task.detached(priority: .userInitiated) { ScreenControls.summary(scaling: scaling) }.value
+        if scaling != expected {   // the screen in use changed in between
+            controls = await Task.detached(priority: .userInitiated) { ScreenControls.summary(scaling: scaling) }.value
+        }
         return (capture, [capture.note, controls].filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 
@@ -455,7 +460,7 @@ final class ComputerUseAgent: ObservableObject {
         let began = Date()
         var settling = ScreenSettle(before: before ?? [])
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            try? await Task.sleep(nanoseconds: 30_000_000)
             if settling.isReady(executor.signatureNow(), elapsed: Date().timeIntervalSince(began), least: least) { return }
         }
     }
