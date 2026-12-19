@@ -29,15 +29,29 @@ enum VoiceMatch {
         }
     }
 
-    /// How alike counts as you. A short "Hey Click" says less about a voice, so it gets more room.
-    static func limit(speechCount: Int) -> Float { speechCount >= rate * 2 ? 0.45 : 0.35 }
+    /// How alike your own three readings were: the measure of what "you" sounds like on this Mac.
+    static func consistency(_ prints: [[Float]]) -> Float {
+        let pairs = prints.indices.flatMap { i in prints.indices.dropFirst(i + 1).map { similarity(prints[i], prints[$0]) } }
+        return pairs.min() ?? 0.67
+    }
+
+    /// Readings of one person in one room agree far better than this. Below it, something else
+    /// got into the recording (a call, a TV, another person) and it can't be used.
+    static let usable: Float = 0.45
+
+    /// How alike counts as you: a bit under your own consistency, but never so low that family gets in.
+    /// A short "Hey Click" says less about a voice, so it gets a little more room.
+    static func limit(speechCount: Int, own: Float) -> Float {
+        let long = min(0.65, max(0.55, own - 0.15))
+        return speechCount >= rate * 2 ? long : long - 0.07
+    }
 
     enum Verdict: Equatable { case you, unsure, someoneElse }
 
-    /// Just under the line is more likely you through noise than a stranger: ask, don't guess.
-    static func verdict(score: Float, speechCount: Int) -> Verdict {
-        let limit = limit(speechCount: speechCount)
-        return score >= limit ? .you : score >= limit - 0.1 ? .unsure : .someoneElse
+    /// Just under the line may be you through noise: ask, don't guess.
+    static func verdict(score: Float, speechCount: Int, own: Float) -> Verdict {
+        let limit = limit(speechCount: speechCount, own: own)
+        return score >= limit ? .you : score >= limit - 0.07 ? .unsure : .someoneElse
     }
 
     static func similarity(_ a: [Float], _ b: [Float]) -> Float {

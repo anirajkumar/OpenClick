@@ -123,7 +123,7 @@ final class FaceLearner: NSObject, ObservableObject, NSWindowDelegate {
         window.title = "Learn my face"
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        window.level = .floating
+        window.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)   // always above the floating main window
         window.delegate = self
         window.contentView = NSHostingView(rootView: FaceLearnView(learner: self))
         window.center()

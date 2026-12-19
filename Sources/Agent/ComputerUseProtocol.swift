@@ -1373,7 +1373,7 @@ enum WindowPlan {
 
 /// Things answered or done entirely on the Mac: help, time, date, battery and volume.
 enum LocalCommand: Equatable {
-    case help, time, date, battery
+    case help, time, date, dateAndTime, battery
     case talk(TalkMode)
     case system(SystemCommand)
     case usage(UsageQuestion)
@@ -1383,7 +1383,9 @@ enum LocalCommand: Equatable {
         // "Show me how to check my usage" is a lesson, not a usage question.
         if Tutorial.isDemo(raw) || Tutorial.matches(raw) { return nil }
         var text = String(raw.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }).split(separator: " ").joined(separator: " ")
-        for filler in ["hey click ", "okay ", "please ", "can you ", "could you "] where text.hasPrefix(filler) {
+        // "What's" loses its apostrophe above: put the word back together.
+        text = text.replacingOccurrences(of: "what s ", with: "whats ").replacingOccurrences(of: "today s ", with: "todays ")
+        for filler in ["hey click ", "click ", "and ", "okay ", "please ", "can you ", "could you "] where text.hasPrefix(filler) {
             text = String(text.dropFirst(filler.count))
         }
         if text.hasSuffix(" please") { text = String(text.dropLast(7)) }
@@ -1405,8 +1407,12 @@ enum LocalCommand: Equatable {
                 return .talk(mode)
             }
         }
-        if matches("what( is|s)? the time( now)?|what time is it( now)?|tell me the time") { return .time }
-        if matches("what( is|s)? (the date|todays date|the day)( today)?|what day is (it|today)( today)?") { return .date }
+        // The clock is on this Mac: no internet, no AI.
+        let asks = "((what( is|s)?|tell me|do you know)( the)?( current| todays)? |the )", tail = "( is it)?( (right )?now| today)?"
+        if matches(asks + "(day|date) (and|or) (the )?time" + tail + "|" + asks + "time (and|or) (the )?(day|date)" + tail
+            + "|what (day|date) (and|or) time is it( (right )?now)?") { return .dateAndTime }
+        if matches(asks + "time" + tail + "|what time is it( (right )?now)?|tell me what time it is") { return .time }
+        if matches(asks + "(date|day)" + tail + "|what (day|date) is (it|today)( today| now)?|what day of the week is it") { return .date }
         if matches("(how much |what is the |whats the )?battery( level| percentage| status)?( is left| do i have( left)?)?|how much charge (is left|do i have)") { return .battery }
 
         let change = "set volume output volume ((output volume of (get volume settings)) "

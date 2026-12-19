@@ -214,6 +214,8 @@ final class AgentWindowController {
             reply = "It's \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short))."
         case .date:
             reply = "Today is \(DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .none))."
+        case .dateAndTime:
+            reply = "It's \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)) on \(DateFormatter.localizedString(from: Date(), dateStyle: .full, timeStyle: .none))."
         case .battery:
             reply = Self.batteryReply()
         case .volume(let script, let done):
@@ -862,6 +864,10 @@ private struct VoiceIDFields: View {
                     VoiceLearner.shared.open { status = $0; known = VoiceID.isLearned }
                 }
                 if known { Button("Forget my voice") { VoiceID.forget(); known = false; status = "Forgotten." } }
+            }
+            if known && VoiceID.isBroken {
+                Text("Your recording wasn’t clear, so it isn’t being used. Please learn your voice again.")
+                    .font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             if known { Toggle("Answer only to my voice", isOn: $onlyMe).toggleStyle(.checkbox).font(.system(size: 12)) }
             Toggle("Pause while another app uses the microphone", isOn: $pauseOnCalls).toggleStyle(.checkbox).font(.system(size: 12))

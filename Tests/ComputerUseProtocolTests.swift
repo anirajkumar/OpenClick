@@ -371,6 +371,16 @@ enum ComputerUseProtocolTests {
     private static func testLocalCommands() {
         TestSupport.expectEqual(LocalCommand.parse("What can you do for me?"), .help)
         TestSupport.expectEqual(LocalCommand.parse("What time is it?"), .time)
+        for said in ["Click what's the time now", "What's the time right now?", "tell me the current time"] {
+            TestSupport.expect(LocalCommand.parse(said) == .time, "time: \(said)")
+        }
+        for said in ["What's the day today?", "what's today's date", "what day is it now"] {
+            TestSupport.expect(LocalCommand.parse(said) == .date, "date: \(said)")
+        }
+        for said in ["what's the day or time now", "What is the date and time?", "what day and time is it"] {
+            TestSupport.expect(LocalCommand.parse(said) == .dateAndTime, "both: \(said)")
+        }
+        TestSupport.expect(LocalCommand.parse("what's the time in London") == nil, "another city goes to the model")
         TestSupport.expectEqual(LocalCommand.parse("how much battery is left"), .battery)
         TestSupport.expectEqual(LocalCommand.parse("set volume to 40"), .volume(script: "set volume output volume 40", reply: "Volume 40."))
         TestSupport.expect(LocalCommand.parse("what can you do about this error") == nil, "model handles it")
@@ -890,15 +900,16 @@ enum ComputerUseProtocolTests {
     private static func testVoice() {
         TestSupport.expectEqual(Correction.task(from: "No, I meant Priya", previous: "message Sam"), "message Sam\nCorrection, I meant: Priya")
         TestSupport.expect(Correction.task(from: "no I mean it", previous: nil) == nil && Correction.task(from: "what I meant was fine", previous: "x") == nil, "not a correction")
-        TestSupport.expect(VoiceMatch.verdict(score: 0.6, speechCount: 48_000) == .you && VoiceMatch.verdict(score: 0.4, speechCount: 48_000) == .unsure
-            && VoiceMatch.verdict(score: 0.2, speechCount: 48_000) == .someoneElse, "verdict")
+        TestSupport.expect(VoiceMatch.verdict(score: 0.7, speechCount: 48_000, own: 0.75) == .you && VoiceMatch.verdict(score: 0.56, speechCount: 48_000, own: 0.75) == .unsure
+            && VoiceMatch.verdict(score: 0.49, speechCount: 48_000, own: 0.75) == .someoneElse, "a relative's voice is not yours")
         let loud = (0..<16_000).map { Float(sin(Double($0) * 0.2)) * 0.3 }, quiet = [Float](repeating: 0, count: 32_000)
         let last = VoiceMatch.utterance(loud + loud + quiet + loud + quiet)
         TestSupport.expect(abs(last.count - 16_000) < 1_000, "only the last thing said")
         TestSupport.expect(VoiceMatch.utterance(quiet).isEmpty, "silence")
         TestSupport.expect(VoiceMatch.resample([Float](repeating: 0.5, count: 48_000), from: 48_000).count == 16_000, "resample")
         TestSupport.expect(VoiceMatch.similarity([1, 0], [1, 0]) > 0.99 && VoiceMatch.similarity([1, 0], [0, 1]) < 0.01, "similarity")
-        TestSupport.expect(VoiceMatch.limit(speechCount: 48_000) > VoiceMatch.limit(speechCount: 12_000), "short gets more room")
+        TestSupport.expect(VoiceMatch.limit(speechCount: 48_000, own: 0.8) > VoiceMatch.limit(speechCount: 12_000, own: 0.8), "short gets more room")
+        TestSupport.expect(VoiceMatch.limit(speechCount: 48_000, own: 0.3) == 0.55 && VoiceMatch.limit(speechCount: 48_000, own: 0.99) == 0.65, "limit bounds")
         TestSupport.expect(MicUse.counts("com.anthropic.claudefordesktop.helper") && MicUse.counts("net.whatsapp.WhatsApp")
             && !MicUse.counts("com.apple.CoreSpeech") && !MicUse.counts("com.openclick.app"), "who is a call")
     }
