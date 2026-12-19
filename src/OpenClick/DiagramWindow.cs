@@ -166,15 +166,18 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
         root.Children.Add(card);
 
         var chosen = -1;
+        Action<int> focus = _ => { };
+        Action<bool> turning = _ => { };
         void Pick(int index, bool aloud = true)
         {
             chosen = index;
+            focus(index);
             var part = index < 0 ? null : diagram.Parts[index];
             name.Text = part?.Name ?? "About this";
             text.Text = part == null ? diagram.Summary : part.Explanation + "\n\n" + part.Details;
             buttons.Visibility = part == null ? Visibility.Collapsed : Visibility.Visible;
             card.Visibility = floating && part == null ? Visibility.Collapsed : Visibility.Visible;
-            if (part != null && aloud) say(part.Explanation);
+            if (part != null && aloud) say(part.Explanation + " " + part.Details);
         }
         var count = diagram.Parts.Count;
         buttons.Children.Add(Pill("◀ Previous", false, () => Pick((chosen + count - 1) % count)));
@@ -185,7 +188,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
 
         var own = file == null ? null : ModelFile.Load(file);
         if (file != null && own == null) { text.Text = "I couldn't read that model file."; card.Visibility = Visibility.Visible; }
-        if (own != null && count > 0)   // your own model has no labels: these are its parts
+        if (count > 0)   // one for each part; your own model has no other labels
         {
             var chips = new WrapPanel { HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
             for (var i = 0; i < count; i++)
@@ -196,11 +199,23 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
             DockPanel.SetDock(chips, Dock.Bottom);
             root.Children.Add(chips);
         }
-        root.Children.Add(Scene(host, diagram, own, i => Pick(i)));   // fills what is left
+        var (scene, fly, spinIt) = Scene(host, diagram, own, i => Pick(i));
+        (focus, turning) = (fly, spinIt);
+        root.Children.Add(scene);   // fills what is left
+        var spinning = false;
+        Button round = null!;
+        round = Pill("360° view", false, () =>
+        {
+            spinning = !spinning;
+            round.Content = spinning ? "Stop turning" : "360° view";
+            turning(spinning);
+        });
+        DockPanel.SetDock(round, Dock.Right);
+        header.Children.Insert(header.Children.Count - 1, round);   // before the title, which gives way
         return root;
     }
 
-    private static FrameworkElement Scene(Window host, Diagram diagram, List<ModelPiece>? own, Action<int> picked)
+    private static (FrameworkElement, Action<int>, Action<bool>) Scene(Window host, Diagram diagram, List<ModelPiece>? own, Action<int> picked)
     {
         var model = new Model3DGroup();
         var partOf = new Dictionary<GeometryModel3D, int>();
@@ -209,6 +224,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
         var shapes = drawn.SelectMany((part, i) => part.Shapes.Select(shape => (shape, i)))
             .OrderByDescending(s => s.shape.Opacity);   // see-through ones last, or they hide what is inside
         var bounds = 3.0;
+        var pieces = new List<(GeometryModel3D Geometry, Brush Colour, Brush Shine, double Opacity)>();
         GeometryModel3D Solid(List<(double X, double Y, double Z)> points, List<int> triangles, Color color, double opacity, Transform3D place)
         {
             var mesh = new MeshGeometry3D
@@ -217,10 +233,13 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
                 TriangleIndices = new Int32Collection(triangles),
             };
             var material = new MaterialGroup();
-            material.Children.Add(new DiffuseMaterial(new SolidColorBrush(color) { Opacity = opacity }));
-            material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromArgb(0x50, 255, 255, 255)), 30));
+            var colour = new SolidColorBrush(color) { Opacity = opacity };
+            var shine = new SolidColorBrush(Color.FromArgb(0x50, 255, 255, 255));
+            material.Children.Add(new DiffuseMaterial(colour));
+            material.Children.Add(new SpecularMaterial(shine, 30));
             var geometry = new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = place };
             model.Children.Add(geometry);
+            pieces.Add((geometry, colour, shine, opacity));
             return geometry;
         }
         foreach (var (shape, index) in shapes)
@@ -246,6 +265,16 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
         turn.Rotate(new System.Windows.Media.Media3D.Quaternion(new Vector3D(1, 0, 0), 16));
         var spin = new MatrixTransform3D(turn);
         model.Transform = spin;
+        var angle = 0.0;            // of the 360° view
+        var middleOf = new Vector3D();   // what is in the middle of the view: the whole, or one part
+        void Place()
+        {
+            var m = Matrix3D.Identity;
+            m.Translate(-middleOf);
+            m.Rotate(new System.Windows.Media.Media3D.Quaternion(new Vector3D(0, 1, 0), angle));
+            m.Append(turn);
+            spin.Matrix = m;
+        }
 
         const double fieldOfView = 40;
         var distance = bounds * 4.2;
@@ -301,6 +330,67 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
                 lines[i].Y2 = top + size.Height / 2;
             }
         }
+        // Flying to a part and turning all the way round share one clock, which runs only while needed.
+        var focused = -1;
+        var spinning = false;
+        Vector3D goal = default;
+        var far = distance;
+        var flying = 0;   // frames left
+        var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        clock.Tick += (_, _) =>
+        {
+            if (flying > 0)
+            {
+                flying--;
+                middleOf += (goal - middleOf) / (flying / 4.0 + 1);
+                distance += (far - distance) / (flying / 4.0 + 1);
+                camera.Position = new Point3D(0, 0, distance);
+            }
+            if (spinning) angle = (angle + 360 * 0.03 / 14) % 360;
+            else if (angle != 0)   // back the short way
+            {
+                var back = angle > 180 ? angle - 360 : angle;
+                angle = Math.Abs(back) < 1 ? 0 : (back * 0.8 + 360) % 360;
+            }
+            Place();
+            var plain = focused < 0 && !spinning && angle == 0;   // names would swim or block the close-up
+            tags.Visibility = plain ? Visibility.Visible : Visibility.Collapsed;
+            if (plain) Layout();
+            if (flying == 0 && !spinning && angle == 0) clock.Stop();
+        };
+        host.Closed += (_, _) => clock.Stop();
+        void Focus(int index)
+        {
+            var box = Rect3D.Empty;
+            foreach (var piece in pieces)
+                if (partOf.TryGetValue(piece.Geometry, out var of) && of == index)
+                    box.Union(piece.Geometry.Bounds);
+            var found = index >= 0 && !box.IsEmpty;   // your own file has no parts to fly to
+            if (!found && focused < 0) return;
+            focused = found ? index : -1;
+            var radius = found ? Math.Max(new Vector3D(box.SizeX, box.SizeY, box.SizeZ).Length / 2, bounds * 0.12) : 0;
+            goal = found ? new Vector3D(box.X + box.SizeX / 2, box.Y + box.SizeY / 2, box.Z + box.SizeZ / 2) : default;
+            far = found ? Math.Min(bounds * 4.2, radius / Math.Sin(fieldOfView * Math.PI / 360) * 1.6) : bounds * 4.2;
+            flying = 30;
+            // The chosen part is drawn first, or the faded ones in front would hide it.
+            model.Children.Clear();
+            foreach (var piece in pieces.OrderByDescending(p => found && partOf.TryGetValue(p.Geometry, out var of) && of == focused))
+            {
+                var faded = found && !(partOf.TryGetValue(piece.Geometry, out var of) && of == focused);
+                piece.Colour.Opacity = piece.Opacity * (faded ? 0.15 : 1);
+                piece.Shine.Opacity = faded ? 0.15 : 1;
+                model.Children.Add(piece.Geometry);
+            }
+            tags.Visibility = Visibility.Collapsed;
+            clock.Start();
+        }
+        void Spin(bool on)
+        {
+            spinning = on;
+            tags.Visibility = Visibility.Collapsed;
+            clock.Start();
+        }
+
         holder.SizeChanged += (_, _) => Layout();
         holder.Loaded += (_, _) => Layout();
 
@@ -318,7 +408,7 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
             var now = e.GetPosition(view);
             turn.Rotate(new System.Windows.Media.Media3D.Quaternion(new Vector3D(0, 1, 0), (now.X - from.X) * 0.5));
             turn.Rotate(new System.Windows.Media.Media3D.Quaternion(new Vector3D(1, 0, 0), (now.Y - from.Y) * 0.5));
-            spin.Matrix = turn;
+            Place();
             from = now;
             Layout();
         };
@@ -332,11 +422,12 @@ internal sealed class DiagramWindow(Action<string> say, Action hush, Func<string
         };
         holder.MouseWheel += (_, e) =>
         {
-            distance = Math.Clamp(distance * (e.Delta > 0 ? 0.9 : 1.1), bounds * 2, bounds * 10);
+            distance = Math.Clamp(distance * (e.Delta > 0 ? 0.9 : 1.1), bounds * (focused < 0 ? 2 : 0.5), bounds * 10);
+            flying = 0;
             camera.Position = new Point3D(0, 0, distance);
             Layout();
         };
-        return holder;
+        return (holder, Focus, Spin);
     }
 
     private static Color Hex(string hex) =>
