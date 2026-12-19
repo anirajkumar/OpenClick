@@ -17,7 +17,7 @@ internal static class HistoryWindow
     {
         var row = new StackPanel { Margin = new(0, 3, 0, 3) };
         TextBlock Line(string text, double size, double opacity) => new() { Text = text, FontSize = size, Opacity = opacity, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, MaxHeight = 48 };
-        row.Children.Add(Line(talk.Date.ToLocalTime().ToString("d MMM, HH:mm"), 10, 0.55));
+        row.Children.Add(Line(talk.Date.ToLocalTime().ToString("d MMM, HH:mm:ss"), 10, 0.55));
         if (talk.Ask != null) row.Children.Add(Line(talk.Ask, 12, 1));
         if (talk.Replies.Count > 0) row.Children.Add(Line(talk.Replies[^1], 11, 0.65));
         return row;

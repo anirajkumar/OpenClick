@@ -816,7 +816,8 @@ public partial class MainWindow : Window
             var client = new ModelClient(current) { Used = Count };
             void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) { done_.Add(line); if (acting) new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile); } Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
-            var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(5) ? earlier : "";
+            var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(10) ? earlier : "";
+            if (context.Length > 0 && settings.Talk == TalkMode.Talkative && FollowUp.Matches(task)) _ = Speak("I see, let me look.", settings.Talk);
             var facts = memory.Context(settings.RememberRecent);
             if (facts.Length > 0) facts = "\n\n" + facts;
 
@@ -1054,7 +1055,7 @@ public partial class MainWindow : Window
             // Forgotten or switched off meanwhile: leave it alone.
             if (notes.Length > 0 && settings.RememberRecent && Store.Read<Memory>(Settings.MemoryFile) is { } memory && memory.ToCompact(today) == history)
             {
-                memory.Compacted(notes, today);
+                memory.Compacted(notes, memory.Foldable(today));
                 Store.Write(Settings.MemoryFile, memory);
             }
         }
@@ -1135,7 +1136,7 @@ public partial class MainWindow : Window
         catch (Exception e) { Answer("Windows would not do that: " + e.Message); }
     }
 
-    private void Keep(string task, string reply) => (earlier, earlierAt) = ($"I asked \"{task}\" and you replied \"{reply}\"", DateTime.Now);
+    private void Keep(string task, string reply) => (earlier, earlierAt) = (FollowUp.Note(task, reply), DateTime.Now);
 
     private void Answer(string reply, bool speak = true)
     {

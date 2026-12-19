@@ -63,3 +63,16 @@ public static class UnfinishedReply
             @"\b(i'll|i will|let me|i'm going to)( \w+)? (wait|check|try|look|scroll|search|open|take)\b");
     }
 }
+
+/// "They have loaded now": carries on from the last request instead of asking what is meant.
+public static class FollowUp
+{
+    public static bool Matches(string text) => System.Text.RegularExpressions.Regex.IsMatch(text.ToLowerInvariant(),
+        @"^((ok(ay)?|so|and|no|yes|but|now)[,.]? )*(they|they've|it|it's|that|that's|those|these|there|what about|how about|the (first|second|third|last|other)|also)\b|\b(loaded|showing( up)?|there)( now)?\b");
+
+    private static string Cut(string s, int length) => s.Length > length ? s[..length] : s;
+
+    public static string Note(string ask, string reply) =>
+        $"the user asked \"{Cut(ask, 300)}\" and you answered \"{Cut(reply, 600)}\". What they say now is very likely a follow-up to that, " +
+        "possibly misheard: if it can be, carry that task on (look at the screen again and give the result) instead of asking what they mean.";
+}

@@ -864,7 +864,7 @@ public class ResumeAndSummaryTests
         var history = memory.ToCompact("2026-12-17")!;
         Assert.DoesNotContain("abc", history);
         Assert.DoesNotContain("open notes", history);
-        memory.Compacted("Uses notes.", "2026-12-17");
+        memory.Compacted("Uses notes.", memory.Foldable("2026-12-17"));
         Assert.Null(memory.ToCompact("2026-12-17"));
         Assert.Contains("Uses notes.", memory.Context(true));
         Assert.DoesNotContain("Uses notes.", memory.Context(false));
@@ -1052,6 +1052,13 @@ public class NothingHeardTests
         memory.ForgetRecent(["open notepad"]);
         Assert.Equal("play music", Assert.Single(memory.Recent).Task);
         Assert.True(UnfinishedReply.Matches("I'll wait for the results."));
+        Assert.True(FollowUp.Matches("they have loaded now"));
+        Assert.False(FollowUp.Matches("open notepad"));
+        var busy = new Memory { Recent = [.. Enumerable.Range(0, 31).Select(i => new MemoryEntry($"task {i}", "ok", "d"))] };
+        Assert.Equal(21, busy.Foldable("d").Count);
+        busy.Compacted("notes", busy.Foldable("d"));
+        Assert.Equal(10, busy.Recent.Count);
+        Assert.Empty(busy.Foldable("d"));
         Assert.False(UnfinishedReply.Matches("Shall I open the first one? I will wait."));
         Assert.False(UnfinishedReply.Matches("Done."));
     }
