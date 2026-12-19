@@ -9,6 +9,12 @@ public enum GuardAsk { Start, StartSilent, Stop }
 
 public static class GuardCommand
 {
+    /// While guarding, any short "… I'm back" asks to unlock: the wake word is often misheard, and the
+    /// Windows sign-in check still decides.
+    public static bool IsReturn(string raw) =>
+        Parse(raw) == GuardAsk.Stop || raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 8
+        && Regex.IsMatch(raw.ToLowerInvariant().Replace('’', '\''), @"\b((i'?m|i am) back|unlock|stop (the )?(guard|guarding|watching))\b");
+
     public static GuardAsk? Parse(string raw)
     {
         var text = raw.ToLowerInvariant().Replace('’', '\'').Replace(",", "").Trim().Trim('.', ',', '!', '?', ' ');

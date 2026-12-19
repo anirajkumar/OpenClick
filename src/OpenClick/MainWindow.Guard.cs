@@ -189,7 +189,7 @@ public partial class MainWindow
     {
         if (!waking || !watching || hooks.Unlocking) return;
         StopWake();
-        if (GuardCommand.Parse(heard) == GuardAsk.Stop) { Unlock(); return; }
+        if (GuardCommand.IsReturn(heard)) { Unlock(); return; }
         if (Conversation.IsStop(heard)) return;
         if (!silentGuard) System.Media.SystemSounds.Asterisk.Play();
         await TakeWords();
@@ -214,7 +214,7 @@ public partial class MainWindow
 
     private void Visitor(string said)
     {
-        if (GuardCommand.Parse(said) == GuardAsk.Stop) { Unlock(); return; }
+        if (GuardCommand.IsReturn(said)) { Unlock(); return; }
         if (!watching || silentGuard || !GuardText.IsMessage(said)) return;
         visitorWords.Add(said);
         _ = GuardSay("Thank you. I've noted that.");
