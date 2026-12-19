@@ -24,6 +24,8 @@ public class GuardTests
                      "guide my laptop", "God my laptop", "card my PC", "Got my laptop" })
             Assert.Equal(GuardAsk.Start, GuardCommand.Parse(said));
         foreach (var said in new[] { "it's me I'm back", "Fake click I'm back", "hey quick I am back" }) Assert.True(GuardCommand.IsReturn(said), said);
+        Assert.False(GuardCommand.IsReturn("ask him to call me back"));
+        Assert.False(GuardCommand.IsReturn("I will be back at five"));
         Assert.False(GuardCommand.IsReturn("please tell him the parcel is here and I am back on Monday morning"));
         Assert.Null(GuardCommand.Parse("I need to protect my laptop"));
         Assert.Null(GuardCommand.Parse("got my laptop back from repair"));

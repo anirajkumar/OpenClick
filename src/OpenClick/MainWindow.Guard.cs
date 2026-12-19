@@ -189,6 +189,7 @@ public partial class MainWindow
     {
         if (!waking || !watching || hooks.Unlocking) return;
         StopWake();
+        Trace("heard", "(guarding) " + heard);   // only with the log switched on
         if (GuardCommand.IsReturn(heard)) { Unlock(); return; }
         if (Conversation.IsStop(heard)) return;
         if (!silentGuard) System.Media.SystemSounds.Asterisk.Play();
@@ -214,6 +215,7 @@ public partial class MainWindow
 
     private void Visitor(string said)
     {
+        if (said.Length > 0) Trace("heard", "(guarding) " + said);
         if (GuardCommand.IsReturn(said)) { Unlock(); return; }
         if (!watching || silentGuard || !GuardText.IsMessage(said)) return;
         visitorWords.Add(said);
