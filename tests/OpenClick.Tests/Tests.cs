@@ -1071,4 +1071,18 @@ public class NothingHeardTests
         Assert.False(UnfinishedReply.Matches("Shall I open the first one? I will wait."));
         Assert.False(UnfinishedReply.Matches("Done."));
     }
+
+    [Fact]
+    public void StickyReminders()
+    {
+        var now = new DateTime(2030, 1, 1, 12, 0, 0);
+        Assert.Equal((AgendaKind.Sticky, "pay rent"), Agenda.Parse("sticky reminder to pay rent", now) is { } a ? (a.Kind, a.Title) : default);
+        Assert.Equal(now.AddMinutes(10), Agenda.Parse("set a sticky reminder to call Sam in 10 minutes", now)!.When);
+        Assert.Equal("call Sam", Agenda.Parse("remind me to call Sam until I close it", now)!.Title);
+        Assert.Equal(AgendaKind.AskSticky, Agenda.Parse("pin a reminder", now)!.Kind);
+        Assert.Equal(AgendaKind.Remind, Agenda.Parse("remind me to buy pins", now)!.Kind);
+        Assert.False(Agenda.Acknowledgement("Got it."));
+        Assert.True(Agenda.Acknowledgement("close all reminders"));
+        Assert.Null(Agenda.Acknowledgement("got it working"));
+    }
 }

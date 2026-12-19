@@ -43,7 +43,7 @@ public partial class MainWindow : Window
     private readonly Messages messages = new();
     private (DirectMessage Message, DateTime At)? wrongChat;   // waiting for the full name
     private string lastReply = "";
-    private (DateTime? When, DateTime At)? pendingReminder;   // waiting for what to remind about
+    private (DateTime? When, DateTime At, bool Sticky)? pendingReminder;   // waiting for what to remind about
     private (MessageRequest Request, DateTime At)? pending;   // waiting for the words of a message
 
     public MainWindow()
@@ -78,6 +78,7 @@ public partial class MainWindow : Window
         ShowMode();
         tour = new(voice);
         reminderClock.Tick += (_, _) => ClearReminder();
+        StartPins();
         ticker.Tick += (_, _) => Render();
         calendar = new(Remind);
         calendar.Alerts(Settings.Load().Alerts);
@@ -156,6 +157,7 @@ public partial class MainWindow : Window
         Face.Jump();
         mascot?.Jump();
         reminderClock.Stop();
+        reminderClock.Interval = TimeSpan.FromSeconds(settings.ReminderSeconds);
         reminderClock.Start();
         if (settings.Talk == TalkMode.Silent) return;
         System.Media.SystemSounds.Exclamation.Play();
@@ -163,7 +165,7 @@ public partial class MainWindow : Window
         _ = Speak("Hey Boss! " + text, TalkMode.Talkative);   // the longer limit, so it isn't cut short
     }
 
-    private void ReminderClicked(object sender, RoutedEventArgs e) => ClearReminder();
+    private void ReminderClicked(object sender, RoutedEventArgs e) => Acknowledge(false);
 
     private void ClearReminder()
     {
@@ -194,16 +196,17 @@ public partial class MainWindow : Window
         var away = !IsVisible || WindowState == WindowState.Minimized;
         TimerText.Text = clock ?? "";
         TimerText.Visibility = clock == null ? Visibility.Collapsed : Visibility.Visible;
-        Reminder.Text = due ?? "";
-        Reminder.Visibility = due == null ? Visibility.Collapsed : Visibility.Visible;
-        var words = string.Join("\n", new[] { due, clock }.Where(t => t != null));
+        var shown = due ?? PinText();
+        Reminder.Text = shown ?? "";
+        Reminder.Visibility = shown == null ? Visibility.Collapsed : Visibility.Visible;
+        var words = string.Join("\n", new[] { shown, clock }.Where(t => t != null));
         var bubbled = away ? words : "";
         if (settings.Floating || bubbled.Length > 0)
         {
             if (mascot == null)
             {
                 mascot = new FloatingMascot(settings.MascotX is { } x && settings.MascotY is { } y ? new System.Windows.Point(x, y) : null, settings.Mascot3D,
-                    Tap, ClearReminder, at => { (settings.MascotX, settings.MascotY) = (at.X, at.Y); settings.Save(); });
+                    Tap, () => Acknowledge(false), at => { (settings.MascotX, settings.MascotY) = (at.X, at.Y); settings.Save(); });
                 mascot.Show();
             }
             mascot.Say(bubbled);
@@ -239,6 +242,8 @@ public partial class MainWindow : Window
         MailAccounts.Text = settings.MailAccounts;
         KeepLog.IsChecked = settings.KeepLog;
         Alerts.IsChecked = settings.Alerts;
+        ReminderStay.ItemsSource = new[] { 10, 20, 30, 60 };
+        ReminderStay.SelectedItem = settings.ReminderSeconds;
         AskFirst.IsChecked = settings.AskFirst;
         AllowControl.IsChecked = settings.AllowControl;
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
@@ -320,6 +325,7 @@ public partial class MainWindow : Window
         settings.Mail = MailApp.SelectedItem as MailProvider? ?? MailProvider.Mail;
         settings.MailAccounts = MailAccounts.Text;
         settings.Alerts = Alerts.IsChecked == true;
+        settings.ReminderSeconds = ReminderStay.SelectedItem as int? ?? 20;
         settings.Mascot3D = Mascot3DChoice.IsChecked == true;
         settings.Floating = FloatingBox.IsChecked == true;
         settings.BarChoice = (BarMode)Math.Max(0, BarChoice.SelectedIndex);
@@ -601,6 +607,7 @@ public partial class MainWindow : Window
         // While guarding, nothing but "unlock" is obeyed.
         if (guarding) { if (GuardCommand.Parse(task) == GuardAsk.Stop) Unlock(); return; }
         if (GuardCommand.Parse(task) is GuardAsk.Start or GuardAsk.StartSilent) { Own(task); _ = StartGuard(GuardCommand.Parse(task) == GuardAsk.StartSilent); return; }
+        if ((due != null || PinText() != null) && Agenda.Acknowledgement(task) is { } all) { Own(task); Acknowledge(all); return; }
         if (BarModes.Parse(task) is { } shows) { Own(task); SetBar(shows); Answer(shows.Reply()); return; }
         if (GuardCommand.Parse(task) == GuardAsk.Stop) { Own(task); Answer("Welcome back. I wasn't in Guard mode, so I have nothing to report."); return; }
         if (SelfQuit.Matches(task)) { await Quit(); return; }
@@ -714,6 +721,7 @@ public partial class MainWindow : Window
             {
                 if (MessageRequest.IsCancel(task)) { Answer("Okay, no reminder."); return; }
                 item = Agenda.Answer(task, asking.When, DateTime.Now);
+                if (asking.Sticky) item = item with { Kind = AgendaKind.Sticky };
             }
         }
         if (askedTimer is { } when)
@@ -738,7 +746,9 @@ public partial class MainWindow : Window
         }
         if (item != null)
         {
-            if (item.Kind == AgendaKind.AskWhat) pendingReminder = (item.When, DateTime.UtcNow);
+            if (item.Kind == AgendaKind.AskWhat) pendingReminder = (item.When, DateTime.UtcNow, false);
+            if (item.Kind == AgendaKind.AskSticky) { pendingReminder = (item.When, DateTime.UtcNow, true); Answer("What should I pin for you?"); ShowHome(); return; }
+            if (item.Kind == AgendaKind.Sticky) { Answer(Pin(item)); ShowHome(); return; }
             _ = DoAgenda(item);
             return;
         }
@@ -1026,7 +1036,12 @@ public partial class MainWindow : Window
             settings.Save();
             calendar.Alerts(true);
         }
-        try { Answer(await calendar.Perform(item)); }
+        try
+        {
+            var reply = await calendar.Perform(item);
+            if (item.Kind == AgendaKind.Reminders && pins.Count > 0) reply += " Sticky: " + string.Join(", ", pins.Select(p => p.Title)) + ".";
+            Answer(reply);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Answer("I couldn't save that: " + e.Message); }
         ShowHome();
     }

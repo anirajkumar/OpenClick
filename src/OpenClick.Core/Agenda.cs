@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace OpenClick.Core;
 
-public enum AgendaKind { Remind, Event, Events, Reminders, Clear, AskWhat, Timer, CancelTimer }
+public enum AgendaKind { Remind, Event, Events, Reminders, Clear, AskWhat, Timer, CancelTimer, Sticky, AskSticky }
 
 /// Days: 0 is today.
 public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, int From = 0, int To = 0)
@@ -15,6 +15,7 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
     public static Agenda? Parse(string raw, DateTime now)
     {
         var text = Regex.Replace(raw.Trim().TrimEnd('.', '?', '!', '…', ' '), @"^(hey click[, ]+)?((ok|okay|so|now|alright|all right|and|also|please|can you|could you|i want to|i need to)\b[,. ]*)*", "", Any);
+        if (Pinned(text, now) is { } pinned) return pinned;
         var low = text.ToLowerInvariant().Replace('’', '\'');
         bool Has(string pattern) => Regex.IsMatch(low, pattern);
 
@@ -52,6 +53,31 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
             return new(AgendaKind.Event, rest.Length == 0 ? "Event" : char.ToUpper(rest[0]) + rest[1..], when);
         }
         return null;
+    }
+
+    /// "Got it" closes the reminder on screen (false), "close all reminders" every one (true).
+    /// Only asked while one is showing.
+    public static bool? Acknowledgement(string text)
+    {
+        var low = Regex.Replace(text.ToLowerInvariant().Replace('’', '\''), @"^[^a-z]+|[^a-z]+$", "");
+        if (Regex.IsMatch(low, @"^(close|clear|dismiss|remove) (all( of)? (the |my )?((sticky|pinned) )?|(the |my )?(sticky|pinned) )(reminders|notes)$")) return true;
+        return Regex.IsMatch(low, @"^(ok(ay)?,? )?(got it|noted|acknowledged?|dismiss( it| that| (the )?reminder)?|close (the )?reminder|i('ve| have)? done (it|that))(,? (thanks|thank you))?$")
+            ? false : null;
+    }
+
+    /// A sticky one is an ordinary reminder with the word taken out.
+    private static Agenda? Pinned(string text, DateTime now)
+    {
+        const string marker = @"\b(sticky|pinned) |^pin (?=(a |an )?(reminder|note)\b)|,? (and )?(keep it |leave it )?(until|till) i (close|acknowledge|dismiss) it\b";
+        if (!Regex.IsMatch(text, marker, Any)) return null;
+        var plain = Regex.Replace(Regex.Replace(text, marker, "", Any), @"\bnote\b", "reminder", Any).Trim();
+        if (Regex.IsMatch(plain, @"^(a |an )?reminder\b", Any)) plain = "set " + plain;
+        return Parse(Regex.Replace(plain, @":(?!\d)", " "), now) switch
+        {
+            { Kind: AgendaKind.Remind } r => r with { Kind = AgendaKind.Sticky },
+            { Kind: AgendaKind.AskWhat } a => a with { Kind = AgendaKind.AskSticky },
+            _ => null,
+        };
     }
 
     private static readonly string[] Ones = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",

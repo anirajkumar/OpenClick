@@ -108,7 +108,9 @@
 91. [ ] Floating bar: try Always show, Auto-hide and Hide from Settings, the tray icon's right-click menu, the bar's own right-click menu, and by saying “hide the bar”, “auto hide the bar”, “show the bar”.
 92. [ ] Tray icon: grey and still while only waiting for “Hey Click”; coloured and pulsing while listening, working or speaking.
 93. [ ] With hands-free on, say “stop listening”: the bar goes away and “Hey Click” brings it back. “Microphone off” (or the tray menu) turns the mic off, and “Hey Click” does nothing.
-94. [ ] Uninstall from Settings > Apps removes it.
+94. [ ] Set a reminder a minute ahead: it disappears after the time chosen in Settings (20 s by default).
+95. [ ] “Sticky reminder to pay rent” and “set a sticky reminder to call Sam in 2 minutes”: each shows 📌 from when due until tapped or “got it”, also after a restart. “Close all reminders” closes all. Nothing shows while Guard mode is on.
+96. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

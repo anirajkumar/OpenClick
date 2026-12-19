@@ -193,6 +193,9 @@
           <Button Content="Forget remembered WhatsApp contacts" Background="#22FFFFFF" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ForgetContactsClicked"/>
           <CheckBox x:Name="Alerts" Content="Remind me about events and reminders" Foreground="White" Margin="0,12,0,0"/>
           <TextBlock Style="{StaticResource Note}" Text="While OpenClick is running. Reads its own list and classic Outlook (while open), not the new Outlook, Windows Calendar, Google or Microsoft To Do."/>
+          <TextBlock Text="Reminder stays for (seconds)" Margin="0,8,0,4"/>
+          <ComboBox x:Name="ReminderStay" AutomationProperties.Name="Reminder stays for, seconds"/>
+          <TextBlock Style="{StaticResource Note}" Text="Say “sticky reminder to pay rent” for one that stays until you close it."/>
           <CheckBox x:Name="Recent" Content="Remember recent tasks" Foreground="White" Margin="0,12,0,0"/>
           <TextBlock Style="{StaticResource Note}" Text="Say “remember …” to save a fact, “forget everything” to clear it. Saved facts (and recent tasks, if ticked) go with requests to your AI provider."/>
           <TextBlock Style="{StaticResource Note}" Text="Ask “what am I holding?” and OpenClick takes one photo after a 3-second countdown (Esc cancels). The photo goes to your AI provider and is not saved."/>

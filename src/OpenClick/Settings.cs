@@ -38,6 +38,7 @@ internal sealed class Settings
     public double? MascotX { get; set; }
     public double? MascotY { get; set; }
     public bool Bar { get; set; } = true;   // older versions' on/off, read once
+    public int ReminderSeconds { get; set; } = 20;
     public BarMode? BarChoice { get; set; }
     public BarMode BarShows() => BarChoice ?? (Bar ? BarMode.Always : BarMode.Hidden);
     public bool KeepLog { get; set; }
@@ -59,6 +60,7 @@ internal sealed class Settings
     public static string CareFile => InFolder("wellbeing.json");
     public static string DayFile => InFolder("today.json");
     public static string AgendaFile => InFolder("agenda.json");
+    public static string PinsFile => InFolder("pins.json");
     public static string UsageFile => InFolder("usage.json");
     public static string MemoryFile => InFolder("memory.json");
     public static string ModelsFile => InFolder("models.json");
