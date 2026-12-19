@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         look.Tick += (_, _) => Look();
         look.Start();
         hud.Tapped += Tap;
+        hud.ContextMenu = BarMenu();
         Loaded += (_, _) => Render();
         IsVisibleChanged += (_, _) => Later(Render);
         StateChanged += (_, _) => Later(Render);
@@ -242,7 +243,8 @@ public partial class MainWindow : Window
         AllowControl.IsChecked = settings.AllowControl;
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
-        BarBox.IsChecked = settings.Bar;
+        BarChoice.ItemsSource = Enum.GetValues<BarMode>().Select(b => b.Title()).ToArray();
+        BarChoice.SelectedIndex = (int)settings.BarShows();
         FillExtras();
         Countdown.ItemsSource = new[] { 3, 5, 10, 15, 20, 30 };
         Countdown.SelectedItem = settings.Countdown;
@@ -320,7 +322,7 @@ public partial class MainWindow : Window
         settings.Alerts = Alerts.IsChecked == true;
         settings.Mascot3D = Mascot3DChoice.IsChecked == true;
         settings.Floating = FloatingBox.IsChecked == true;
-        settings.Bar = BarBox.IsChecked == true;
+        settings.BarChoice = (BarMode)Math.Max(0, BarChoice.SelectedIndex);
         Face.Use(settings.Mascot3D);
         mascot?.Close();
         mascot = null;
@@ -501,8 +503,9 @@ public partial class MainWindow : Window
         Face.Mood = mood;
         mascot?.Update(mood, listens, busy);
         var away = !guarding && (!IsVisible || WindowState == WindowState.Minimized);
-        var idle = !settings.Bar ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
-        hud.Update(away, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar);
+        var bar = settings.BarShows();
+        var idle = bar == BarMode.Auto && !listens && !talk.Awake ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
+        hud.Update(away && bar != BarMode.Hidden, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar);
         var t = Environment.TickCount64 / 1000.0;
         foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
         {
@@ -598,6 +601,7 @@ public partial class MainWindow : Window
         // While guarding, nothing but "unlock" is obeyed.
         if (guarding) { if (GuardCommand.Parse(task) == GuardAsk.Stop) Unlock(); return; }
         if (GuardCommand.Parse(task) is GuardAsk.Start or GuardAsk.StartSilent) { Own(task); _ = StartGuard(GuardCommand.Parse(task) == GuardAsk.StartSilent); return; }
+        if (BarModes.Parse(task) is { } shows) { Own(task); SetBar(shows); Answer(shows.Reply()); return; }
         if (GuardCommand.Parse(task) == GuardAsk.Stop) { Own(task); Answer("Welcome back. I wasn't in Guard mode, so I have nothing to report."); return; }
         if (SelfQuit.Matches(task)) { await Quit(); return; }
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }

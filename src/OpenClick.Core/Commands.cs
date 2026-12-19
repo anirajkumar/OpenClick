@@ -210,6 +210,27 @@ public static class SelfQuit
 }
 
 /// The one-line top bar: a long message waits a moment, then scrolls sideways once.
+/// The floating bar at the top: always there, only while busy, or never.
+public enum BarMode { Always, Auto, Hidden }
+
+public static class BarModes
+{
+    public static string Title(this BarMode mode) => mode == BarMode.Always ? "Always show" : mode == BarMode.Auto ? "Auto-hide" : "Hide";
+
+    public static string Reply(this BarMode mode) => mode == BarMode.Always ? "Here's the bar."
+        : mode == BarMode.Auto ? "The bar will only show while I'm busy." : "Bar hidden. Say show the bar to bring it back.";
+
+    /// "Hide the bar", "auto hide the bar", "show the bar".
+    public static BarMode? Parse(string said)
+    {
+        var text = said.ToLowerInvariant().Trim(' ', '.', '!', '?', ',', '\n');
+        if (!System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"^(please )?(auto[ -]?hide|hide|remove|show|bring back) (the |your )?(floating |status )?(bar|hud)( please)?$")) return null;
+        if (text.Contains("auto")) return BarMode.Auto;
+        return text.Contains("hide ") || text.Contains("remove ") ? BarMode.Hidden : BarMode.Always;
+    }
+}
+
 public static class Ticker
 {
     /// A reply as words to read: no markdown marks, one line.

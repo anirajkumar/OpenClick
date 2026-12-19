@@ -1053,6 +1053,10 @@ public class NothingHeardTests
         Assert.Equal("play music", Assert.Single(memory.Recent).Task);
         Assert.True(UnfinishedReply.Matches("I'll wait for the results."));
         Assert.True(FollowUp.Matches("they have loaded now"));
+        Assert.Equal(BarMode.Hidden, BarModes.Parse("Hide the bar."));
+        Assert.Equal(BarMode.Auto, BarModes.Parse("auto hide the bar"));
+        Assert.Equal(BarMode.Always, BarModes.Parse("show the floating bar"));
+        Assert.Null(BarModes.Parse("show the bar chart"));
         Assert.Equal("The best is Sea", Ticker.SoFar("**The best** is\nSea View, at night.", 0));
         Assert.Equal("The best is Sea View, at night.", Ticker.SoFar("**The best** is\nSea View, at night.", 1));
         Assert.False(FollowUp.Matches("open notepad"));

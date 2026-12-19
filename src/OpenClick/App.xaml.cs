@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Windows;
+using OpenClick.Core;
 using Forms = System.Windows.Forms;
 
 namespace OpenClick;
@@ -30,15 +31,54 @@ public partial class App : Application
         var floating = new Forms.ToolStripMenuItem("Floating mascot", null, (_, _) => window.ToggleFloating());
         menu.Items.Add(floating);
         menu.Opening += (_, _) => floating.Checked = window.Floating;
+        var bars = new Forms.ToolStripMenuItem("Floating bar");
+        foreach (var mode in Enum.GetValues<BarMode>())
+            bars.DropDownItems.Add(new Forms.ToolStripMenuItem(mode.Title(), null, (_, _) => window.SetBar(mode)) { Tag = mode });
+        menu.Items.Add(bars);
+        menu.Opening += (_, _) => { foreach (Forms.ToolStripMenuItem item in bars.DropDownItems) item.Checked = (BarMode)item.Tag! == window.BarShows; };
         menu.Items.Add("Run setup again", null, (_, _) => window.RunSetup());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
+        // Grey while only waiting for "Hey Click"; pulsing once awake, working or speaking.
+        var colour = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!;
+        var grey = Draw(colour, 1, true);
+        var pulse = new[] { colour, Draw(colour, 0.88, false), Draw(colour, 0.76, false), Draw(colour, 0.88, false) };
+        var tick = 0;
+        var shown = colour;
+        var animate = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+        animate.Tick += (_, _) =>
+        {
+            var next = window.Lively ? pulse[++tick % pulse.Length] : window.Dozing ? grey : colour;
+            if (next != shown && tray != null) tray.Icon = shown = next;
+        };
+        animate.Start();
         tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!),
+            Icon = colour,
             Text = "OpenClick", ContextMenuStrip = menu, Visible = true,
         };
         tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) window.ShowHome(); };
         window.Show();
+    }
+
+    /// The icon redrawn smaller or in greys. Made once, so no handles pile up.
+    private static System.Drawing.Icon Draw(System.Drawing.Icon icon, double scale, bool grey)
+    {
+        using var source = icon.ToBitmap();
+        using var image = new System.Drawing.Bitmap(source.Width, source.Height);
+        using (var graphics = System.Drawing.Graphics.FromImage(image))
+        {
+            var (w, h) = ((float)(image.Width * scale), (float)(image.Height * scale));
+            graphics.DrawImage(source, (image.Width - w) / 2, (image.Height - h) / 2, w, h);
+        }
+        if (grey)
+            for (var x = 0; x < image.Width; x++)
+                for (var y = 0; y < image.Height; y++)
+                {
+                    var c = image.GetPixel(x, y);
+                    var v = (int)(c.R * 0.3 + c.G * 0.59 + c.B * 0.11);
+                    image.SetPixel(x, y, System.Drawing.Color.FromArgb(c.A, v, v, v));
+                }
+        return System.Drawing.Icon.FromHandle(image.GetHicon());
     }
 
     protected override void OnExit(ExitEventArgs e)

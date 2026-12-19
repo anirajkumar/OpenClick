@@ -7,6 +7,34 @@ namespace OpenClick;
 
 public partial class MainWindow
 {
+    public BarMode BarShows => settings.BarShows();
+
+    public void SetBar(BarMode mode)
+    {
+        settings.BarChoice = mode;
+        settings.Save();
+        BarChoice.SelectedIndex = (int)mode;
+    }
+
+    /// Listening, working or speaking: the tray icon comes alive.
+    public bool Lively => talkStart != default || talk.Awake || running != null || voice.Speaking;
+
+    /// Only the wake word is being listened for.
+    public bool Dozing => waking && !Lively;
+
+    private System.Windows.Controls.ContextMenu BarMenu()
+    {
+        var menu = new System.Windows.Controls.ContextMenu();
+        foreach (var mode in System.Enum.GetValues<BarMode>())
+        {
+            var item = new System.Windows.Controls.MenuItem { Header = mode.Title(), Tag = mode };
+            item.Click += (_, _) => SetBar(mode);
+            menu.Items.Add(item);
+        }
+        menu.Opened += (_, _) => { foreach (System.Windows.Controls.MenuItem item in menu.Items) item.IsChecked = (BarMode)item.Tag == BarShows; };
+        return menu;
+    }
+
     /// Shown until something happens in this session.
     private void ShowEarlier()
     {

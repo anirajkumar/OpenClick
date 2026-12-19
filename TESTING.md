@@ -105,7 +105,9 @@
 88. [ ] Guard mode: a 10-to-1 ring with a tick each second, clicks pass through it. Then the cover shows the clock, radar rings and mascot, nothing cut off; touching it makes the mascot sad with a count. Silent guard stays black.
 89. [ ] “Find hotels in Goa”: it searches, names three with price and rating, and asks which to open, without stopping at “I'll wait”.
 90. [ ] With the log on, restart: the empty panel lists earlier requests. “See all & delete”: search, select, delete, confirm; they are gone after a restart. Cancel keeps them.
-91. [ ] Uninstall from Settings > Apps removes it.
+91. [ ] Floating bar: try Always show, Auto-hide and Hide from Settings, the tray icon's right-click menu, the bar's own right-click menu, and by saying “hide the bar”, “auto hide the bar”, “show the bar”.
+92. [ ] Tray icon: grey and still while only waiting for “Hey Click”; coloured and pulsing while listening, working or speaking.
+93. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -181,7 +181,8 @@
             </UniformGrid>
           </Border>
           <CheckBox x:Name="FloatingBox" Content="Floating mascot on your screen" Foreground="White" Margin="0,8,0,0"/>
-          <CheckBox x:Name="BarBox" Content="Top bar while the window is away" Foreground="White" Margin="0,8,0,0"/>
+          <TextBlock Text="Floating bar (while the window is away)" Margin="0,12,0,4"/>
+          <ComboBox x:Name="BarChoice" AutomationProperties.Name="Floating bar"/>
           <TextBlock Text="Voice" Margin="0,12,0,4"/>
           <ComboBox x:Name="VoiceMode" AutomationProperties.Name="Voice"/>
           <TextBlock Style="{StaticResource Note}" Text="You can also say or type: silent mode, normal mode, talkative mode."/>
