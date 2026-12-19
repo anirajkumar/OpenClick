@@ -15,6 +15,8 @@ public static class GuardCommand
         text = Regex.Replace(text, $@"^(({string.Join('|', Conversation.WakePhrases)}|ok|okay|now|please|can you|could you|click|so|and|just)\b[,. ]*)+", "");
         // "I'm stepping out for a while, just keep an eye on my laptop".
         text = Regex.Replace(text, @"^(i'?m|i am|i'?ll be|i will be|i have to|i need to|i'?ve got to)\b[a-z' ]*\b(away|out|off|break|leaving|lunch|moment|minute|while)\b.*?(?=\b((silently|quietly|secretly) )?(guard|protect|watch|keep (an |a )?eye)\b)", "");
+        // Speech often writes "watch my laptop" as "what's my laptop"; only with a "while I'm away" after it.
+        text = Regex.Replace(text, @"^what'?s (?=(my|the|this) (laptop|pc|mac|computer) (while|until|till) i)", "watch ");
         bool Is(string pattern) => Regex.IsMatch(text, "^(" + pattern + ")$");
         const string mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)";
         if (Is($"(stop|end|exit|turn off|switch off|disable) (the )?({mode}|watching( my (laptop|pc|computer))?)")

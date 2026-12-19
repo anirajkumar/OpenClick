@@ -18,9 +18,11 @@ public class GuardTests
         foreach (var said in GuardText.Returns) Assert.Equal(GuardAsk.Stop, GuardCommand.Parse(said));
         Assert.Null(GuardCommand.Parse("I'm back at five"));
         foreach (var said in new[] { "I'm stepping out for a while just keep an eye on my laptop", "Click keep an eye on my laptop while I am stepping away for a while",
-                     "I am going for lunch, so please watch my laptop until I get back" })
+                     "I am going for lunch, so please watch my laptop until I get back",
+                     "What's my laptop while I'm going away now" })
             Assert.Equal(GuardAsk.Start, GuardCommand.Parse(said));
         Assert.Null(GuardCommand.Parse("I need to protect my laptop"));
+        Assert.Null(GuardCommand.Parse("what's my laptop model"));
         Assert.Null(GuardCommand.Parse("So while I was away you were keeping an eye on my laptop"));
         Assert.Null(GuardCommand.Parse("how do I guard my laptop from viruses"));
         Assert.Contains("guard my laptop", Protocol.SystemPrompt);
