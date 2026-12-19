@@ -73,7 +73,9 @@ public static class CloudSpeech
         {
             var post = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/audio/transcriptions");
             post.Headers.Authorization = new("Bearer", key);
-            post.Content = Form(wav, ("model", "gpt-4o-mini-transcribe"), ("language", language));
+            // Fixed phrases it tends to mishear, never anything about the user.
+            post.Content = Form(wav, ("model", "gpt-4o-mini-transcribe"), ("language", language),
+                                ("prompt", "Hey Click, guard my laptop, watch my laptop, guard mode, silent guard, I'm back"));
             return post;
         }
         var request = new HttpRequestMessage(HttpMethod.Post, cartesia ? "https://api.cartesia.ai/stt" : "https://api.elevenlabs.io/v1/speech-to-text");

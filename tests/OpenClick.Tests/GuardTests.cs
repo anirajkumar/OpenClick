@@ -21,11 +21,12 @@ public class GuardTests
                      "I am going for lunch, so please watch my laptop until I get back",
                      "What's my laptop while I'm going away now",
                      "Watch my laptop I'm I'm going away", "Watch my laptop I will be back",
-                     "guide my laptop", "God my laptop", "card my PC" })
+                     "guide my laptop", "God my laptop", "card my PC", "Got my laptop" })
             Assert.Equal(GuardAsk.Start, GuardCommand.Parse(said));
         foreach (var said in new[] { "it's me I'm back", "Fake click I'm back", "hey quick I am back" }) Assert.True(GuardCommand.IsReturn(said), said);
         Assert.False(GuardCommand.IsReturn("please tell him the parcel is here and I am back on Monday morning"));
         Assert.Null(GuardCommand.Parse("I need to protect my laptop"));
+        Assert.Null(GuardCommand.Parse("got my laptop back from repair"));
         Assert.Null(GuardCommand.Parse("how do I protect my laptop when I'm away"));
         Assert.Null(GuardCommand.Parse("don't watch my laptop when I step out"));
         Assert.Null(GuardCommand.Parse("watch my computer usage"));

@@ -25,6 +25,8 @@ public static class GuardCommand
         text = Regex.Replace(text, @"^what'?s (?=(my|the|this) (laptop|pc|mac|computer) (while|until|till) i)", "watch ");
         // "Guard my laptop" is often heard as "guide my laptop", which means nothing else.
         text = Regex.Replace(text, @"^(guide|god|card) (?=(my|the|this) (laptop|pc|mac|computer)\b)", "guard ");
+        // "got" is a real word, so only as the whole request.
+        text = Regex.Replace(text, @"^(got|gaurd|gard|cod|guards) (?=(my|the|this) (laptop|pc|mac|computer)$)", "guard ");
         bool Is(string pattern) => Regex.IsMatch(text, "^(" + pattern + ")$");
         const string mode = "(silent |spy )?(guard(ing)?( mode)?|spy mode)";
         if (Is($"(stop|end|exit|turn off|switch off|disable) (the )?({mode}|watching( my (laptop|pc|computer))?)")
