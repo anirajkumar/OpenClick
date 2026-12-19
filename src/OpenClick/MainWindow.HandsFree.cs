@@ -16,6 +16,8 @@ public partial class MainWindow
     private bool waking;       // the wake phrase recogniser is on, or starting
     private bool ending;       // a recording is still being closed
     private bool tucked;       // told to stop listening: no bar until "Hey Click"
+    private DateTime callSeen;   // another app was last heard using the microphone
+    private bool onCall;
     private bool conversing;   // the current recording was opened by the conversation, not by you
 
     private void HandsFreeClicked(object sender, RoutedEventArgs e)
@@ -66,6 +68,24 @@ public partial class MainWindow
     private async void Reconcile()
     {
         if (guarding) return;   // the guard looks after the microphone itself
+        // Don't listen into your calls. A short gap isn't the end of one.
+        // A recording you started yourself (push to talk) is left alone.
+        if (settings.PauseOnCalls && (talkStart == default || conversing) && MicUse.OtherAppListening()) callSeen = DateTime.UtcNow;
+        var call = DateTime.UtcNow - callSeen < TimeSpan.FromSeconds(4);
+        if (call != onCall)
+        {
+            onCall = call;
+            (call ? SystemSounds.Hand : SystemSounds.Asterisk).Play();
+            Trace("did", call ? "Paused: another app is using the microphone" : "Microphone is free again");
+            Hint.Text = call ? "Paused while another app uses the microphone." : "Say “Hey Click”.";
+        }
+        if (call && (talkStart == default || conversing))
+        {
+            talk.End();
+            StopWake();
+            if (conversing) await TalkEnd(false);
+            return;
+        }
         if (talk.Idle(DateTime.UtcNow) && running == null)
         {
             talk.End();

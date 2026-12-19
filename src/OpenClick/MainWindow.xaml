@@ -185,6 +185,7 @@
           <ComboBox x:Name="BarChoice" AutomationProperties.Name="Floating bar"/>
           <TextBlock Text="Voice" Margin="0,12,0,4"/>
           <ComboBox x:Name="VoiceMode" AutomationProperties.Name="Voice"/>
+          <CheckBox x:Name="PauseCalls" Content="Pause hands-free while another app uses the microphone" Foreground="White" Margin="0,8,0,0"/>
           <TextBlock Style="{StaticResource Note}" Text="You can also say or type: silent mode, normal mode, talkative mode."/>
           <TextBlock Text="Email" Margin="0,12,0,4"/>
           <ComboBox x:Name="MailApp" AutomationProperties.Name="Email"/>

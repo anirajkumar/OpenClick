@@ -211,6 +211,18 @@ public static class Dictation
     }
 }
 
+/// "No, I meant Priya": fixes the last thing you asked instead of starting over.
+public static class Correction
+{
+    public static string? Task(string text, string? previous)
+    {
+        if (previous == null) return null;
+        var lead = Regex.Match(text, @"^\s*(?:(?:no|sorry|oh)\b[\s,.]*)*(?:i mean(?:t)?|no,? i said)\b[\s,:]*", RegexOptions.IgnoreCase);
+        var fix = lead.Success ? text[lead.Length..].Trim() : "";
+        return fix.Length == 0 ? null : $"{previous}\nCorrection, I meant: {fix}";
+    }
+}
+
 /// "Quit yourself", "close Open Click app": OpenClick itself, not another app.
 public static class SelfQuit
 {

@@ -38,6 +38,7 @@ internal sealed class Settings
     public double? MascotX { get; set; }
     public double? MascotY { get; set; }
     public bool Bar { get; set; } = true;   // older versions' on/off, read once
+    public bool PauseOnCalls { get; set; } = true;
     public int ReminderSeconds { get; set; } = 20;
     public BarMode? BarChoice { get; set; }
     public BarMode BarShows() => BarChoice ?? (Bar ? BarMode.Always : BarMode.Hidden);

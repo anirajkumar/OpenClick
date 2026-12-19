@@ -38,6 +38,9 @@ public class CommandTests
     {
         Assert.Equal("Hello, World", Dictation.Text("Please type: Hello, World"));
         Assert.Null(Dictation.Text("typewriter"));
+        Assert.Equal("call Sam\nCorrection, I meant: Priya", Correction.Task("No, I meant Priya", "call Sam"));
+        Assert.Null(Correction.Task("no, don't", "call Sam"));
+        Assert.Null(Correction.Task("I meant Priya", null));
         var log = Path.Combine(Path.GetTempPath(), $"openclick-{Guid.NewGuid():N}.log");
         AppLog.Write(log, "heard", "meet at noon type that here");
         Assert.DoesNotContain("noon", File.ReadAllText(log));

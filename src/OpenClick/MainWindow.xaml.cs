@@ -241,6 +241,7 @@ public partial class MainWindow : Window
         MailApp.SelectedItem = settings.Mail;
         MailAccounts.Text = settings.MailAccounts;
         KeepLog.IsChecked = settings.KeepLog;
+        PauseCalls.IsChecked = settings.PauseOnCalls;
         Alerts.IsChecked = settings.Alerts;
         ReminderStay.ItemsSource = new[] { 10, 20, 30, 60 };
         ReminderStay.SelectedItem = settings.ReminderSeconds;
@@ -322,6 +323,7 @@ public partial class MainWindow : Window
         settings.SetupDone = true;
         settings.Talk = VoiceMode.SelectedItem is TalkMode mode ? mode : TalkMode.Normal;
         settings.RememberRecent = Recent.IsChecked == true;
+        settings.PauseOnCalls = PauseCalls.IsChecked == true;
         settings.Mail = MailApp.SelectedItem as MailProvider? ?? MailProvider.Mail;
         settings.MailAccounts = MailAccounts.Text;
         settings.Alerts = Alerts.IsChecked == true;
@@ -611,8 +613,9 @@ public partial class MainWindow : Window
         if (BarModes.Parse(task) is { } shows) { Own(task); SetBar(shows); Answer(shows.Reply()); return; }
         if (GuardCommand.Parse(task) == GuardAsk.Stop) { Own(task); Answer("Welcome back. I wasn't in Guard mode, so I have nothing to report."); return; }
         if (SelfQuit.Matches(task)) { await Quit(); return; }
-        if (Dictation.Text(task, lastSaid) is { } words) { Own(task); power.Cancel(); pending = null; await TypeSaid(words); return; }
-        lastSaid = task;
+        var corrected = Correction.Task(task, lastSaid);
+        if (corrected == null && Dictation.Text(task, lastSaid) is { } words) { Own(task); power.Cancel(); pending = null; await TypeSaid(words); return; }
+        lastSaid = corrected ?? task;
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
         if (messages.Checking is { } toCheck)
@@ -670,6 +673,7 @@ public partial class MainWindow : Window
             }
         }
         if (guide.IsOpen && Tutorial.Command(task) is { } move) { Own(task); guide.Perform(move); return; }
+        if (corrected != null) task = corrected;   // goes straight to the AI, past the fixed commands
         var done_ = new List<string>();
         string? note = null;
         if (lesson != null && Tutorial.IsLetMeTry(task)) { task = "Guide me: " + lesson; lesson = null; }
@@ -687,7 +691,7 @@ public partial class MainWindow : Window
         var whatsApp = !teaching && !Tutorial.Matches(task) && WhatsAppRequest.Matches(task);   // the agent, with WhatsApp in front
         messaging |= whatsApp;
         var email = new EmailSettings(settings.Mail, EmailSettings.ParseAccounts(settings.MailAccounts));
-        var plain = !teaching && !messaging && !Tutorial.Matches(task) && note == null;
+        var plain = corrected == null && !teaching && !messaging && !Tutorial.Matches(task) && note == null;
         // After a question, "ok" is an answer; otherwise there is nothing to do.
         if (Talk.IsAcknowledgment(task) && !asked) return;
         voice.Stop();
@@ -706,7 +710,7 @@ public partial class MainWindow : Window
         if (note == null && email.OpenRequest(task) is { } inbox) { OpenMail(EmailSettings.Inbox(inbox.Provider, inbox.Account)); return; }
         if (note == null && !mail && FileSend.Parse(task) is { } send) { Own(task); _ = SendFile(send); return; }
         if (note == null && !mail && DirectMessage.Parse(task) is { } direct) { Own(task); _ = Deliver(messages.Start(direct)); return; }
-        if (note == null && !mail && MessageRequest.Parse(task) is { } message)
+        if (corrected == null && note == null && !mail && MessageRequest.Parse(task) is { } message)
         {
             power.Cancel();
             pending = (message, DateTime.UtcNow);
