@@ -47,6 +47,12 @@ internal sealed class Settings
     public string MailAccounts { get; set; } = "";
     public bool GuidePoints { get; set; } = true;
     public bool AskFirst { get; set; } = true;
+    public string PrivateApps { get; set; } = PrivacyRules.Usual;
+    public string PrivateTitles { get; set; } = "";
+    public string Speed { get; set; } = "balanced";
+
+    /// Capturing and clicking read these.
+    public void Apply() => (Desktop.HideApps, Desktop.HideTitles, Desktop.Speed) = (PrivacyRules.List(PrivateApps), PrivacyRules.List(PrivateTitles), Speed);
     public int Countdown { get; set; } = 10;
     public bool AllowControl { get; set; } = true;
     public string Pointer { get; set; } = "standard";
@@ -81,6 +87,7 @@ internal sealed class Settings
             var settings = JsonSerializer.Deserialize<Settings>(text) ?? new();
             // Versions up to 0.17.0 also wrote the key unprotected, under "Current": write the file again without it.
             if (text.Contains("\"Current\":")) settings.Save();
+            settings.Apply();
             return settings;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
@@ -91,11 +98,14 @@ internal sealed class Settings
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Unreadable = true; }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Unreadable = true; }
-        return new();
+        var fresh = new Settings();
+        fresh.Apply();
+        return fresh;
     }
 
     public void Save()
     {
+        Apply();
         if (Unreadable) return;
         Directory.CreateDirectory(Path.GetDirectoryName(Path_)!);
         File.WriteAllText(Path_ + ".tmp", JsonSerializer.Serialize(this));

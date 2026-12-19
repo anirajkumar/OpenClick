@@ -86,7 +86,7 @@ public partial class MainWindow : Window
         calendar.Alerts(Settings.Load().Alerts);
         watcher = new(Remind);
         guide = new(Follow, mark => tour.Show(new ScreenTour("", [mark]), settings.Talk, quiet: true), () => tour.Close(),
-            line => _ = Speak(line, settings.Talk), topic => _ = Run("Show me how to do this: " + topic), voice.Stop,
+            line => _ = Speak(line, settings.Talk), topic => { if (running == null) _ = Run("Show me how to do this: " + topic); }, voice.Stop,
             () => settings.GuidePoints, on => { settings.GuidePoints = on; settings.Save(); });
         offline = new(line => _ = Speak(line, settings.Talk));
         models = new(line => _ = Speak(line, settings.Talk, force: true), voice.Stop, () => settings.DiagramBackground, chosen => { settings.DiagramBackground = chosen; settings.Save(); });
@@ -95,8 +95,8 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<ProviderKind>()) Provider.Items.Add(kind);
 
         // Hooks call back inside Windows' input path, so only post work and return.
-        hooks.EscapePressed += () => Later(() => { talk.End(); CameraShot.Close(); pendingReminder = null; askedTimer = null; _ = TalkEnd(false); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Stop("Stopped with Esc."); });
-        hooks.MouseTaken += () => Later(() => { if (mouseStops) Stop("You took the mouse, so I stopped."); });
+        hooks.EscapePressed += () => Later(() => { talk.End(); CameraShot.Close(); pendingReminder = null; askedTimer = null; _ = TalkEnd(false); pending = null; wrongChat = null; messages.Forget(); voice.Stop(); guide.Stop(); tour.Close(); power.Cancel(); DialogReader.Forget(); Drawings.Clear(); Stop("Stopped with Esc."); });
+        hooks.MouseTaken += () => Later(() => { if (!mouseStops) return; if (steering != null) PauseTask("You moved the mouse, so I paused."); else Stop("You took the mouse, so I stopped."); });
         hooks.Acted += () => Later(guide.Acted);
         hooks.TalkStarted += () => Later(() => { speech.AutoStop = false; TalkStart(); });
         hooks.DictateStarted += () => Later(() => { speech.AutoStop = false; DictateStart(); });
@@ -104,6 +104,12 @@ public partial class MainWindow : Window
         hooks.TalkCancelled += () => Later(() => _ = TalkEnd(false));
         speech.Heard += text => Later(() =>
         {
+            // "Open Notepad and …": open it while you are still talking.
+            if (running == null && !guarding && !dictating && talkStart != default && EarlyStart.App(text) is { } app && app != openedEarly)
+            {
+                openedEarly = app;
+                _ = System.Threading.Tasks.Task.Run(() => Desktop.OpenEarly(app));
+            }
             if (running != null || talkStart == default) return;
             hud.Say("“" + text + "”");
             if (!byButton) return;
@@ -248,6 +254,10 @@ public partial class MainWindow : Window
         ReminderStay.ItemsSource = new[] { 10, 20, 30, 60 };
         ReminderStay.SelectedItem = settings.ReminderSeconds;
         AskFirst.IsChecked = settings.AskFirst;
+        SpeedChoice.ItemsSource = ActionSpeed.Names;
+        SpeedChoice.SelectedItem = settings.Speed;
+        PrivateApps.Text = settings.PrivateApps;
+        PrivateTitles.Text = settings.PrivateTitles;
         AllowControl.IsChecked = settings.AllowControl;
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
@@ -337,6 +347,9 @@ public partial class MainWindow : Window
         mascot?.Close();
         mascot = null;
         settings.AskFirst = AskFirst.IsChecked == true;
+        settings.Speed = SpeedChoice.SelectedItem as string ?? "balanced";
+        settings.PrivateApps = PrivateApps.Text;
+        settings.PrivateTitles = PrivateTitles.Text;
         settings.AllowControl = AllowControl.IsChecked == true;
         settings.Countdown = Countdown.SelectedItem as int? ?? 10;
         settings.Pointer = PointerChoice.SelectedItem as string ?? "standard";
@@ -486,7 +499,8 @@ public partial class MainWindow : Window
     private void GoClicked(object sender, RoutedEventArgs e)
     {
         if (Setup.Visibility == Visibility.Visible) return;
-        if (running != null) { Stop("Stopped."); return; }
+        var typed = Command.Text.Trim();
+        if (running != null && (steering == null || typed.Length == 0)) { Stop("Stopped."); return; }
         var task = Command.Text.Trim();
         if (task.Length == 0) return;
         Command.Clear();
@@ -605,6 +619,8 @@ public partial class MainWindow : Window
 
     private async Task Run(string task)
     {
+        if (!guarding && ScreenDrawing.IsClear(task)) { Drawings.Clear(); hud.Say("Cleared.", 2); return; }
+        if (!guarding && running is { IsCancellationRequested: false }) { Steer(task); return; }
         // A task that was just stopped gets a moment to finish before the next one starts.
         for (var i = 0; i < 30 && running is { IsCancellationRequested: true }; i++) await System.Threading.Tasks.Task.Delay(100);
         if (running != null) return;
@@ -813,7 +829,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        partly = [];
         if (plain && !Camera.Matches(task) && !Diagram.Matches(task) && !ScreenTour.Matches(task) && await RunInstant(task)) return;
+        if (partly.Count > 0) (done_, note) = (partly, Tutorial.ResumeNote(partly));
 
         var current = settings.Current;
         if (current.Provider.NeedsKey() && current.ApiKey.Length == 0) { ShowSettings(); Problem.Text = "Add your AI provider key first."; return; }
@@ -830,6 +848,8 @@ public partial class MainWindow : Window
         var cancel = running = new CancellationTokenSource();
         Note("Task: " + task);
         Go.Content = StopGlyph;
+        keepOffDisk = Dictation.Text(task) != null;
+        openedEarly = null;
         string reply;
         var speak = true;
         var acting = false;
@@ -839,7 +859,7 @@ public partial class MainWindow : Window
             hud.Say("Working… press Esc to stop");
             await Task.Delay(350, cancel.Token);
             var client = new ModelClient(current) { Used = Count };
-            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) { done_.Add(line); if (acting) new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile); } Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
+            void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) { done_.Add(line); if (acting && !keepOffDisk) new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile); } Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
             var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(10) ? earlier : "";
             if (context.Length > 0 && settings.Talk == TalkMode.Talkative && FollowUp.Matches(task)) _ = Speak("I see, let me look.", settings.Talk);
@@ -878,7 +898,7 @@ public partial class MainWindow : Window
             }
             else if (photo == null && plain && ScreenTour.Matches(task))
             {
-                var shot = new Desktop().Capture();
+                var shot = new Desktop().Look(1);
                 var text = Protocol.ParseResponse(await Send(ScreenTour.RequestBody(task + (context.Length > 0 ? "\n\nJust talked about: " + context : "") + facts, shot.Base64Jpeg))).Text;
                 cancel.Token.ThrowIfCancellationRequested();
                 var marks = ScreenTour.Parse(text, shot.Scaling) ?? throw new ApiException("I couldn't work out what to mark. Please try again.");
@@ -905,19 +925,27 @@ public partial class MainWindow : Window
                 guide.Close();   // the screen agent must not work around it
                 models.Close();   // it floats on top and would be in the way of clicks
                 (interrupted, lesson, acting) = (null, teaching ? task : null, true);
-                new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile);
+                if (!keepOffDisk) new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile);
+                var steer = steering = new Steering();
+                StopWake();   // start again listening for "stop" and "wait"
                 hooks.ResetMouse();
                 mouseStops = true;
                 hooks.Tolerance = SafetyRules.Tolerance(settings.Pointer) * VisualTreeHelper.GetDpi(this).DpiScaleX;
-                var desktop = new Desktop { AllowControl = settings.AllowControl };
+                var desktop = new Desktop { AllowControl = settings.AllowControl, Halted = () => steer.Paused != null };
                 desktop.Pointer += clicked => Later(() => { if (running == cancel && !cancel.IsCancellationRequested) follower.Ride(clicked); });
                 var agent = new Agent(desktop, (body, _) => Send(body), current.Model, Progress, talkative: settings.Talk == TalkMode.Talkative,
                     approve: settings.AskFirst && settings.AllowControl ? Approve : null,
                     teach: teaching ? Teach : null,
-                    approveOpen: settings.AskFirst ? (open, stop) => open.Name == "open_url" && SafetyRules.MayLeak(open.Target, task)
-                        ? Ask($"Open {SafetyRules.Host(open.Target)} with details in the address?", stop) : System.Threading.Tasks.Task.FromResult(true) : null);
+                    approveOpen: settings.AskFirst ? (open, stop) => open.Name == "open_url" && SafetyRules.MayLeak(open.Target, task + " " + steer.Said)
+                        ? Ask($"Open {SafetyRules.Host(open.Target)} with details in the address?", stop) : System.Threading.Tasks.Task.FromResult(true) : null,
+                    steering: steer);
                 reply = await Task.Run(() => agent.Run(task + (note ?? "") + (mail ? "\n\n" + email.Prompt : "") + (whatsApp ? "\n\n" + WhatsAppRequest.Rules : "") + facts, context, cancel.Token), cancel.Token);
                 Keep(task, reply);
+                if (steer.Paused != null)   // waited too long: keep it for "resume"
+                {
+                    interrupted = (task, done_);
+                    acting = false;
+                }
             }
             if (settings.RememberRecent)
             {
@@ -940,7 +968,10 @@ public partial class MainWindow : Window
         if (acting && !cancel.IsCancellationRequested) Unfinished.Clear(Settings.UnfinishedFile);
         Chirp.Stop();
         follower.Hide();
+        PauseCard.Close();
         mouseStops = false;
+        if (steering != null) StopWake();
+        steering = null;
         running = null;
         var stopped = cancel.IsCancellationRequested;
         cancel.Dispose();
@@ -957,7 +988,7 @@ public partial class MainWindow : Window
         var current = settings.Current;
         if (running != null || (current.Provider.NeedsKey() && current.ApiKey.Length == 0)) return null;
         tour.Close();
-        var shot = new Desktop().Capture();
+        var shot = new Desktop().Look(1);
         var client = new ModelClient(current) { Used = Count };
         var reply = await client.Send(Tutorial.FollowBody(question, shot.Base64Jpeg), _ => { }, cancel);
         return Tutorial.ReadProgress(Protocol.ParseResponse(reply).Text, shot.Scaling);
@@ -1106,7 +1137,7 @@ public partial class MainWindow : Window
 
     private Task Deliver(Messages.Outcome outcome)
     {
-        if (outcome.Task is { } task) return Run(task);
+        if (outcome.Task is { } task && running == null) return Run(task);
         Answer(outcome.Say!);
         return Task.CompletedTask;
     }
@@ -1188,6 +1219,43 @@ public partial class MainWindow : Window
         if (asked) ShowHome();   // it is asking you something
     }
 
+    private Steering? steering;   // set while a task works the screen
+    private bool keepOffDisk;   // dictated words are never saved
+    private string? openedEarly;
+
+    /// What you say or type while a task runs.
+    private void Steer(string said)
+    {
+        if (Safety.Decline is { } decline && SafetyRules.IsNo(said)) { decline(); return; }
+        var control = Steering.Parse(said);
+        if (control == TaskControl.Stop) { Stop("Stopped."); return; }
+        if (steering == null || said.Trim().Length == 0) return;
+        if (control == TaskControl.Pause) { PauseTask("Paused."); return; }
+        if (control == TaskControl.Resume) { ResumeTask(); return; }
+        if (Talk.IsAcknowledgment(said)) return;
+        if (Dictation.Text(said) != null) { keepOffDisk = true; Unfinished.Clear(Settings.UnfinishedFile); }
+        if (steering.Paused != null) { steering.ChangeAndResume(WakeWord.Strip(said)); ResumeTask(); }
+        else steering.Change(WakeWord.Strip(said));
+        Note("You added: " + (keepOffDisk ? "something to type" : said));
+        hud.Say("Okay, changing that.", 3);
+    }
+
+    private void PauseTask(string why)
+    {
+        if (steering == null || steering.Paused != null) return;
+        steering.Pause(why);
+        follower.Hide();
+        hud.Say(why, 5);
+        PauseCard.Show(why, ResumeTask, () => Stop("Stopped."));
+    }
+
+    private void ResumeTask()
+    {
+        hooks.ResetMouse();
+        steering?.Resume();
+        PauseCard.Close();
+    }
+
     private void Stop(string reason)
     {
         if (running == null || running.IsCancellationRequested) return;
@@ -1224,7 +1292,7 @@ public partial class MainWindow : Window
     {
         if (talkStart != default) { await TalkEnd(true); return; }
         hint ??= Hint.Text;
-        if (running != null) { Hint.Text = "I'm busy. Press Esc to stop first."; return; }
+        if (running != null && steering == null) { Hint.Text = "I'm busy. Press Esc to stop first."; return; }
         byButton = true;
         speech.AutoStop = true;
         VoiceFix.Visibility = Visibility.Collapsed;
@@ -1238,7 +1306,7 @@ public partial class MainWindow : Window
 
     private void TalkStart()
     {
-        if (talkStart != default || running != null || (IsVisible && Setup.Visibility == Visibility.Visible)) return;
+        if (talkStart != default || running != null && steering == null || (IsVisible && Setup.Visibility == Visibility.Visible)) return;
         if (guarding && !takingMessage) return;
         StopWake();
         voice.Stop();   // or the microphone would hear it

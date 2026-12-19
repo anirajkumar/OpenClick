@@ -1,4 +1,4 @@
-// Screen capture, mouse, keyboard and app launching on the primary display.
+// Screen capture, mouse, keyboard and app launching.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -21,14 +21,95 @@ internal sealed class Desktop : IDesktop
     /// The agent moved (false) or clicked with (true) the pointer.
     public event Action<bool>? Pointer;
 
+    /// Set from Settings: what is never captured or worked, and how fast the pointer goes.
+    internal static List<string> HideApps = [], HideTitles = [];
+    internal static string Speed = "balanced";
+
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc each, IntPtr state);
+    private delegate bool EnumProc(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Edges value, int size);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+    [StructLayout(LayoutKind.Sequential)] private struct Edges { public int Left, Top, Right, Bottom; }
+
+    /// The main screen first, then left to right.
+    private static Screen[] Screens() => [.. Screen.AllScreens.OrderByDescending(s => s.Primary).ThenBy(s => s.Bounds.X)];
+
+    /// The screen with the app in use.
     public Shot Capture()
     {
-        var bounds = Screen.PrimaryScreen!.Bounds;
-        var scaling = Scaling.For(bounds.Width, bounds.Height);
+        var front = Native.GetForegroundWindow();
+        Native.GetWindowThreadProcessId(front, out var pid);
+        return Grab(front != IntPtr.Zero && pid != Environment.ProcessId ? Screen.FromHandle(front) : Screen.FromPoint(System.Windows.Forms.Cursor.Position));
+    }
+
+    public Shot Look(int number)
+    {
+        var all = Screens();
+        return number >= 1 && number <= all.Length ? Grab(all[number - 1]) : throw new ToolException($"There is no screen {number}. There are {all.Length}.");
+    }
+
+    private static string ProcessName(uint pid)
+    {
+        try { return Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { return ""; }
+    }
+
+    private static string Title(IntPtr window)
+    {
+        var title = new StringBuilder(200);
+        Native.GetWindowText(window, title, title.Capacity);
+        return title.ToString();
+    }
+
+    private static bool Private(IntPtr window)
+    {
+        Native.GetWindowThreadProcessId(window, out var pid);
+        return pid != Environment.ProcessId && PrivacyRules.IsPrivate(ProcessName(pid), Title(window), HideApps, HideTitles);
+    }
+
+    /// Front to back. Throws when they can't be listed, so that nothing is captured unchecked.
+    private static List<SeenWindow> Windows()
+    {
+        var found = new List<SeenWindow>();
+        if (HideApps.Count == 0 && HideTitles.Count == 0) return found;
+        if (!EnumWindows((window, _) =>
+        {
+            if (!IsWindowVisible(window) || IsIconic(window)) return true;
+            if (DwmGetWindowAttribute(window, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+            if (DwmGetWindowAttribute(window, 9, out Edges e, 16) != 0) return true;
+            // Layered and click-through windows (overlays) don't hide what is behind them.
+            var solid = ((long)Native.GetWindowLongPtr(window, -20) & 0x80020) == 0;
+            found.Add(new(new Box(e.Left, e.Top, e.Right - e.Left, e.Bottom - e.Top), Private(window), solid));
+            return true;
+        }, IntPtr.Zero)) throw new ApiException("I couldn't check for private windows, so I didn't look at the screen.");
+        return found;
+    }
+
+    private Shot Grab(Screen screen)
+    {
+        var bounds = screen.Bounds;
+        var scaling = Scaling.For(bounds.Width, bounds.Height) with { OriginX = bounds.X, OriginY = bounds.Y };
         try
         {
+            var before = Windows();
             using var full = new Bitmap(bounds.Width, bounds.Height);
-            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(bounds.Location, System.Drawing.Point.Empty, bounds.Size);
+            using (var g = Graphics.FromImage(full))
+            {
+                g.CopyFromScreen(bounds.Location, System.Drawing.Point.Empty, bounds.Size);
+                // Black where a private window shows, before or after the picture was taken.
+                foreach (var windows in new[] { before, Windows() })
+                {
+                    using var hidden = new Region(Rectangle.Empty);
+                    foreach (var w in Enumerable.Reverse(windows))
+                    {
+                        var box = new Rectangle(w.Area.X - bounds.X, w.Area.Y - bounds.Y, w.Area.Width, w.Area.Height);
+                        if (w.IsPrivate) { box.Inflate(2, 2); hidden.Union(box); }
+                        else if (w.IsSolid) { box.Inflate(-12, -12); if (box.Width > 0 && box.Height > 0) hidden.Exclude(box); }
+                    }
+                    g.FillRegion(System.Drawing.Brushes.Black, hidden);
+                }
+            }
             using var small = new Bitmap(scaling.ImageWidth, scaling.ImageHeight);
             using (var g = Graphics.FromImage(small))
             {
@@ -38,10 +119,45 @@ internal sealed class Desktop : IDesktop
             using var stream = new MemoryStream();
             using var quality = new EncoderParameters(1) { Param = { [0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 60L) } };
             small.Save(stream, ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid), quality);
+            seen = bounds;
             return new(Convert.ToBase64String(stream.ToArray()), scaling);
         }
         catch (ExternalException) { throw new ApiException("Could not see the screen. Is the PC locked?"); }
     }
+
+    private Rectangle seen;
+    private byte[]? before;
+
+    /// A tiny copy of the screen, only to tell whether it has changed. It is never kept or sent.
+    private byte[]? Thumb()
+    {
+        if (seen.IsEmpty) return null;
+        try
+        {
+            using var full = new Bitmap(seen.Width, seen.Height);
+            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(seen.Location, System.Drawing.Point.Empty, seen.Size);
+            using var small = new Bitmap(full, 64, 36);
+            var bytes = new byte[64 * 36];
+            for (var i = 0; i < bytes.Length; i++) bytes[i] = (byte)(small.GetPixel(i % 64, i / 64).GetBrightness() * 255);
+            return bytes;
+        }
+        catch (ExternalException) { return null; }
+    }
+
+    public async Task Settle(int leastMs, CancellationToken cancel)
+    {
+        if (leastMs <= 0 || before is not { } was) { await Task.Delay(leastMs, cancel); return; }
+        var settle = new ScreenSettle(was);
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            await Task.Delay(40, cancel);
+            if (Thumb() is not { } now) { await Task.Delay(leastMs, cancel); return; }
+            if (settle.IsReady(now, clock.Elapsed.TotalSeconds, leastMs / 1000.0)) return;
+        }
+    }
+
+    public void Draw(IReadOnlyList<ScreenDrawing> drawings) => System.Windows.Application.Current.Dispatcher.Invoke(() => Drawings.Show(drawings));
 
     public string Context()
     {
@@ -51,27 +167,39 @@ internal sealed class Desktop : IDesktop
         Native.GetWindowThreadProcessId(window, out var pid);
         var name = "";
         try { name = Process.GetProcessById((int)pid).ProcessName; } catch (ArgumentException) { }
-        return $"Front app: {name}; window: {title}";
+        var screens = Screens().Length;
+        var more = screens > 1 ? $"; {screens} screens (look_at_screen shows another)" : "";
+        if (Private(window)) return "Front app: (private)" + more;
+        return $"Front app: {name}; window: {title}{more}";
     }
 
     // MARK: computer actions
 
     public bool AllowControl { get; init; } = true;
+    /// True once you have paused it: a long move or typing stops partway.
+    public Func<bool>? Halted { get; init; }
+
+    private void CheckHalted()
+    {
+        if (Halted?.Invoke() == true) throw new ToolException("Not done: the user paused you partway.");
+    }
 
     public async Task<string> Perform(ComputerAction action, Scaling scaling, CancellationToken cancel)
     {
         if (!AllowControl && action.Name is not ("screenshot" or "cursor_position" or "wait"))
             throw new ToolException("Mouse and keyboard control is off. The user can turn it on in Settings, under Safety.");
         (int X, int Y)? at = action.At is { } p ? scaling.ToScreen(p.X, p.Y) : null;
+        Refuse(action, at, scaling);
+        before = action.Name is "screenshot" or "wait" or "cursor_position" ? null : Thumb();
         switch (action.Name)
         {
             case "screenshot": break;
             case "cursor_position":
                 Native.GetCursorPos(out var now);
-                return $"Cursor at ({now.X * scaling.ImageWidth / scaling.ScreenWidth}, {now.Y * scaling.ImageHeight / scaling.ScreenHeight})";
-            case "mouse_move": Move(at!.Value, scaling); break;
+                return $"Cursor at ({(now.X - scaling.OriginX) * scaling.ImageWidth / scaling.ScreenWidth}, {(now.Y - scaling.OriginY) * scaling.ImageHeight / scaling.ScreenHeight})";
+            case "mouse_move": await Glide(at!.Value, cancel); break;
             case "left_click" or "double_click" or "triple_click" or "right_click" or "middle_click":
-                if (at is { } target) { Move(target, scaling); await Task.Delay(50, cancel); }
+                if (at is { } target) { await Glide(target, cancel); await Task.Delay(ActionSpeed.Settle(Speed), cancel); }
                 var (down, up) = action.Name switch { "right_click" => (0x08u, 0x10u), "middle_click" => (0x20u, 0x40u), _ => (0x02u, 0x04u) };
                 var count = action.Name switch { "double_click" => 2, "triple_click" => 3, _ => 1 };
                 Pointer?.Invoke(true);
@@ -79,39 +207,66 @@ internal sealed class Desktop : IDesktop
                 break;
             case "left_click_drag":
                 var from = scaling.ToScreen(action.From!.Value.X, action.From!.Value.Y);
-                Move(from, scaling);
+                Move(from);
                 Mouse(0x02);
                 Pointer?.Invoke(true);
                 try
                 {
                     for (var step = 1; step <= 12; step++)
                     {
-                        Move((from.X + (at!.Value.X - from.X) * step / 12, from.Y + (at.Value.Y - from.Y) * step / 12), scaling);
+                        Move((from.X + (at!.Value.X - from.X) * step / 12, from.Y + (at.Value.Y - from.Y) * step / 12));
                         await Task.Delay(15, cancel);
                     }
                 }
                 finally { Mouse(0x04); }   // never leave the button held
                 break;
             case "scroll":
-                if (at is { } where) Move(where, scaling);
+                if (at is { } where) Move(where);
                 var notches = action.Amount * 120;
                 if (action.Direction is "up" or "down") Mouse(0x0800, data: action.Direction == "up" ? notches : -notches);
                 else Mouse(0x1000, data: action.Direction == "right" ? notches : -notches);
                 break;
             case "key": Press(KeyCombo.Parse(action.Text)); break;
-            case "type": await Type(action.Text, cancel); break;
+            case "type": await Type(action.Text, cancel, CheckHalted); break;
             case "wait": await Task.Delay(TimeSpan.FromSeconds(action.Seconds), cancel); break;
         }
         await Task.Delay(40, cancel);
         return "";
     }
 
-    private void Move((int X, int Y) to, Scaling s)
+    private void Move((int X, int Y) to)
     {
-        Mouse(0x0001 | 0x8000,   // move, absolute
-              (int)Math.Ceiling(to.X * 65535.0 / (s.ScreenWidth - 1)),
-              (int)Math.Ceiling(to.Y * 65535.0 / (s.ScreenHeight - 1)));
+        var all = System.Windows.Forms.SystemInformation.VirtualScreen;
+        Mouse(0x0001 | 0x8000 | 0x4000,   // move, absolute, across every screen
+              (int)Math.Ceiling((to.X - all.X) * 65535.0 / (all.Width - 1)),
+              (int)Math.Ceiling((to.Y - all.Y) * 65535.0 / (all.Height - 1)));
         Pointer?.Invoke(false);
+    }
+
+    /// Travels there slowly when you chose to watch it.
+    private async Task Glide((int X, int Y) to, CancellationToken cancel)
+    {
+        var steps = ActionSpeed.Glide(Speed) / 20;
+        Native.GetCursorPos(out var from);
+        for (var i = 1; i < steps; i++)
+        {
+            CheckHalted();
+            Move((from.X + (to.X - from.X) * i / steps, from.Y + (to.Y - from.Y) * i / steps));
+            await Task.Delay(20, cancel);
+        }
+        Move(to);
+    }
+
+    /// No clicks or typing into what you keep private.
+    private static void Refuse(ComputerAction action, (int X, int Y)? at, Scaling scaling)
+    {
+        if (action.Name is "screenshot" or "wait" or "cursor_position" || HideApps.Count == 0 && HideTitles.Count == 0) return;
+        var windows = Windows();
+        bool Covered((int X, int Y) p) => PrivacyRules.Covers(p.X, p.Y, windows);
+        var front = action.Name is "key" or "type" || at == null;
+        var covered = action.Name == "left_click_drag" ? Covered(scaling.ToScreen(action.From!.Value.X, action.From!.Value.Y)) || Covered(at!.Value)
+            : front ? Private(Native.GetForegroundWindow()) : Covered(at!.Value);
+        if (covered) throw new ToolException(PrivacyRules.Refusal);
     }
 
     private static void Mouse(uint flags, int x = 0, int y = 0, int data = 0) =>
@@ -140,12 +295,13 @@ internal sealed class Desktop : IDesktop
 
     internal static Task TypeText(string text, CancellationToken cancel) => Type(text, cancel);
 
-    private static async Task Type(string text, CancellationToken cancel)
+    private static async Task Type(string text, CancellationToken cancel, Action? check = null)
     {
         var sent = 0;
         foreach (var c in text)
         {
             if (c == '\r') continue;
+            check?.Invoke();
             if (c is '\n' or '\t') Press([c == '\n' ? (ushort)0x0D : (ushort)0x09]);
             else Send(Key(0, false, c, 0x0004), Key(0, true, c, 0x0004));   // unicode: any keyboard layout
             if (++sent % 16 == 0) await Task.Delay(12, cancel);   // and Esc stops long text
@@ -162,6 +318,7 @@ internal sealed class Desktop : IDesktop
 
     public Task<string> Perform(SystemAction action, CancellationToken cancel)
     {
+        before = action.Name == "list_apps" ? null : Thumb();
         try
         {
             return Task.FromResult(action.Name switch
@@ -169,7 +326,7 @@ internal sealed class Desktop : IDesktop
                 "open_app" => OpenApp(action.Target),
                 "quit_app" => QuitApp(action.Target),
                 "open_url" => OpenUrl(action.Target, action.App),
-                _ => "Running apps: " + string.Join(", ", Windowed().Select(p => p.ProcessName).Distinct().Order()),
+                _ => "Running apps: " + string.Join(", ", Windowed().Where(p => !Private(p.MainWindowHandle)).Select(p => p.ProcessName).Distinct().Order()),
             });
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or COMException or InvalidOperationException)
@@ -178,8 +335,48 @@ internal sealed class Desktop : IDesktop
         }
     }
 
+    private static (string Name, DateTime At)? early;
+
+    /// Only on an exact name, or the only app ending in it.
+    public static void OpenEarly(string spoken)
+    {
+        try
+        {
+            var apps = InstalledApps();
+            if (EarlyStart.Pick(spoken, apps.Select(a => a.Name).ToList()) is not { } i) return;
+            Process.Start("explorer.exe", $"\"shell:AppsFolder\\{apps[i].Path}\"");
+            early = (spoken, DateTime.UtcNow);
+        }
+        catch (Exception e) when (e is ToolException or System.ComponentModel.Win32Exception) { }
+    }
+
+    /// Presses the one control in the front window with this name; false leaves it to the model.
+    public static bool ClickNamed(string name)
+    {
+        var window = Native.GetForegroundWindow();
+        if (window == IntPtr.Zero || Private(window) || SafetyRules.IsConsequential(name)) return false;
+        try
+        {
+            var found = System.Windows.Automation.AutomationElement.FromHandle(window).FindAll(System.Windows.Automation.TreeScope.Descendants,
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.NameProperty, name, System.Windows.Automation.PropertyConditionFlags.IgnoreCase));
+            var presses = found.Cast<System.Windows.Automation.AutomationElement>()
+                .Select(e => e.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out var p) && !SafetyRules.IsConsequential(e.Current.Name) ? (System.Windows.Automation.InvokePattern)p : null)
+                .Where(p => p != null).ToList();
+            if (presses.Count != 1) return false;
+            presses[0]!.Invoke();
+            return true;
+        }
+        catch (Exception e) when (e is System.Windows.Automation.ElementNotAvailableException or System.Windows.Automation.ElementNotEnabledException or InvalidOperationException or COMException) { return false; }
+    }
+
     private static string OpenApp(string name)
     {
+        // Already opened while you were still saying it: don't open a second one.
+        if (early is { } done && done.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && DateTime.UtcNow - done.At < TimeSpan.FromSeconds(30))
+        {
+            early = null;
+            return $"Opened {done.Name}.";
+        }
         var apps = InstalledApps();
         var match = apps.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (match.Path == null) match = apps.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Name.Length).FirstOrDefault();

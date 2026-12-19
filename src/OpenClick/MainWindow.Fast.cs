@@ -54,6 +54,7 @@ public partial class MainWindow
     {
         try
         {
+            if (settings.AllowControl && InstantPlan.Parse(task) is { } steps) return await RunSteps(steps);
             if (WindowStep.Parse(task) is { } plan)
             {
                 if (!settings.AllowControl) return false;
@@ -71,28 +72,64 @@ public partial class MainWindow
                 await GiveBackFocus();
                 if (!Browsers.Contains(FrontProcess())) return false;
             }
-            foreach (var command in commands)
-            {
-                if (command.Kind is FastKind.Keys or FastKind.Minimize) await GiveBackFocus();
-                switch (command.Kind)
-                {
-                    case FastKind.Keys:
-                        for (var i = 0; i < command.Times; i++) { Desktop.PressCombo(command.Value); await Task.Delay(120); }
-                        break;
-                    case FastKind.Minimize: ShowWindow(Native.GetForegroundWindow(), 6); break;
-                    case FastKind.Lock: LockWorkStation(); break;
-                    default:
-                        var name = command.Kind == FastKind.OpenApp ? "open_app" : command.Kind == FastKind.QuitApp ? "quit_app" : "open_url";
-                        said.Add(await new Desktop().Perform(new SystemAction(name, command.Value, command.App), CancellationToken.None));
-                        break;
-                }
-                await Task.Delay(150);
-            }
+            foreach (var command in commands) await Fast(command, said);
             Answer(said.Count > 0 ? string.Join(" ", said) : "Done.", speak: said.Count > 0);
             return true;
         }
         // No such app and the like: the model may still know what was meant.
         catch (Exception e) when (e is ToolException or System.ComponentModel.Win32Exception) { Note(e.Message); return false; }
+    }
+
+    private async Task Fast(FastCommand command, List<string> said)
+    {
+        if (command.Kind is FastKind.Keys or FastKind.Minimize) await GiveBackFocus();
+        switch (command.Kind)
+        {
+            case FastKind.Keys:
+                for (var i = 0; i < command.Times; i++) { Desktop.PressCombo(command.Value); await Task.Delay(120); }
+                break;
+            case FastKind.Minimize: ShowWindow(Native.GetForegroundWindow(), 6); break;
+            case FastKind.Lock: LockWorkStation(); break;
+            default:
+                var name = command.Kind == FastKind.OpenApp ? "open_app" : command.Kind == FastKind.QuitApp ? "quit_app" : "open_url";
+                said.Add(await new Desktop().Perform(new SystemAction(name, command.Value, command.App), CancellationToken.None));
+                break;
+        }
+        await Task.Delay(150);
+    }
+
+    /// What was done on this PC before the model had to take over.
+    private List<string> partly = [];
+
+    private async Task<bool> RunSteps(List<InstantStep> steps)
+    {
+        var done = new List<string>();
+        try
+        {
+            foreach (var step in steps)
+            {
+                if (step.Command is { } command)
+                {
+                    var before = Native.GetForegroundWindow();
+                    await Fast(command, []);
+                    // A newly opened app needs a moment before its controls can be found.
+                    if (command.Kind is FastKind.OpenApp or FastKind.OpenUrl)
+                        for (var i = 0; i < 30 && Native.GetForegroundWindow() == before; i++) await Task.Delay(100);
+                    await Task.Delay(500);
+                }
+                else
+                {
+                    await GiveBackFocus();
+                    var name = step.Click!;
+                    if (!await Task.Run(() => Desktop.ClickNamed(name))) { partly = done; return false; }
+                    await Task.Delay(300);
+                }
+                done.Add($"Step {done.Count + 1}: {(step.Click is { } c ? "click " + c : step.Command!.Kind + " " + step.Command.Value)}");
+            }
+        }
+        catch (Exception e) when (e is ToolException or System.ComponentModel.Win32Exception) { partly = done; throw; }
+        Answer("Done.", speak: false);
+        return true;
     }
 
     private static string FrontProcess()

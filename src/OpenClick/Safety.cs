@@ -65,6 +65,9 @@ internal static class Safety
         return "";
     }
 
+    /// Set while a card is up.
+    public static Action? Decline { get; private set; }
+
     /// Shows the card and waits. It never takes focus from the app being driven.
     public static async Task<bool> Approve(string question, int seconds, CancellationToken cancel)
     {
@@ -97,6 +100,7 @@ internal static class Safety
         Overlay.DarkTitleBar(window);
         window.Closed += (_, _) => answer.TrySetResult(false);
         window.Show();
+        Decline = () => answer.TrySetResult(false);
         try
         {
             var end = DateTime.UtcNow.AddSeconds(seconds);
@@ -108,6 +112,6 @@ internal static class Safety
             }
             return answer.Task.IsCompleted && answer.Task.Result;
         }
-        finally { window.Close(); }
+        finally { Decline = null; window.Close(); }
     }
 }

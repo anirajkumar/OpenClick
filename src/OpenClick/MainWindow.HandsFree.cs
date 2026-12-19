@@ -95,9 +95,16 @@ public partial class MainWindow
         if (busy)
         {
             talk.Touch(DateTime.UtcNow);
-            StopWake();
             // Never hear itself.
             if (conversing) await TalkEnd(false);
+            if (steering == null || voice.Speaking) { StopWake(); return; }
+            // While a task runs: "stop", "wait", "continue", "no", or "Hey Click" and then a change.
+            if (talkStart == default && !ending && (!waking || wake.Ended))
+            {
+                waking = true;
+                try { await wake.Start(heard => Later(() => DuringTask(heard)), TaskPhrases); }
+                catch (Exception) { waking = false; }
+            }
             return;
         }
         if (talkStart != default || ending) return;
@@ -122,6 +129,18 @@ public partial class MainWindow
                 Note("Error: hands-free is off. " + message);
             }
         }
+    }
+
+    private static readonly string[] TaskPhrases = ["stop", "stop it", "cancel", "never mind", "wait", "pause", "hold on", "continue", "carry on", "go ahead", "no"];
+
+    private void DuringTask(string heard)
+    {
+        if (!waking || steering == null) return;
+        StopWake();
+        if (Steering.Parse(heard) != null || SafetyRules.IsNo(heard)) { Steer(heard); return; }
+        SystemSounds.Asterisk.Play();
+        byButton = speech.AutoStop = true;
+        TalkStart();
     }
 
     private void Woken(string heard)

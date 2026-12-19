@@ -119,7 +119,15 @@
 102. [ ] Stop a task with Esc and give another at once: the second one runs.
 103. [ ] Phone remote: the link starts with https; ten wrong links from one phone lock only that phone for a minute.
 104. [ ] Guard mode: plug in a second screen (it gets covered); unplug the charger with the sign-in box open (alert); end OpenClick in Task Manager (the PC locks and an alert is sent).
-105. [ ] Uninstall from Settings > Apps removes it.
+105. [ ] During a task say "Hey Click", then a change (or type it and press Enter): the rest of the task follows it.
+106. [ ] Move the mouse during a task: a card says it paused. Continue, say "continue", and "stop" each work.
+107. [ ] With an approval card up, say "no": it is declined.
+108. [ ] Say "open Notepad and click File": it happens without the AI.
+109. [ ] Ask it to circle a button: a circle appears, clicks pass through it, "clear the drawings" removes it.
+110. [ ] Two screens: work in an app on the second one; clicks land in the right place.
+111. [ ] Open a password manager (or add a word to Private window titles), then ask what is on screen and view the phone's screen: that window is black, and clicking in it is refused.
+112. [ ] Settings: try Deliberate and Fast action speed.
+113. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

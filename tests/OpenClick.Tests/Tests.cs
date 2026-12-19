@@ -165,6 +165,32 @@ public class Tests
     }
 
     [Fact]
+    public async Task AgentTakesAChangePartwayThrough()
+    {
+        var two = """{"content":[{"type":"tool_use","id":"a","name":"left_click","toolset_name":"computer","input":{"coordinate":[1,1]}},{"type":"tool_use","id":"b","name":"left_click","toolset_name":"computer","input":{"coordinate":[2,1]}}],"stop_reason":"tool_use"}""";
+        var replies = new Queue<string>([two, """{"content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn"}"""]);
+        var bodies = new List<string>();
+        var steering = new Steering();
+        var desk = new Desk();
+        var agent = new Agent(desk, (b, _) => { bodies.Add(b); if (bodies.Count == 1) steering.Change("use the blue one"); return Task.FromResult(replies.Dequeue()); },
+            "m", _ => { }, 0, steering: steering);
+        Assert.Equal("Done.", await agent.Run("click it", "", default));
+        Assert.Equal(0, desk.Actions);
+        Assert.Contains("use the blue one", bodies[1]);
+        Assert.Contains("Not done", bodies[1]);
+    }
+
+    [Fact]
+    public async Task AgentGivesUpAfterALongPause()
+    {
+        var steering = new Steering { Patience = TimeSpan.Zero };
+        var desk = new Desk();
+        var agent = new Agent(desk, (_, _) => { steering.Pause("mouse"); return Task.FromResult(Click(1)); }, "m", _ => { }, 0, steering: steering);
+        Assert.Contains("ten minutes", await agent.Run("x", "", default));
+        Assert.Equal(0, desk.Actions);
+    }
+
+    [Fact]
     public async Task AgentFinishesWithTheModelsSentence()
     {
         var replies = new Queue<string>([Click(1), """{"content":[{"type":"text","text":"All done."}],"stop_reason":"end_turn"}"""]);
@@ -1146,5 +1172,64 @@ public class NothingHeardTests
         Assert.DoesNotContain("hunter2", kept);
         Assert.Null(Unfinished.Load(file, now.AddHours(13)));
         Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void SteeringWords()
+    {
+        foreach (var said in new[] { "Stop.", "Hey Click, stop it", "cancel that", "never mind" }) Assert.Equal(TaskControl.Stop, Steering.Parse(said));
+        foreach (var said in new[] { "wait", "Hold on please", "pause the task" }) Assert.Equal(TaskControl.Pause, Steering.Parse(said));
+        foreach (var said in new[] { "continue", "ok go ahead", "Carry on." }) Assert.Equal(TaskControl.Resume, Steering.Parse(said));
+        foreach (var said in new[] { "stop at the third one", "wait for the page to load", "cancel the second order", "continue with the blue one" })
+            Assert.Null(Steering.Parse(said));
+        var steering = new Steering();
+        steering.Pause("mouse");
+        steering.Change("legend on the right");
+        Assert.NotNull(steering.Paused);   // grabbing the mouse stays a pause
+        steering.ChangeAndResume("and bigger");
+        Assert.Null(steering.Paused);
+        var note = Steering.Note(steering.Take(), true);
+        Assert.Contains("legend on the right", note);
+        Assert.Contains("paused", note);
+        Assert.False(steering.HasChanges);
+        Assert.Contains("and bigger", steering.Said);
+    }
+
+    [Fact]
+    public void EarlyInstantSettleDrawingsAndPrivacy()
+    {
+        Assert.Equal("notepad", EarlyStart.App("open Notepad and"));
+        Assert.Equal("google chrome", EarlyStart.App("Hey Click, open google chrome then search"));
+        foreach (var said in new[] { "open Notepad", "quit Notepad and", "delete the file and open Notepad and" }) Assert.Null(EarlyStart.App(said));
+        Assert.Equal(1, EarlyStart.Pick("chrome", ["Chrome Remote Desktop", "Google Chrome"]));
+        Assert.Null(EarlyStart.Pick("code", ["Visual Studio Code", "QR Code"]));
+
+        Assert.Equal(2, InstantPlan.Parse("open Notepad and click File")!.Count);
+        Assert.Null(InstantPlan.Parse("open Notepad and write a poem"));
+        Assert.Null(InstantPlan.Parse("click File"));
+
+        var second = new Scaling(1000, 500, 500, 250) { OriginX = -1000, OriginY = 100 };
+        Assert.Equal((-900, 150), second.ToScreen(50, 25));
+        Assert.Equal(-1, second.ToScreen(9999, 0).X);
+
+        var settle = new ScreenSettle([10, 10]);
+        Assert.False(settle.IsReady([10, 10], 0.05, 0.15));
+        Assert.False(settle.IsReady([90, 10], 0.1, 0.15));
+        Assert.True(settle.IsReady([90, 10], 0.12, 0.15));
+        Assert.True(settle.IsReady([1, 1], 0.7, 0.15));
+
+        var drawn = ScreenDrawing.Parse((JsonObject)JsonNode.Parse("""{"shapes":[{"kind":"circle","x":50,"y":25,"width":10,"height":10},{"kind":"virus","x":1,"y":1},{"kind":"note","x":1,"y":1}]}""")!, second)!;
+        Assert.Equal(new ScreenDrawing("circle", -900, 150, 20, 20, ""), Assert.Single(drawn));
+        Assert.True(ScreenDrawing.IsClear("Clear the drawings."));
+        Assert.False(ScreenDrawing.IsClear("delete all notes"));
+
+        var apps = PrivacyRules.List(PrivacyRules.Usual);
+        Assert.True(PrivacyRules.IsPrivate("1Password 7", "", apps, []));
+        Assert.False(PrivacyRules.IsPrivate("notepad", "Passwords", apps, []));
+        Assert.True(PrivacyRules.IsPrivate("chrome", "Example Bank - Sign in", [], ["example bank"]));
+        var hidden = new SeenWindow(new Box(0, 0, 50, 50), true, true);
+        var front = new SeenWindow(new Box(0, 0, 100, 100), false, true);
+        Assert.True(PrivacyRules.Covers(10, 10, [hidden, front]));
+        Assert.False(PrivacyRules.Covers(10, 10, [front, hidden]));
     }
 }

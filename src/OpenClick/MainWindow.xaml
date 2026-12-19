@@ -210,6 +210,13 @@
             <TextBlock Text="Seconds to answer" Margin="0,12,0,4"/>
             <ComboBox x:Name="Countdown" AutomationProperties.Name="Seconds to answer"/>
             <CheckBox x:Name="AllowControl" Content="Allow mouse and keyboard control" Foreground="White" Margin="0,12,0,0"/>
+            <TextBlock Text="How fast it acts" Margin="0,12,0,4"/>
+            <ComboBox x:Name="SpeedChoice" AutomationProperties.Name="How fast it acts"/>
+            <TextBlock Text="Private apps" Margin="0,12,0,4"/>
+            <TextBox x:Name="PrivateApps" AutomationProperties.Name="Private apps" TextWrapping="Wrap"/>
+            <TextBlock Text="Private window titles" Margin="0,12,0,4"/>
+            <TextBox x:Name="PrivateTitles" AutomationProperties.Name="Private window titles" TextWrapping="Wrap"/>
+            <TextBlock Style="{StaticResource Note}" Text="Separate with commas. These are blacked out in every screenshot, including the phone's, and the AI may not click or type in them."/>
             <TextBlock Text="Pointer tolerance" Margin="0,12,0,4"/>
             <ComboBox x:Name="PointerChoice" AutomationProperties.Name="Pointer tolerance"/>
             <TextBlock Style="{StaticResource Note}" Text="How far you can move the mouse before the task stops. Esc always stops it."/>

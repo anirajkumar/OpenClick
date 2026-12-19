@@ -14,6 +14,10 @@ public static class SafetyRules
     /// How far the pointer may travel before it counts as you taking over, in pixels at 100% scaling.
     public static int Tolerance(string name) => name switch { "sensitive" => 15, "assistive" => 150, _ => 40 };
 
+    /// A spoken "no" may decline an approval; a yes still has to be pressed.
+    public static bool IsNo(string said) => Regex.IsMatch(Regex.Replace(said.ToLowerInvariant(), "[^a-z]+", " ").Trim(),
+        @"^((hey click|ok|okay|please) )*(no|nope|don t|do not|no don t|no thanks)( (don t|thanks|thank you))*$");
+
     /// A control that sends, deletes, spends, agrees or changes an account.
     public static bool IsConsequential(string label) => Regex.IsMatch(label,
         @"\b(send|delete|remove|erase|discard|empty (the )?(recycle )?(bin|trash)|(move|send) to (the )?(recycle )?(bin|trash)|pay|buy|purchase|place (your |my |the )?(order|bid)|order now|checkout|donate|transfer|withdraw|publish|post|submit|confirm|book (now|it)|reserve|subscribe|unsubscribe|allow|authori[sz]e|approve|accept|agree|install|uninstall|reset|disable|turn off|deactivate|sign ?out|log ?out|merge|deploy)\b",
