@@ -34,19 +34,26 @@ public partial class MainWindow
         await Task.Delay(300);
     }
 
+    private string? lastSaid;   // for "type that"; never saved
+
+    /// Plain typing into whatever has the focus: no Enter, and nothing goes to the model.
+    private async Task TypeSaid(string words)
+    {
+        if (!settings.AllowControl) { Answer("To type for you, turn on mouse and keyboard control in Settings."); return; }
+        try
+        {
+            await GiveBackFocus();
+            await Desktop.TypeText(words.ReplaceLineEndings(" "), CancellationToken.None);
+            Answer("Typed.", speak: false);
+        }
+        catch (ToolException e) { Answer(e.Message); }
+    }
+
     /// True when the request was done here; false sends it on to the model.
     private async Task<bool> RunInstant(string task)
     {
         try
         {
-            if (Dictation.Text(task) is { } words)
-            {
-                if (!settings.AllowControl) return false;
-                await GiveBackFocus();
-                await Desktop.TypeText(words, CancellationToken.None);
-                Answer("Typed.", speak: false);
-                return true;
-            }
             if (WindowStep.Parse(task) is { } plan)
             {
                 if (!settings.AllowControl) return false;

@@ -110,7 +110,8 @@
 93. [ ] With hands-free on, say “stop listening”: the bar goes away and “Hey Click” brings it back. “Microphone off” (or the tray menu) turns the mic off, and “Hey Click” does nothing.
 94. [ ] Set a reminder a minute ahead: it disappears after the time chosen in Settings (20 s by default).
 95. [ ] “Sticky reminder to pay rent” and “set a sticky reminder to call Sam in 2 minutes”: each shows 📌 from when due until tapped or “got it”, also after a restart. “Close all reminders” closes all. Nothing shows while Guard mode is on.
-96. [ ] Uninstall from Settings > Apps removes it.
+96. [ ] With the cursor in Notepad or a chat box: “type hello there in this text box”, then say any sentence and “type that”. The words appear and Enter is not pressed. “Open Notepad and type hello” still goes to the AI.
+97. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

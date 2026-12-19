@@ -189,11 +189,25 @@ public record WindowStep(PlaceKind Kind, string Target, Slot? Slot)
 /// "Type …": everything after the word is typed as spoken into whatever has the focus.
 public static class Dictation
 {
-    public static string? Text(string raw)
+    private const string LeadIn = @"(?:(?:i (?:asked|told|want|need) you to|i said|can you|could you|would you|will you|please|now|and|so|just|also|ok(?:ay)?)\b[\s,]*)";
+    /// These need more than typing: going somewhere first, or a different job altogether.
+    private const string Elsewhere = @"^\s*(?:(?:please|now|and|can you|could you)\s+)*(?:open|go to|launch|switch|search|remind|set|show me|teach me|how (?:do|to|can))\b";
+
+    /// What to type for a sentence with "type" in it; previous is what was said just before.
+    public static string? Text(string raw, string? previous = null)
     {
-        var m = Regex.Match(raw, @"^\s*((please|now|and)\s+)?type\b[\s,:.]*", RegexOptions.IgnoreCase);
-        var text = m.Success ? raw[m.Length..].Trim() : "";
-        return text.Length == 0 ? null : text;
+        static Match Find(string pattern, string text) => Regex.Match(text, pattern, RegexOptions.IgnoreCase);
+        static string? Tidy(string text) => text.Trim() is { Length: > 0 } clean ? clean : null;
+        if (!Find(@"\btype[ds]?\b", raw).Success || Find(Elsewhere, raw).Success) return null;
+        // "type that": the words are the ones before it, or the ones you said a moment ago.
+        var back = Find(@"\btyped?\s+(?:that|this|it|the same|what i (?:just )?(?:said|dictated))(?:\s+(?:message|sentence|question|text))?(?=\s*$|\s*[.,?!]|\s+(?:here|there|in|into|inside|on|which|please|now|for me)\b)", raw);
+        if (back.Success) return Tidy(Regex.Replace(raw[..back.Index], @"\b" + LeadIn + "+$", "", RegexOptions.IgnoreCase)) ?? previous;
+        // "type …": what follows, without the "in this text box" that says where.
+        var start = Find(@"^\s*" + LeadIn + @"*type\b[\s,:.]*", raw);
+        if (start.Success)
+            return Tidy(Regex.Replace(raw[start.Length..], @"\s+(?:in|into|inside|on)\s+(?:this|the|that)\s+(?:[\w']+\s+){0,3}?(?:box|field|textbox|input)(?:\s+(?:button|box|field|area))?(?:\s+(?:on|of|in)\s+\w+)?[.!]?\s*$", "", RegexOptions.IgnoreCase));
+        // "type" anywhere else: the whole sentence.
+        return Tidy(raw);
     }
 }
 

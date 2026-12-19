@@ -611,6 +611,8 @@ public partial class MainWindow : Window
         if (BarModes.Parse(task) is { } shows) { Own(task); SetBar(shows); Answer(shows.Reply()); return; }
         if (GuardCommand.Parse(task) == GuardAsk.Stop) { Own(task); Answer("Welcome back. I wasn't in Guard mode, so I have nothing to report."); return; }
         if (SelfQuit.Matches(task)) { await Quit(); return; }
+        if (Dictation.Text(task, lastSaid) is { } words) { Own(task); power.Cancel(); pending = null; await TypeSaid(words); return; }
+        lastSaid = task;
         if (CameraShot.IsOpen && Camera.IsClose(task)) { Own(task); CameraShot.Close(); Answer("Camera closed."); return; }
         // "Is this the right one?" about the open WhatsApp chat.
         if (messages.Checking is { } toCheck)
@@ -790,7 +792,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { Unfinished.Clear(Settings.UnfinishedFile); interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { Unfinished.Clear(Settings.UnfinishedFile); interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); lastSaid = null; File.Delete(Settings.ModelsFile); earlier = ""; }
             Answer(said);
             return;
         }
