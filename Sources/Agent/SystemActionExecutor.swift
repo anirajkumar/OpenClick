@@ -34,7 +34,11 @@ enum SystemActionExecutor {
     private static func open(appAt url: URL) async throws {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        let wasRunning = NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+        let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+        // Until it is in front: at once for one already running, so switching apps costs no fixed wait.
+        for _ in 0..<50 where !app.isActive { try? await Task.sleep(nanoseconds: 20_000_000) }
+        if !wasRunning { try? await Task.sleep(nanoseconds: 300_000_000) }   // a new app is still drawing its window
     }
 
     private static func open(url: URL, with app: URL) async throws {

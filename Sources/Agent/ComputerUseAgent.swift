@@ -794,8 +794,9 @@ final class ComputerUseAgent: ObservableObject {
         let scaling = ScreenScaling(pointSize: size, imageSize: ScreenScaling.imageSize(for: size))
         do {
             // If our own window had focus, give it back to the app you were in first.
-            if NSApp.isActive { NSApp.deactivate() }
-            try await Task.sleep(nanoseconds: 450_000_000)
+            let ours = NSApp.isActive
+            if ours { NSApp.deactivate() }
+            try await Task.sleep(nanoseconds: ours ? 350_000_000 : 40_000_000)
             stepCount = 1
             append("Step 1: type your words")
             _ = try executor.perform(.type(text), scaling: scaling)
@@ -819,7 +820,7 @@ final class ComputerUseAgent: ObservableObject {
         do {
             append("Step 1: open Calculator")
             _ = try await SystemActionExecutor.perform(.openApp("Calculator"))
-            try await Task.sleep(nanoseconds: 700_000_000)
+            try await Task.sleep(nanoseconds: 150_000_000)
             for step in steps {
                 stepCount += 1
                 append("Step \(stepCount + 1): type \(step.joined())")
@@ -840,6 +841,12 @@ final class ComputerUseAgent: ObservableObject {
             speakFinal = true
             return false
         }
+    }
+
+    /// Opening an app already waits until it is in front; a page or anything else gets time to appear.
+    private static func pause(after action: SystemAction) -> UInt64 {
+        if case .openApp = action { return 100_000_000 }
+        return 450_000_000
     }
 
     /// Runs instant commands without the model. Returns false (before doing anything visible) to fall back to Claude.
@@ -879,7 +886,7 @@ final class ComputerUseAgent: ObservableObject {
                 // Let a launched app or page take focus before the next command.
                 if index < commands.count - 1 {
                     var pause: UInt64 = 150_000_000
-                    if case .system = command { pause = 450_000_000 }
+                    if case .system(let action) = command { pause = Self.pause(after: action) }
                     try await Task.sleep(nanoseconds: pause)
                 }
             }
@@ -930,12 +937,12 @@ final class ComputerUseAgent: ObservableObject {
                     what = Self.describe(action)
                     let reply = try await SystemActionExecutor.perform(action)
                     if reply.hasPrefix("No app named") { return rest() }
-                    try await Task.sleep(nanoseconds: 450_000_000)
+                    try await Task.sleep(nanoseconds: Self.pause(after: action))
                 }
                 done.append(what)
                 stepCount += 1
                 append("Step \(stepCount): \(what)")
-                try await Task.sleep(nanoseconds: 150_000_000)
+                try await Task.sleep(nanoseconds: 60_000_000)
             }
             speakFinal = false
             finalReply = "Done."

@@ -1097,11 +1097,11 @@ enum SpeechPause {
     static func beforeSending(_ command: String) -> TimeInterval {
         let last = command.lowercased().split(separator: " ").last.map(String.init) ?? ""
         if unfinished.contains(last) { return 4.5 }          // clearly mid-sentence
-        if TaskControl.parse(command) != nil { return 0.6 }  // "stop", "wait", "continue"
+        if TaskControl.parse(command) != nil { return 0.5 }  // "stop", "wait", "continue"
         if FastCommandParser.isFast(command) || RepeatRequest.matches(command) || LocalCommand.parse(command) != nil
-            || ClickCommand.target(command) != nil || TrendingCommand.destination(command, onX: true) != nil { return 0.8 }  // short, complete command
-        if let words = DictationCommand.text(from: command), words.split(separator: " ").count <= 2 { return 1.0 }
-        return 1.8
+            || ClickCommand.target(command) != nil || TrendingCommand.destination(command, onX: true) != nil { return 0.6 }  // short, complete command
+        if let words = DictationCommand.text(from: command), words.split(separator: " ").count <= 2 { return 0.8 }
+        return 1.4
     }
 }
 

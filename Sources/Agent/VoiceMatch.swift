@@ -4,16 +4,19 @@ import Foundation
 enum VoiceMatch {
     static let rate = 16_000
 
-    /// The last thing said in `samples`: from the end, skipping silence, back to a pause over 1.2 s.
-    static func utterance(_ samples: [Float]) -> [Float] {
+    /// The last thing said in `samples`: from the end, skipping silence, back to a pause over `pause` seconds.
+    /// A longer pause takes in the "Hey Click" before a command: more voice to judge by.
+    static func utterance(_ samples: [Float], pause: Double = 1.2) -> [Float] {
         let size = rate * 3 / 100   // 30 ms
         let frames = stride(from: 0, to: samples.count, by: size).map { samples[$0..<min($0 + size, samples.count)] }
         let levels = frames.map { frame in (frame.reduce(0) { $0 + $1 * $1 } / Float(frame.count)).squareRoot() }
-        let floor = max(0.006, (levels.max() ?? 0) * 0.12)
+        // Loudness is judged against the last few seconds only, as it is when learning: a cough ten
+        // seconds ago must not make your words count as silence.
+        let floor = max(0.006, (levels.suffix(133).max() ?? 0) * 0.12)
         var kept: [Int] = [], quiet = 0
         for index in frames.indices.reversed() {
             if levels[index] >= floor { kept.append(index); quiet = 0 } else if !kept.isEmpty { quiet += 1 }
-            if quiet > 40 || kept.count >= 10 * rate / size { break }
+            if quiet > Int(pause / 0.03) || kept.count >= 10 * rate / size { break }
         }
         // The soft sounds inside a word or between two words belong to it: "Hey Click" is two short
         // bursts, and without what lies between them there is too little to tell a voice by.
@@ -79,6 +82,10 @@ enum VoiceMatch {
 
     /// `cantCheck`: your voice was learned, but there is nothing usable to compare with right now.
     enum Verdict: Equatable { case you, unsure, someoneElse, cantCheck }
+
+    /// "Hey Click" alone is a fraction of a second, too little to tell two people apart. So it only has to
+    /// be not clearly someone else to wake; the command that follows is what must be your voice.
+    static func wakes(score: Float, limit: Float) -> Bool { score >= limit - 0.2 }
 
     /// Just under the line may be you through noise: ask, don't guess.
     static func verdict(score: Float, limit: Float) -> Verdict {

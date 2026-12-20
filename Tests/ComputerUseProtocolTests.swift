@@ -284,11 +284,11 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testSpeechPause() {
-        TestSupport.expectEqual(SpeechPause.beforeSending("open calculator"), 0.8)
-        TestSupport.expectEqual(SpeechPause.beforeSending("Type google.com"), 1.0)
+        TestSupport.expectEqual(SpeechPause.beforeSending("open calculator"), 0.6)
+        TestSupport.expectEqual(SpeechPause.beforeSending("Type google.com"), 0.8)
         TestSupport.expectEqual(SpeechPause.beforeSending("open calculator and"), 4.5)
         TestSupport.expectEqual(SpeechPause.beforeSending("multiply 25 by"), 4.5)
-        TestSupport.expectEqual(SpeechPause.beforeSending("calculate 25 times 48"), 1.8)
+        TestSupport.expectEqual(SpeechPause.beforeSending("calculate 25 times 48"), 1.4)
     }
 
     private static func testSpokenSum() {
@@ -914,6 +914,14 @@ enum ComputerUseProtocolTests {
         let last = VoiceMatch.utterance(loud + loud + quiet + loud + quiet)
         TestSupport.expect(abs(last.count - 16_000) < 1_000, "only the last thing said")
         TestSupport.expect(VoiceMatch.utterance(quiet).isEmpty, "silence")
+        // The command is judged together with the "Hey Click" before it, even after a two-second think.
+        let thought = [Float](repeating: 0, count: 32_000)
+        TestSupport.expect(abs(VoiceMatch.utterance(loud + thought + loud, pause: 4).count - 32_000) < 2_000, "wake phrase and command together")
+        TestSupport.expect(abs(VoiceMatch.utterance(loud + thought + loud).count - 16_000) < 1_000, "the command alone by default")
+        // A cough well before your words doesn't turn them into silence.
+        let cough = [Float](repeating: 0.9, count: 1_600), gentle = (0..<16_000).map { Float(sin(Double($0) * 0.2)) * 0.05 }
+        TestSupport.expect(abs(VoiceMatch.utterance(cough + [Float](repeating: 0, count: 96_000) + gentle).count - 16_000) < 1_000, "quiet voice after a cough")
+        TestSupport.expect(VoiceMatch.wakes(score: 0.37, limit: 0.55) && !VoiceMatch.wakes(score: 0.2, limit: 0.55), "waking is lenient, not open")
         // "Hey Click": two bursts of 0.09 s with a soft 0.15 s between them count as one phrase.
         let burst = [Float](repeating: 0.3, count: 1440), soft = [Float](repeating: 0.01, count: 2400)
         TestSupport.expect(abs(VoiceMatch.utterance(quiet + burst + soft + burst + quiet).count - (1440 * 2 + 2400)) <= 960, "one phrase, gap included")

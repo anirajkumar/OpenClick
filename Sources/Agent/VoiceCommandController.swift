@@ -486,7 +486,7 @@ final class VoiceCommandController: ObservableObject {
     }
 
     /// Guard mode takes messages from visitors, so anyone may talk then.
-    private func voice() -> VoiceMatch.Verdict { GuardControl.shared.armed ? .you : VoiceID.check(ring.recent()) }
+    private func voice(waking: Bool = false) -> VoiceMatch.Verdict { GuardControl.shared.armed ? .you : VoiceID.check(ring.recent(), waking: waking) }
 
     /// Acts only on your voice; when it can't tell, asks instead of guessing.
     private func ownerSpoke() -> Bool {
@@ -706,8 +706,8 @@ final class VoiceCommandController: ObservableObject {
             activate(code)
             return
         }
-        // Someone else's "Hey Click" doesn't wake it.
-        if best != nil && !awake, case let who = voice(), who != .you {
+        // A clearly different voice doesn't wake it; whether it acts is decided on the whole command.
+        if best != nil && !awake, case let who = voice(waking: true), who != .you {
             if who == .cantCheck { explainCantCheck() } else { ambient = "Not your voice" }
             ring.clear()
             beginTask()
