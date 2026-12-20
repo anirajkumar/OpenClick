@@ -18,7 +18,19 @@ public static class SpeechPause
         if (Steering.Parse(command) != null) return 0.5;     // "stop", "wait", "continue"
         if (FastCommand.Sequence(command) != null || WindowStep.Parse(command) != null || InstantPlan.ClickTarget(command) != null) return 0.6;
         if (Dictation.Text(command) is { } words && words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 2) return 0.8;
-        return 1.4;
+        return 1.8;   // shorter cut sentences in two at a breath
+    }
+}
+
+public static class SpokenReply
+{
+    /// The model sometimes thinks aloud about "the user" before it answers. Those paragraphs are notes to
+    /// itself, so they are neither shown nor read out; if that is all there is, the last one stays.
+    public static string ForUser(string text)
+    {
+        var parts = Regex.Split(text, @"\r?\n[ \t]*\r?\n").Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
+        var kept = parts.Where(p => !Regex.IsMatch(p, @"\bthe user(['’]s)?\b", RegexOptions.IgnoreCase)).ToList();
+        return string.Join("\n\n", kept.Count > 0 ? kept : parts.TakeLast(1));
     }
 }
 

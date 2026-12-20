@@ -881,7 +881,7 @@ public partial class MainWindow : Window
             if (photo != null && !Diagram.Matches(task))
             {
                 var about = context.Length > 0 ? "\n\nJust talked about: " + context : "";
-                reply = Protocol.ParseResponse(await Send(Camera.RequestBody(task + about + facts, frames!))).Text;
+                reply = SpokenReply.ForUser(Protocol.ParseResponse(await Send(Camera.RequestBody(task + about + facts, frames!))).Text);
                 cancel.Token.ThrowIfCancellationRequested();
                 if (reply.Length == 0) throw new ApiException("I couldn't make out the photo. Please try again.");
                 Keep(task, reply);   // the words are kept for follow-ups; the photo is not
@@ -1347,6 +1347,7 @@ public partial class MainWindow : Window
             finally { ending = false; }
             if (!use || held < TimeSpan.FromMilliseconds(400)) { hud.Clear(); return; }
             if (guarding) { takingMessage = false; hud.Clear(); Visitor(text); return; }
+            if (text.Length > 0) Trace("heard", text);   // on arrival, so nothing is dropped without a trace
             if (hands)
             {
                 if (text.Length == 0) return;
@@ -1363,7 +1364,6 @@ public partial class MainWindow : Window
                 hud.Say(Hint.Text, 4);
                 return;
             }
-            Trace("heard", text);
             hud.Clear();   // whatever Run says replaces "Listening…"
             if (dictated) { await TypeDictation(text); return; }
             await Run(text);

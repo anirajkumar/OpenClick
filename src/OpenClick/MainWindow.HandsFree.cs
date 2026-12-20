@@ -137,6 +137,7 @@ public partial class MainWindow
     {
         if (!waking || steering == null) return;
         StopWake();
+        Trace("heard", heard);
         if (Steering.Parse(heard) != null || SafetyRules.IsNo(heard)) { Steer(heard); return; }
         SystemSounds.Asterisk.Play();
         byButton = speech.AutoStop = true;

@@ -1234,7 +1234,7 @@ public class NothingHeardTests
     }
 
     [Theory]
-    [InlineData("calculate 25 times 48", 1.4)]
+    [InlineData("calculate 25 times 48", 1.8)]
     [InlineData("open calculator", 0.6)]
     [InlineData("Hey Click, open notepad", 0.6)]
     [InlineData("click File", 0.6)]
@@ -1252,5 +1252,14 @@ public class NothingHeardTests
         Assert.True(AppMatch.IsWindowOf("Calculator", "ApplicationFrameHost", "Calculator"));
         Assert.True(AppMatch.IsWindowOf("Notepad", "Notepad", "notes.txt - Notepad"));
         Assert.False(AppMatch.IsWindowOf("Word", "chrome", "Word games - Google Chrome"));
+    }
+
+    [Fact]
+    public void NotesToItselfAreHidden()
+    {
+        Assert.Equal("Done, I opened it.", SpokenReply.ForUser("The user wants Notepad.\n\nDone, I opened it."));
+        Assert.Equal("Here you go.\n\nAnything else?", SpokenReply.ForUser("Here you go.\r\n\r\nTHE USER'S list is long.\r\n\r\nAnything else?"));
+        Assert.Equal("The user asked again.", SpokenReply.ForUser("The user asked.\n\nThe user asked again."));
+        Assert.Equal("", SpokenReply.ForUser(""));
     }
 }

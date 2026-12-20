@@ -129,7 +129,8 @@
 112. [ ] Settings: try Deliberate and Fast action speed.
 113. [ ] Hands-free: short commands ("open Notepad", "stop") are sent quickly, and a normal sentence with a short breath in it is not cut off.
 114. [ ] Say "open Notepad and click File" with Notepad closed, then open: it is quick both times and the click lands.
-115. [ ] Uninstall from Settings > Apps removes it.
+115. [ ] The clock button at the top right of the activity box opens past conversations and does not cover any text.
+116. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -188,6 +188,7 @@ public partial class MainWindow
                 try
                 {
                     var heard = await hear(request.Body);
+                    if (heard.Length > 0) Trace("heard", heard);
                     if (heard.Length > 0) _ = Run(heard.Length > 1000 ? heard[..1000] : heard);
                     return Text(heard.Length > 0 ? "Heard: " + heard : "I didn't catch that.");
                 }

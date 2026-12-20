@@ -60,6 +60,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
             cancel.ThrowIfCancellationRequested();   // a reply that arrives after Esc must not act
             messages.Add((JsonNode)new JsonObject { ["role"] = "assistant", ["content"] = turn.Content });
             if (turn.StopReason == "refusal") return "The model declined this request.";
+            var words = SpokenReply.ForUser(turn.Text);   // shown and spoken without its notes to itself
             if (turn.ToolUses.Count == 0)
             {
                 if (nudges++ < 2 && UnfinishedReply.Matches(turn.Text))
@@ -76,9 +77,9 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                     messages.Add((JsonNode)Protocol.UserMessage(late + "\n\n[" + desktop.Context() + "]", capture.Base64Jpeg));
                     continue;
                 }
-                return turn.Text.Length > 0 ? turn.Text : "Done.";
+                return words.Length > 0 ? words : "Done.";
             }
-            if (turn.Text.Length > 0) log(turn.Text);
+            if (words.Length > 0) log(words);
             if (guard.IsStuck(turn.ToolUses, capture.Base64Jpeg)) return "I kept trying the same thing and nothing changed, so I stopped.";
 
             var results = new JsonArray();
@@ -125,7 +126,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                     else if (SystemAction.Names.Contains(use.Name))
                     {
                         var action = SystemAction.Parse(use.Name, use.Input);
-                        if (teach != null) await teach(i == 0 ? turn.Text : "", null, cancel);
+                        if (teach != null) await teach(i == 0 ? words : "", null, cancel);
                         log($"Step {step}: {use.Name.Replace('_', ' ')} {action.Target}".TrimEnd());
                         if (approveOpen != null && !await approveOpen(action, cancel)) throw new ToolException(SafetyRules.Refused);
                         note = await desktop.Perform(action, cancel);
@@ -135,7 +136,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
                     {
                         var action = ComputerAction.Parse(use.Name, use.Input);
                         if (teach != null && action.Name is not ("screenshot" or "wait" or "cursor_position"))
-                            await teach(i == 0 ? turn.Text : "", action.At is { } p ? planned.ToScreen(p.X, p.Y) : null, cancel);
+                            await teach(i == 0 ? words : "", action.At is { } p ? planned.ToScreen(p.X, p.Y) : null, cancel);
                         log($"Step {step}: {Describe(action)}");
                         note = "";
                         if (approve != null && !await approve(action, planned, cancel)) throw new ToolException(SafetyRules.Refused);

@@ -66,7 +66,7 @@
         <Grid>
           <TextBlock x:Name="EmptyLog" Style="{StaticResource Note}" TextAlignment="Center" VerticalAlignment="Center" Margin="12"
                      Text="Your conversation and actions appear here.&#x0a;Hold Right Ctrl to talk. Esc or moving the mouse stops."/>
-          <ScrollViewer x:Name="EarlierPanel" VerticalScrollBarVisibility="Hidden" Padding="12" Visibility="Collapsed">
+          <ScrollViewer x:Name="EarlierPanel" VerticalScrollBarVisibility="Hidden" Padding="12,12,44,12" Visibility="Collapsed">
             <StackPanel>
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="See all &amp; delete" Style="{StaticResource Chip}" Click="HistoryClicked"/>
@@ -75,9 +75,11 @@
               <StackPanel x:Name="EarlierRows"/>
             </StackPanel>
           </ScrollViewer>
-          <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Hidden" Padding="12">
+          <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Hidden" Padding="12,12,44,12">
             <StackPanel x:Name="Log" AutomationProperties.Name="Activity"/>
           </ScrollViewer>
+          <Button Content="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Style="{StaticResource Chip}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                  Margin="6" ToolTip="Past conversations" AutomationProperties.Name="Past conversations" Click="HistoryClicked"/>
         </Grid>
       </Border>
 
