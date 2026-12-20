@@ -116,6 +116,8 @@ public partial class MainWindow : Window
             Hint.Text = "Listening… " + text;
             // Like the Mac's tap to talk: a pause after you speak sends it.
             quiet.Stop();
+            // A visitor's message keeps the longer wait.
+            quiet.Interval = TimeSpan.FromSeconds(guarding ? 2 : SpeechPause.BeforeSending(text));
             quiet.Start();
         });
         quiet.Tick += (_, _) => _ = TalkEnd(true);

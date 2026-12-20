@@ -1232,4 +1232,25 @@ public class NothingHeardTests
         Assert.True(PrivacyRules.Covers(10, 10, [hidden, front]));
         Assert.False(PrivacyRules.Covers(10, 10, [front, hidden]));
     }
+
+    [Theory]
+    [InlineData("calculate 25 times 48", 1.4)]
+    [InlineData("open calculator", 0.6)]
+    [InlineData("Hey Click, open notepad", 0.6)]
+    [InlineData("click File", 0.6)]
+    [InlineData("stop", 0.5)]
+    [InlineData("wait", 0.5)]
+    [InlineData("Type google.com", 0.8)]
+    [InlineData("open calculator and", 4.5)]
+    [InlineData("multiply 25 by", 4.5)]
+    public void SpeechPauses(string said, double seconds) => Assert.Equal(seconds, SpeechPause.BeforeSending(said));
+
+    [Fact]
+    public void AppWindows()
+    {
+        Assert.True(AppMatch.IsWindowOf("Microsoft Edge", "msedge", "News - Microsoft\u200b Edge"));
+        Assert.True(AppMatch.IsWindowOf("Calculator", "ApplicationFrameHost", "Calculator"));
+        Assert.True(AppMatch.IsWindowOf("Notepad", "Notepad", "notes.txt - Notepad"));
+        Assert.False(AppMatch.IsWindowOf("Word", "chrome", "Word games - Google Chrome"));
+    }
 }

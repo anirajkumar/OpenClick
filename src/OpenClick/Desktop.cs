@@ -316,18 +316,42 @@ internal sealed class Desktop : IDesktop
 
     // MARK: apps
 
-    public Task<string> Perform(SystemAction action, CancellationToken cancel)
+    /// Is the named app's window the one in front?
+    public static bool InFront(string app)
+    {
+        var window = Native.GetForegroundWindow();
+        Native.GetWindowThreadProcessId(window, out var pid);
+        return window != IntPtr.Zero && AppMatch.IsWindowOf(app, ProcessName(pid), Title(window));
+    }
+
+    /// Returns once the app is in front: at once for one already there, so switching costs no fixed wait.
+    private static async Task Arrive(string app, bool wasRunning, CancellationToken cancel)
+    {
+        // A Windows app that is only starting can take seconds to show its window.
+        for (var i = 0; i < (wasRunning ? 50 : 250) && !InFront(app); i++) await Task.Delay(20, cancel);
+        if (!wasRunning) await Task.Delay(300, cancel);   // it is still drawing its window
+    }
+
+    private static bool IsRunning(string app) => Windowed().Any(p => AppMatch.IsWindowOf(app, p.ProcessName, p.MainWindowTitle));
+
+    public async Task<string> Perform(SystemAction action, CancellationToken cancel)
     {
         before = action.Name == "list_apps" ? null : Thumb();
         try
         {
-            return Task.FromResult(action.Name switch
+            if (action.Name == "open_app")
             {
-                "open_app" => OpenApp(action.Target),
+                var running = IsRunning(action.Target);
+                var (reply, name) = OpenApp(action.Target);
+                await Arrive(name, running, cancel);
+                return reply;
+            }
+            return action.Name switch
+            {
                 "quit_app" => QuitApp(action.Target),
                 "open_url" => OpenUrl(action.Target, action.App),
                 _ => "Running apps: " + string.Join(", ", Windowed().Where(p => !Private(p.MainWindowHandle)).Select(p => p.ProcessName).Distinct().Order()),
-            });
+            };
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or COMException or InvalidOperationException)
         {
@@ -369,20 +393,20 @@ internal sealed class Desktop : IDesktop
         catch (Exception e) when (e is System.Windows.Automation.ElementNotAvailableException or System.Windows.Automation.ElementNotEnabledException or InvalidOperationException or COMException) { return false; }
     }
 
-    private static string OpenApp(string name)
+    private static (string Reply, string Name) OpenApp(string name)
     {
         // Already opened while you were still saying it: don't open a second one.
         if (early is { } done && done.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && DateTime.UtcNow - done.At < TimeSpan.FromSeconds(30))
         {
             early = null;
-            return $"Opened {done.Name}.";
+            return ($"Opened {done.Name}.", done.Name);
         }
         var apps = InstalledApps();
         var match = apps.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (match.Path == null) match = apps.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Name.Length).FirstOrDefault();
         if (match.Path == null) throw new ToolException($"No app named {name} was found.");
         Process.Start("explorer.exe", $"\"shell:AppsFolder\\{match.Path}\"");
-        return $"Opened {match.Name}.";
+        return ($"Opened {match.Name}.", match.Name);
     }
 
     /// Everything the Start menu lists, Store apps included. Shell COM wants its own STA thread.

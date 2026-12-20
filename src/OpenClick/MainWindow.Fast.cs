@@ -95,7 +95,8 @@ public partial class MainWindow
                 said.Add(await new Desktop().Perform(new SystemAction(name, command.Value, command.App), CancellationToken.None));
                 break;
         }
-        await Task.Delay(150);
+        // Opening an app already waited until it was in front; a page gets time to appear.
+        await Task.Delay(command.Kind switch { FastKind.OpenApp => 100, FastKind.OpenUrl => 450, _ => 150 });
     }
 
     /// What was done on this PC before the model had to take over.
@@ -112,10 +113,9 @@ public partial class MainWindow
                 {
                     var before = Native.GetForegroundWindow();
                     await Fast(command, []);
-                    // A newly opened app needs a moment before its controls can be found.
-                    if (command.Kind is FastKind.OpenApp or FastKind.OpenUrl)
+                    // A page opens in the browser: wait for it to come forward.
+                    if (command.Kind == FastKind.OpenUrl)
                         for (var i = 0; i < 30 && Native.GetForegroundWindow() == before; i++) await Task.Delay(100);
-                    await Task.Delay(500);
                 }
                 else
                 {
@@ -163,7 +163,8 @@ public partial class MainWindow
                 break;
         }
         // ponytail: a window that opens in an already-front app is placed after a fixed wait.
-        if (step.Kind != PlaceKind.Current)
+        if (step.Kind == PlaceKind.App && Desktop.InFront(step.Target)) await Task.Delay(100);
+        else if (step.Kind != PlaceKind.Current)
         {
             for (var i = 0; i < 30 && Native.GetForegroundWindow() == before; i++) await Task.Delay(100);
             await Task.Delay(500);

@@ -127,7 +127,9 @@
 110. [ ] Two screens: work in an app on the second one; clicks land in the right place.
 111. [ ] Open a password manager (or add a word to Private window titles), then ask what is on screen and view the phone's screen: that window is black, and clicking in it is refused.
 112. [ ] Settings: try Deliberate and Fast action speed.
-113. [ ] Uninstall from Settings > Apps removes it.
+113. [ ] Hands-free: short commands ("open Notepad", "stop") are sent quickly, and a normal sentence with a short breath in it is not cut off.
+114. [ ] Say "open Notepad and click File" with Notepad closed, then open: it is quick both times and the click lands.
+115. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.
