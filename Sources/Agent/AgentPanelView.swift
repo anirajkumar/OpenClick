@@ -277,6 +277,7 @@ final class AgentWindowController {
             guard let self else { return }
             // Guarding: visitors can leave a message or ask to unlock, and nothing else.
             if GuardControl.shared.armed { GuardControl.shared.heard(WakeWord.strip(text)); return }
+            AppLog.write("heard", text)   // everything said to it, so nothing is dropped without a trace
             if case .start(let silent) = GuardCommand.parse(WakeWord.strip(text)) {
                 self.stopForGuard()
                 GuardControl.shared.start(silent: silent)
@@ -355,7 +356,6 @@ final class AgentWindowController {
                 return
             }
             // The words for a message asked for a moment ago.
-            AppLog.write("heard", text)
             var text = DirectMessage.heard(WakeWord.strip(text))
             if CameraShot.shared.isOpen, CameraRequest.isClose(text) {
                 CameraShot.shared.close()
@@ -529,8 +529,8 @@ final class AgentWindowController {
         }
         remote.status = { [weak self] in
             guard let agent = self?.agent else { return "" }
-            let head = agent.isRunning ? ActivityText.from(log: agent.log) : "Ready"
-            return ([head] + agent.log.suffix(6)).joined(separator: "\n")
+            let head = agent.isRunning ? ActivityText.from(log: agent.taskLog) : "Ready"
+            return ([head] + agent.taskLog.suffix(6)).joined(separator: "\n")
         }
         remote.startIfEnabled()
         voice.start()
@@ -820,6 +820,10 @@ struct AgentPanelView: View {
                 .animation(.spring(response: 0.4, dampingFraction: 0.8), value: agent.log.count)
             }
             .glassCard()
+            .overlay(alignment: .topTrailing) {
+                Button { HistoryWindow.open() } label: { Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)).padding(8) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Past conversations")
+            }
             .onChange(of: agent.log.count) { count in
                 if count > 0 { withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) } }
             }
@@ -851,7 +855,7 @@ struct AgentPanelView: View {
     private var statusText: String {
         switch agent.phase {
         case .idle: return "Ready"
-        case .running: return ActivityText.from(log: agent.log)
+        case .running: return ActivityText.from(log: agent.taskLog)
         case .finished: return "Finished"
         case .stopped(let reason): return reason
         case .failed(let message): return message

@@ -20,7 +20,11 @@ final class ComputerUseAgent: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var log: [String] = []
     /// After deleting history, so it doesn't stay on screen.
-    func clearLog() { log = []; lastTalk = nil }
+    func clearLog() { log = []; taskStart = 0; lastTalk = nil }
+    /// Where this task's lines begin: earlier ones stay so you can scroll back to them.
+    private var taskStart = 0
+    var taskLog: [String] { Array(log.dropFirst(taskStart)) }
+    private func newTask() { log = Array(log.suffix(200)); taskStart = log.count }
     /// The last request and answer, kept in memory for ten minutes so follow-ups make sense.
     private var lastTalk: (ask: String, reply: String, at: Date)?
     private var recentTalk: (ask: String, reply: String, at: Date)? {
@@ -130,7 +134,7 @@ final class ComputerUseAgent: ObservableObject {
             // So that follow-up questions know what is on screen.
             chatHistory = Array((chatHistory + [ComputerUseProtocol.userTextMessage(trimmedTask),
                 ["role": "assistant", "content": [["type": "text", "text": "I showed the saved 3D model of \(diagram.title). \(diagram.summary)"]]]]).suffix(8))
-            log = ["Task: \(trimmedTask)"]
+            newTask(); log.append("Task: \(trimmedTask)")
             currentTask = ""
             finalReply = diagram.summary
             speakFinal = true
@@ -150,7 +154,7 @@ final class ComputerUseAgent: ObservableObject {
                 UnfinishedTask.clear()
                 try? FileManager.default.removeItem(at: DiagramLibrary.defaultFile)
             }
-            log = ["Task: \(trimmedTask)"]
+            newTask(); log.append("Task: \(trimmedTask)")
             currentTask = ""
             finalReply = reply
             speakFinal = true
@@ -172,7 +176,7 @@ final class ComputerUseAgent: ObservableObject {
             return
         }
 
-        log = []
+        newTask()
         compactMemory(apiKey: apiKey)
         currentTask = trimmedTask
         if DictationCommand.text(from: trimmedTask) == nil { UnfinishedTask(task: trimmedTask, done: [], at: Date()).save() }
@@ -249,7 +253,7 @@ final class ComputerUseAgent: ObservableObject {
                 memory.save()
             }
         case .stopped(let reason):
-            if !currentTask.isEmpty { interrupted = (currentTask, log.filter { $0.hasPrefix("Step ") }) }
+            if !currentTask.isEmpty { interrupted = (currentTask, taskLog.filter { $0.hasPrefix("Step ") }) }
             append(reason)
         case .failed(let message):
             UnfinishedTask.clear()
@@ -322,7 +326,7 @@ final class ComputerUseAgent: ObservableObject {
                 let turn = try ComputerUseProtocol.parseResponse(data)
                 messages.append(["role": "assistant", "content": turn.assistantContent])
 
-                if !turn.text.isEmpty { append("Claude: \(turn.text)") }
+                if !turn.text.isEmpty { append("Claude: \(SpokenText.forUser(turn.text))") }
                 if turn.stopReason == "refusal" {
                     finish(.failed("Claude declined this request."))
                     return
@@ -339,7 +343,7 @@ final class ComputerUseAgent: ObservableObject {
                         messages.append(ComputerUseProtocol.userTextMessage("You haven't finished. Do that now with a tool call, then give the result."))
                         continue
                     }
-                    finalReply = turn.text
+                    finalReply = SpokenText.forUser(turn.text)
                     finish(.finished)
                     return
                 }
@@ -576,8 +580,8 @@ final class ComputerUseAgent: ObservableObject {
             guard !turn.text.isEmpty else { return false }
             messages.append(["role": "assistant", "content": [["type": "text", "text": turn.text]]])
             chatHistory = Array(messages.suffix(8))   // short memory so follow-ups work
-            append("Claude: \(turn.text)")
-            finalReply = turn.text
+            append("Claude: \(SpokenText.forUser(turn.text))")
+            finalReply = SpokenText.forUser(turn.text)
             finish(.finished)
             return true
         } catch is CancellationError {
@@ -1162,7 +1166,7 @@ final class ComputerUseAgent: ObservableObject {
         guard ticket.accepts(Self.current) else { return }
         log.append(line)
         if line.hasPrefix("Step "), !currentTask.isEmpty, !isDictation {
-            UnfinishedTask(task: currentTask, done: log.filter { $0.hasPrefix("Step ") }.suffix(15).map { $0 }, at: Date()).save()
+            UnfinishedTask(task: currentTask, done: taskLog.filter { $0.hasPrefix("Step ") }.suffix(15).map { $0 }, at: Date()).save()
         }
         AppLog.write("did", line)
     }

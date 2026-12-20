@@ -632,6 +632,14 @@ enum TalkMode: String, CaseIterable, Identifiable {
 }
 
 enum SpokenText {
+    /// The model sometimes thinks aloud about "the user" before it answers. Those paragraphs are
+    /// notes to itself, so they are neither shown nor read out; what it says to you stays.
+    static func forUser(_ text: String) -> String {
+        let parts = text.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let kept = parts.filter { $0.range(of: #"\bthe user(['’]s)?\b"#, options: [.regularExpression, .caseInsensitive]) == nil }
+        return (kept.isEmpty ? Array(parts.suffix(1)) : kept).joined(separator: "\n\n")
+    }
+
     /// Makes model text suitable to read aloud: no markdown or links, at most two sentences,
     /// and never longer than `limit` characters.
     /// The words said by now, so a one-line caption can follow the voice.
@@ -1101,7 +1109,7 @@ enum SpeechPause {
         if FastCommandParser.isFast(command) || RepeatRequest.matches(command) || LocalCommand.parse(command) != nil
             || ClickCommand.target(command) != nil || TrendingCommand.destination(command, onX: true) != nil { return 0.6 }  // short, complete command
         if let words = DictationCommand.text(from: command), words.split(separator: " ").count <= 2 { return 0.8 }
-        return 1.4
+        return 1.8   // shorter cut sentences in two at a breath
     }
 }
 

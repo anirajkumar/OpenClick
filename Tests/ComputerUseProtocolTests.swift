@@ -288,7 +288,10 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(SpeechPause.beforeSending("Type google.com"), 0.8)
         TestSupport.expectEqual(SpeechPause.beforeSending("open calculator and"), 4.5)
         TestSupport.expectEqual(SpeechPause.beforeSending("multiply 25 by"), 4.5)
-        TestSupport.expectEqual(SpeechPause.beforeSending("calculate 25 times 48"), 1.4)
+        TestSupport.expectEqual(SpeechPause.beforeSending("calculate 25 times 48"), 1.8)
+        TestSupport.expectEqual(SpokenText.forUser("The user's words look like a mishearing, so I'll ask.\n\nDo you want the Fire TV remote?"), "Do you want the Fire TV remote?")
+        TestSupport.expectEqual(SpokenText.forUser("Opened Notes."), "Opened Notes.")
+        TestSupport.expectEqual(SpokenText.forUser("The user asked for Notes."), "The user asked for Notes.")
     }
 
     private static func testSpokenSum() {

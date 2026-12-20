@@ -169,7 +169,7 @@ private struct StatusBulbView: View {
             return Look(text: voice.heard.isEmpty ? "Listening…" : "“\(voice.heard)”", color: Brand.orange, pulse: 1.4)
         }
         switch agent.phase {
-        case .running: return Look(text: ActivityText.from(log: agent.log), color: Brand.pink, pulse: 1.0)
+        case .running: return Look(text: ActivityText.from(log: agent.taskLog), color: Brand.pink, pulse: 1.0)
         case .finished: return Look(text: agent.finalReply.isEmpty ? "Done" : SpokenText.shorten(agent.finalReply, limit: 140), color: .green, pulse: 0)
         case .stopped(let r): return Look(text: r, color: .yellow, pulse: 0)
         case .failed(let m): return Look(text: m, color: .red, pulse: 0)
