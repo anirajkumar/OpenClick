@@ -112,4 +112,24 @@ public class QuitAndTickerTests
         Assert.Equal(100, Ticker.Offset(99, 100));
         Assert.Equal(0, Ticker.Offset(99, -5));
     }
+
+    private static List<FastCommand> Tabs(string? app, params string[] sites) => sites.Select(s => new FastCommand(FastKind.OpenUrl, "https://" + s, App: app)).ToList();
+
+    [Fact]
+    public void SeveralSitesInOneRequest()
+    {
+        string[] three = ["google.com", "facebook.com", "x.com"];
+        Assert.Equal(Tabs("google chrome", three), FastCommand.Sequence("Open Google Chrome with three tabs on one for google.com onewith facebook.com and onewithx.com"));
+        Assert.Equal(Tabs(null, three), FastCommand.Sequence("Hey Click, open google.com, facebook.com and x.com."));
+        Assert.Equal(Tabs("microsoft edge", "youtube.com", "mail.google.com"), FastCommand.Sequence("open youtube and gmail in edge"));
+        Assert.Equal(Tabs(null, three), FastCommand.Sequence("Add open new three new tabs one with google.com one with facebook.com onewithx.com"));
+        Assert.Equal("It was not one with x.com I said another one with x.com", FastCommand.SplitGlued("It was not one withx.com I said another onewithx.com"));
+        Assert.Equal("open three tabs, one with x.com and one for google.com", FastCommand.SplitGlued("open three tabs, onewithx.com andoneforgoogle.com"));
+        foreach (var whole in new[] { "open oneforall.com in a new tab", "Open three tabs, one with forbes.com" }) Assert.Equal(whole, FastCommand.SplitGlued(whole));
+        Assert.Null(FastCommand.SeveralSites("add google.com and x.com to my list"));
+        Assert.Equal("https://cornershop.com", FastCommand.Url("corner shop dot com"));
+        // More than opening them: for the AI, and never one long address.
+        foreach (var more in new[] { "open google.com and facebook.com and log in to both", "open google.com with my work account", "open the email from facebook.com about x.com" })
+            Assert.DoesNotContain(FastCommand.Sequence(more) ?? [], c => c.Kind == FastKind.OpenUrl);
+    }
 }

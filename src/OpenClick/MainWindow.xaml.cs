@@ -623,6 +623,7 @@ public partial class MainWindow : Window
 
     private async Task Run(string task)
     {
+        task = FastCommand.SplitGlued(task);   // every spoken, typed or phone command enters here
         if (!guarding && ScreenDrawing.IsClear(task)) { Drawings.Clear(); hud.Say("Cleared.", 2); return; }
         if (!guarding && running is { IsCancellationRequested: false }) { Steer(task); return; }
         // A task that was just stopped gets a moment to finish before the next one starts.

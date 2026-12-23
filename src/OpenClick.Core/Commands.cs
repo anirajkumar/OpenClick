@@ -47,9 +47,58 @@ public record FastCommand(FastKind Kind, string Value = "", int Times = 1, strin
     };
 
     /// Domain-like text ("irctc.co.in", "wp24x7 dot com") becomes a URL.
+    /// Words around site names that ask for nothing but opening them.
+    private static readonly HashSet<string> Linking = new(("a an the and then also with for on in to of at is as each every one two three four five six seven eight "
+        + "nine ten 1 2 3 4 5 6 7 8 9 10 first second third fourth last other another onewith new separate different tab tabs window browser website websites "
+        + "site sites open go load launch show add create make me my up please").Split(' '));
+
+    private static readonly (string Said, string App)[] Browsers =
+        [("google chrome", "google chrome"), ("microsoft edge", "microsoft edge"), ("chrome", "google chrome"), ("firefox", "firefox"), ("edge", "microsoft edge"), ("brave", "brave")];
+
+    /// Said quickly, "another one with x.com" is heard as "another onewithx.com". Split only when the sentence
+    /// is about several tabs or sites, so a real address such as oneforall.com stays whole.
+    public static string SplitGlued(string text)
+    {
+        if (!Regex.IsMatch(text, @"\b(tabs|another|websites|sites|one with|one for)\b|\bone with[a-z0-9-]+\.", RegexOptions.IgnoreCase)) return text;
+        var split = Regex.Replace(text, @"\b(and)?(?:one(with|for)|one (with))(?=[a-z0-9-]+\.[a-z])", "$1 one $2$3 ", RegexOptions.IgnoreCase);
+        return Regex.Replace(split, "  +", " ").Trim();
+    }
+
+    /// "Open Chrome with three tabs, one for google.com, one with facebook.com and one with x.com": each site
+    /// in turn, which gives each its own tab. Null when any word asks for something more.
+    public static List<FastCommand>? SeveralSites(string raw)
+    {
+        var t = SplitGlued(raw.ToLowerInvariant().Replace(" dot ", "."));
+        t = " " + string.Join(" ", new string(t.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' ? c : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w.Trim('.', '-'))) + " ";
+        foreach (var filler in Fillers)
+            while (t.StartsWith(" " + filler + " ", StringComparison.Ordinal)) t = t[(filler.Length + 1)..];
+        if (!Regex.IsMatch(t, "^ (open|go to|launch|load|show me) |^ (add|create|make) (.* )?tabs? ")) return null;
+        string? app = null;
+        foreach (var (said, name) in Browsers)
+        {
+            if (!t.Contains($" {said} ")) continue;
+            if (app != null) return null;   // two browsers: not simply a list
+            app = name;
+            t = t.Replace($" {said} ", " ");
+        }
+        var found = new List<string>();
+        foreach (var word in t.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (Linking.Contains(word)) continue;
+            var url = word.Contains('.') ? Url(word) : word == "google" ? "https://google.com" : Sites.TryGetValue(word, out var host) ? "https://" + host : null;
+            if (url == null) return null;
+            found.Add(url);
+        }
+        return found.Count is >= 2 and <= 10 ? found.Select(u => new FastCommand(FastKind.OpenUrl, u, App: app)).ToList() : null;
+    }
+
     public static string? Url(string text)
     {
-        var spoken = text.Replace(" dot ", ".").Replace(" ", "");
+        var words = text.Replace(" dot ", ".").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // A name heard as two or three words ("my shop.com") is joined; a sentence never is.
+        if (words.Length > 3 || words[..^Math.Min(1, words.Length)].Any(w => w.Contains('.') || Linking.Contains(w))) return null;
+        var spoken = string.Concat(words);
         return Regex.IsMatch(spoken, @"^[a-z0-9-]+(\.[a-z0-9-]+)+$") ? "https://" + spoken : null;
     }
 
@@ -100,6 +149,7 @@ public record FastCommand(FastKind Kind, string Value = "", int Times = 1, strin
     /// One command, or several joined by "and" / "then" (all must be instant commands).
     public static List<FastCommand>? Sequence(string raw)
     {
+        if (SeveralSites(raw) is { } sites) return sites;
         var parts = Regex.Split(raw.ToLowerInvariant(), " and then | then |, then | and |, ").Where(p => p.Length > 0).ToArray();
         if (parts.Length > 1)
         {
