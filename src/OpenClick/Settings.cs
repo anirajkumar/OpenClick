@@ -47,6 +47,8 @@ internal sealed class Settings
     public string MailAccounts { get; set; } = "";
     public bool GuidePoints { get; set; } = true;
     public bool AskFirst { get; set; } = true;
+    public bool EyeTracking { get; set; }
+    public static string GazeFile => InFolder("gaze.json");
     public string PrivateApps { get; set; } = PrivacyRules.Usual;
     public string PrivateTitles { get; set; } = "";
     public string Speed { get; set; } = "balanced";

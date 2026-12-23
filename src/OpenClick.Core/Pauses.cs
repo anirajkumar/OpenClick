@@ -15,6 +15,7 @@ public static class SpeechPause
         var command = Conversation.Command(said).Trim().TrimEnd('.', '!', '?');
         var last = command.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
         if (Unfinished.Contains(last)) return 4.5;           // clearly mid-sentence
+        if (GazePhrase.Parse(command) != null) return 0.6;
         if (Steering.Parse(command) != null) return 0.5;     // "stop", "wait", "continue"
         if (FastCommand.Sequence(command) != null || WindowStep.Parse(command) != null || InstantPlan.ClickTarget(command) != null) return 0.6;
         if (Dictation.Text(command) is { } words && words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 2) return 0.8;

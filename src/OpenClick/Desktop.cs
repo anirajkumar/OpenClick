@@ -62,6 +62,15 @@ internal sealed class Desktop : IDesktop
         return title.ToString();
     }
 
+    /// Is a private window showing at this point?
+    public static bool HidesPoint(int x, int y) => PrivacyRules.Covers(x, y, Windows());
+
+    public static bool FrontIs(string process)
+    {
+        Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var pid);
+        return ProcessName(pid).Equals(process, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool Private(IntPtr window)
     {
         Native.GetWindowThreadProcessId(window, out var pid);

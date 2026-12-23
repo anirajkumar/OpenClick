@@ -9,6 +9,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Controls;
 using OpenClick.Core;
@@ -261,6 +262,7 @@ public partial class MainWindow : Window
         PrivateApps.Text = settings.PrivateApps;
         PrivateTitles.Text = settings.PrivateTitles;
         AllowControl.IsChecked = settings.AllowControl;
+        EyeBox.IsChecked = settings.EyeTracking;
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
         BarChoice.ItemsSource = Enum.GetValues<BarMode>().Select(b => b.Title()).ToArray();
@@ -628,6 +630,7 @@ public partial class MainWindow : Window
         if (running != null) return;
         task = WakeWord.Strip(task);
         if (task.Length == 0) return;
+        if (settings.EyeTracking && GazePhrase.Parse(task) is { } gaze) { Own(task); _ = LookAndAct(gaze); return; }
         // While guarding, nothing but "unlock" is obeyed.
         if (guarding) { if (GuardCommand.Parse(task) == GuardAsk.Stop) Unlock(); return; }
         if (GuardCommand.Parse(task) is GuardAsk.Start or GuardAsk.StartSilent) { Own(task); _ = StartGuard(GuardCommand.Parse(task) == GuardAsk.StartSilent); return; }
@@ -1219,6 +1222,72 @@ public partial class MainWindow : Window
         if (speak) _ = Speak(reply, settings.Talk);
         asked = reply.TrimEnd().EndsWith('?');
         if (asked) ShowHome();   // it is asking you something
+    }
+
+    private IEyeSource? gazeEye;
+    private GazeModel? gazeModel;
+
+    private async void EyeClicked(object sender, RoutedEventArgs e)
+    {
+        if (EyeBox.IsChecked != true) { settings.EyeTracking = false; settings.Save(); gazeEye?.Dispose(); gazeEye = null; return; }
+        gazeEye = EyeSource.Create();
+        if (gazeEye == null)
+        {
+            EyeBox.IsChecked = false;
+            EyeNote.Text = "Needs a face-landmark model that isn't included in this version, so it can't be turned on yet.";
+            return;
+        }
+        try
+        {
+            await gazeEye.Start();
+            Hide();
+            var samples = await GazeCalibration.Run(gazeEye, CancellationToken.None);
+            var model = samples == null ? null : GazeModel.Learn(samples);
+            if (model == null || model.Error > GazeModel.LargestError)
+            {
+                EyeBox.IsChecked = false;
+                EyeNote.Text = samples == null ? "Calibration cancelled." : "I couldn't tell where you look well enough. Sit steady in good light and try again.";
+                return;
+            }
+            gazeModel = model;
+            Store.Write(Settings.GazeFile, model);
+            settings.EyeTracking = true;
+            settings.Save();
+            EyeNote.Text = $"On. Typically off by about {model.Error:0} pixels.";
+        }
+        catch (Exception ex) { EyeBox.IsChecked = false; EyeNote.Text = "The camera could not start: " + ex.Message; }
+        finally { gazeEye?.Dispose(); gazeEye = null; ShowSettings(); }
+    }
+
+    /// "Open this" / "click this": the camera was on since "Hey Click".
+    private async Task LookAndAct(GazeCommand command)
+    {
+        try
+        {
+            gazeModel ??= Store.Read<GazeModel>(Settings.GazeFile);
+            gazeEye ??= EyeSource.Create();
+            if (gazeModel == null || gazeEye == null) { Answer("Eye tracking isn't set up. Turn it on in Settings."); return; }
+            if (!settings.AllowControl) { Answer("Turn on mouse and keyboard control first."); return; }
+            await gazeEye.Start();
+            await Task.Delay(300);
+            var spot = GazeModel.Median(gazeEye.Recent(1.5).Select(f => gazeModel.Point(f)).OfType<GazePoint>().ToList());
+            if (gazeEye.Recent(1.5).Count < 3 || spot == null) { Answer("I can't see your eyes."); return; }
+            var things = await Task.Run(() => Gaze.Near(spot.Value, gazeModel.Reach));
+            if (GazeModel.Pick(spot.Value, things.Select(t => t.Frame).ToList(), gazeModel.Reach) is not { } index) { Answer("I couldn't find anything to press there."); return; }
+            var thing = things[index];
+            await GazeRing.Show(thing.Frame);
+            // The same rules as any click: Send, Delete and Pay ask first.
+            if (settings.AskFirst && SafetyRules.IsConsequential(thing.Name) && !await Ask($"Click “{(thing.Name.Length > 60 ? thing.Name[..60] : thing.Name)}”?", CancellationToken.None)) { Answer("Okay, not done."); return; }
+            if (thing.Pressable && !(command == GazeCommand.Open && thing.InExplorer)) ((InvokePattern)thing.Element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+            else
+            {
+                Native.SetCursorPos((int)(thing.Frame.X + thing.Frame.Width / 2), (int)(thing.Frame.Y + thing.Frame.Height / 2));
+                for (var i = 0; i < (command == GazeCommand.Open && thing.InExplorer ? 2 : 1); i++) { Desktop.Click(0x02, 0x04); await Task.Delay(60); }
+            }
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException or ApiException)
+        { Answer("I couldn't press that."); }
+        finally { gazeEye?.Dispose(); gazeEye = null; }
     }
 
     private Steering? steering;   // set while a task works the screen

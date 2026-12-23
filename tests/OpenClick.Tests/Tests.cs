@@ -1262,4 +1262,29 @@ public class NothingHeardTests
         Assert.Equal("The user asked again.", SpokenReply.ForUser("The user asked.\n\nThe user asked again."));
         Assert.Equal("", SpokenReply.ForUser(""));
     }
+
+    [Fact]
+    public void EyeTracking()
+    {
+        Assert.Equal(GazeCommand.Open, GazePhrase.Parse("Open this."));
+        Assert.Equal(GazeCommand.Click, GazePhrase.Parse("click on that button please"));
+        foreach (var said in new[] { "open this in Chrome", "open Notes", "what is this" }) Assert.Null(GazePhrase.Parse(said));
+        Assert.Equal(0.6, SpeechPause.BeforeSending("open this"));
+
+        static double[] Eyes(double x, double y, double j) => [x / 4000 + j, y / 3000 - j, (x - y) / 9000, 0.3];
+        var samples = new List<GazeSample>();
+        foreach (var x in new[] { 100.0, 700, 1300 }) foreach (var y in new[] { 80.0, 450, 820 }) foreach (var j in new[] { -0.002, 0, 0.002 })
+            samples.Add(new(Eyes(x, y, j), new(x, y)));
+        var model = GazeModel.Learn(samples)!;
+        var guess = model.Point(Eyes(400, 600, 0))!.Value;
+        Assert.True(Math.Sqrt(Math.Pow(guess.X - 400, 2) + Math.Pow(guess.Y - 600, 2)) < 60);
+        Assert.InRange(model.Error, 0.0001, 120);
+        Assert.Null(GazeModel.Learn(samples.Take(9).ToList()));
+        Assert.Null(model.Point([1]));
+        Assert.Equal(new GazePoint(2, 2), GazeModel.Median([new(1, 1), new(900, 900), new(2, 2)]));
+        var frames = new[] { new GazeBox(0, 0, 100, 40), new GazeBox(300, 0, 100, 40), new GazeBox(280, 0, 400, 400) };
+        Assert.Equal(0, GazeModel.Pick(new(120, 20), frames, 80));
+        Assert.Equal(1, GazeModel.Pick(new(350, 20), frames, 80));   // the smaller of two
+        Assert.Null(GazeModel.Pick(new(190, 300), frames, 60));
+    }
 }
