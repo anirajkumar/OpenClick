@@ -85,6 +85,9 @@ internal sealed class Desktop : IDesktop
         if (!EnumWindows((window, _) =>
         {
             if (!IsWindowVisible(window) || IsIconic(window)) return true;
+            // Our own windows are left out of the picture; one must never count as covering a private app behind it.
+            Native.GetWindowThreadProcessId(window, out var owner);
+            if (owner == (uint)Environment.ProcessId) return true;
             if (DwmGetWindowAttribute(window, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
             if (DwmGetWindowAttribute(window, 9, out Edges e, 16) != 0) return true;
             // Layered and click-through windows (overlays) don't hide what is behind them.
@@ -212,7 +215,9 @@ internal sealed class Desktop : IDesktop
                 var (down, up) = action.Name switch { "right_click" => (0x08u, 0x10u), "middle_click" => (0x20u, 0x40u), _ => (0x02u, 0x04u) };
                 var count = action.Name switch { "double_click" => 2, "triple_click" => 3, _ => 1 };
                 Pointer?.Invoke(true);
-                for (var i = 0; i < count; i++) { Mouse(down); Mouse(up); await Task.Delay(30, cancel); }
+                Overlay.StepAside();
+                try { for (var i = 0; i < count; i++) { Mouse(down); Mouse(up); await Task.Delay(30, cancel); } }
+                finally { Overlay.ComeBackSoon(); }
                 break;
             case "left_click_drag":
                 var from = scaling.ToScreen(action.From!.Value.X, action.From!.Value.Y);

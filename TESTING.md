@@ -132,7 +132,9 @@
 115. [ ] The clock button at the top right of the activity box opens past conversations and does not cover any text.
 116. [ ] Settings → Eye tracking: it says it needs a face model and stays off (no model is included in this version).
 117. [ ] Say "open Chrome with three tabs, one for google.com, one with facebook.com and one with x.com": three tabs open without the AI.
-118. [ ] Uninstall from Settings > Apps removes it.
+118. [ ] Ask "best Indian restaurant in <your city>" then "directions to it": Maps opens with the place and route. Ask for a 3-star hotel for a date: Booking.com opens with filters and the AI stops before reserving.
+119. [ ] Say "yes" after OpenClick asks a question: it carries on instead of saying it is not waiting. While it works, the bar does not block its clicks, and Esc still stops it.
+120. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

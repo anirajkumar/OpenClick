@@ -24,8 +24,7 @@ public partial class MainWindow : Window
     private readonly Speech speech = new();
     private CancellationTokenSource? running;
     private string stopReason = "Stopped.";
-    private string earlier = "";
-    private DateTime earlierAt;
+    private readonly List<FollowUp.Talk> talks = [];   // in memory only
     private Task listening = Task.CompletedTask;
     private DateTime talkStart;
     private readonly Voice voice = new();
@@ -793,7 +792,7 @@ public partial class MainWindow : Window
         }
         power.Cancel();   // anything else withdraws a waiting shut down
         // A stray "yes go ahead" with nothing asked: no screenshot, no AI.
-        if (!asked && PowerGate.Read(task, null) == PowerAnswer.Yes)
+        if (!asked && !FollowUp.IsAsking(talks.LastOrDefault(), DateTime.Now) && PowerGate.Read(task, null) == PowerAnswer.Yes)
         {
             Answer("I'm not waiting on anything. Tell me what to do.");
             return;
@@ -823,7 +822,7 @@ public partial class MainWindow : Window
         if (memory.Command(task) is { } said)
         {
             Store.Write(Settings.MemoryFile, memory);
-            if (said == "I've forgotten everything.") { Unfinished.Clear(Settings.UnfinishedFile); interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); lastSaid = null; File.Delete(Settings.ModelsFile); earlier = ""; }
+            if (said == "I've forgotten everything.") { Unfinished.Clear(Settings.UnfinishedFile); interrupted = null; lesson = null; pending = null; watcher.Clear(); messages.Forget(); Messages.ForgetNames(); wrongChat = null; AppLog.Delete(Settings.LogFile); lastSaid = null; File.Delete(Settings.ModelsFile); talks.Clear(); }
             Answer(said);
             return;
         }
@@ -867,8 +866,8 @@ public partial class MainWindow : Window
             var client = new ModelClient(current) { Used = Count };
             void Progress(string line) => Later(() => { if (line.StartsWith("Step ")) { done_.Add(line); if (acting && !keepOffDisk) new Unfinished(task, done_, DateTime.Now).Save(Settings.UnfinishedFile); } Trace("did", line); Note(line); if (!cancel.IsCancellationRequested) hud.Say(line + "  ·  Esc to stop"); });
             Task<string> Send(string body) => client.Send(body, Progress, cancel.Token);
-            var context = DateTime.Now - earlierAt < TimeSpan.FromMinutes(10) ? earlier : "";
-            if (context.Length > 0 && settings.Talk == TalkMode.Talkative && FollowUp.Matches(task)) _ = Speak("I see, let me look.", settings.Talk);
+            var context = FollowUp.Note(talks, DateTime.Now);
+            if (talks.Count > 0 && DateTime.Now - talks[^1].At < TimeSpan.FromMinutes(10) && settings.Talk == TalkMode.Talkative && FollowUp.Matches(task)) _ = Speak("I see, let me look.", settings.Talk);
             var facts = memory.Context(settings.RememberRecent);
             if (facts.Length > 0) facts = "\n\n" + facts;
 
@@ -1214,7 +1213,7 @@ public partial class MainWindow : Window
         catch (Exception e) { Answer("Windows would not do that: " + e.Message); }
     }
 
-    private void Keep(string task, string reply) => (earlier, earlierAt) = (FollowUp.Note(task, reply), DateTime.Now);
+    private void Keep(string task, string reply) { talks.Add(new(task, reply, DateTime.Now)); if (talks.Count > 5) talks.RemoveAt(0); }
 
     private void Answer(string reply, bool speak = true)
     {

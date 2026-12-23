@@ -1,5 +1,6 @@
 // Click-through windows over the screen: the walkthrough and the mascot that rides beside the pointer.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,10 +26,31 @@ internal static class Overlay
     };
 
     /// A window you can click that never takes the keyboard and is left out of screenshots; pass: clicks go through it too.
+    private static readonly HashSet<IntPtr> Clickable = [];
+    private static int aside;
+
+    /// The AI can't see our clickable windows, so its clicks go through them, for the moment of the click only.
+    public static void StepAside()
+    {
+        aside++;
+        foreach (var handle in Clickable.ToList()) Native.SetWindowLongPtr(handle, -20, Native.GetWindowLongPtr(handle, -20) | 0x20);
+    }
+
+    public static void ComeBack()
+    {
+        if (--aside > 0) return;
+        aside = 0;
+        foreach (var handle in Clickable.ToList()) Native.SetWindowLongPtr(handle, -20, (nint)((long)Native.GetWindowLongPtr(handle, -20) & ~0x20L));
+    }
+
+    /// The click is delivered a moment after it is posted.
+    public static async void ComeBackSoon() { await Task.Delay(300); ComeBack(); }
+
     public static void Float(Window window, bool pass)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (handle == IntPtr.Zero) return;
+        if (pass) Clickable.Remove(handle); else Clickable.Add(handle);
         const int extendedStyle = -20;
         var style = (long)Native.GetWindowLongPtr(handle, extendedStyle) | 0x08000000 | 0x80;
         Native.SetWindowLongPtr(handle, extendedStyle, (nint)(pass ? style | 0x20 : style & ~0x20L));

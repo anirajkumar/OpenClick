@@ -55,7 +55,7 @@ public partial class MainWindow
             memory.ForgetRecent(gone.Select(t => t.Ask).OfType<string>());
             Store.Write(Settings.MemoryFile, memory);
         }
-        earlier = "";
+        talks.Clear();
         Log.Children.Clear();
         ShowEarlier();
     });

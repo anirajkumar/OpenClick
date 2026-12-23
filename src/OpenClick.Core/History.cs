@@ -72,7 +72,23 @@ public static class FollowUp
 
     private static string Cut(string s, int length) => s.Length > length ? s[..length] : s;
 
-    public static string Note(string ask, string reply) =>
-        $"the user asked \"{Cut(ask, 300)}\" and you answered \"{Cut(reply, 600)}\". What they say now is very likely a follow-up to that, " +
-        "possibly misheard: if it can be, carry that task on (look at the screen again and give the result) instead of asking what they mean.";
+    public record Talk(string Ask, string Reply, DateTime At);
+
+    /// The last few exchanges of the past hour, so that "find a restaurant" after a hotel in Goa means in Goa.
+    public static string Note(IReadOnlyList<Talk> talks, DateTime now)
+    {
+        var recent = talks.Where(t => (now - t.At).TotalSeconds < 3600).TakeLast(5).ToList();
+        if (recent.Count == 0) return "";
+        var text = "Earlier in this conversation, oldest first (background, not tasks to do again):\n"
+            + string.Join("\n", recent.Select(t => $"- They asked \"{Cut(t.Ask, 300)}\" and you answered \"{Cut(t.Reply, 600)}\"."))
+            + "\nWhen what they say now leaves out the city or place, the dates or the people, use those from the latest exchange "
+            + "that has them, without asking. Whatever they do name now wins, and so does \"near me\".";
+        if ((now - recent[^1].At).TotalSeconds < 600)
+            text += " What they say now may also answer or follow up the last exchange, possibly misheard: if so, carry that on "
+                + "(look at the screen again and give the result) instead of asking what they mean.";
+        return text;
+    }
+
+    /// Did the last answer ask something that a plain "yes" replies to?
+    public static bool IsAsking(Talk? last, DateTime now) => last != null && (now - last.At).TotalSeconds < 600 && last.Reply.Contains('?');
 }

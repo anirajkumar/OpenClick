@@ -132,4 +132,29 @@ public class QuitAndTickerTests
         foreach (var more in new[] { "open google.com and facebook.com and log in to both", "open google.com with my work account", "open the email from facebook.com about x.com" })
             Assert.DoesNotContain(FastCommand.Sequence(more) ?? [], c => c.Kind == FastKind.OpenUrl);
     }
+
+    [Fact]
+    public void EverydayErrandsAndContext()
+    {
+        foreach (var errand in new[] { "What is the best Indian restaurant in Springfield?", "Give me directions to the railway station", "Recommend a good hotel in Goa under 5000",
+            "Find me the best Indian restaurant in Springfield as per the overall rating on Google Map and show me the map directions to it",
+            "Book me a room for 2 adults at a 3 star hotel in Springfield for 29th December, under 3000 rupees per day budget",
+            "Go to a Wikipedia page and click on links until you reach the Elon Musk page" })
+            Assert.Null(FastCommand.Sequence(errand));
+        var christmas = new DateTime(2026, 12, 25, 9, 0, 0);
+        Assert.Contains("Friday, December 25, 2026", Protocol.For(christmas));
+        Assert.Contains("maps/dir/?api=1&destination=", Protocol.SystemPrompt);
+        Assert.Contains("booking.com/searchresults.html", Protocol.SystemPrompt);
+
+        FollowUp.Talk Talk(string ask, string reply, int secondsAgo) => new(ask, reply, christmas.AddSeconds(-secondsAgo));
+        var trip = new[] { Talk("too old", "Done.", 4000), Talk("hotels in Springfield", "Shall I book it?", 1200), Talk("open notes", "Done.", 60) };
+        var note = FollowUp.Note(trip, christmas);
+        Assert.True(note.Contains("hotels in Springfield") && note.Contains("open notes") && !note.Contains("too old") && note.Contains("leaves out the city"));
+        Assert.Equal("", FollowUp.Note([], christmas));
+        Assert.False(FollowUp.IsAsking(trip[2], christmas));
+        Assert.False(FollowUp.IsAsking(trip[1], christmas));
+        Assert.True(FollowUp.IsAsking(Talk("book it", "Shall I go ahead?", 30), christmas));
+        var memory = new Memory { Recent = [new("old plan", "ok", "2026-01-01")] };
+        Assert.StartsWith("Today is 2026-01-02.", memory.ToCompact("2026-01-02"));
+    }
 }

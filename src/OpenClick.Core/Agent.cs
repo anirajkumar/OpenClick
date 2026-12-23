@@ -32,7 +32,7 @@ public class Agent(IDesktop desktop, Func<string, CancellationToken, Task<string
     public async Task<string> Run(string task, string earlier, CancellationToken cancel)
     {
         var capture = desktop.Capture();
-        var text = $"{task}\n\n[{desktop.Context()}]" + (earlier.Length > 0 ? $"\n\n[Just before this: {earlier}]" : "");
+        var text = $"{task}\n\n[{desktop.Context()}]" + (earlier.Length > 0 ? $"\n\n[{earlier}]" : "");
         var messages = new JsonArray(Protocol.UserMessage(text, capture.Base64Jpeg));
         var guard = new RepeatGuard();
         var step = 0;
