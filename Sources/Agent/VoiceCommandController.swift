@@ -486,15 +486,22 @@ final class VoiceCommandController: ObservableObject {
     }
 
     /// Guard mode takes messages from visitors, so anyone may talk then.
-    private func voice(waking: Bool = false) -> VoiceMatch.Verdict { GuardControl.shared.armed ? .you : VoiceID.check(ring.recent(), waking: waking) }
+    private func voice(waking: Bool = false) -> VoiceMatch.Verdict {
+        GuardControl.shared.armed ? .you : VoiceID.check(ring.recent(), waking: waking, following: recognised)
+    }
+
+    /// You were recognised since the last "Hey Click".
+    private var recognised = false
+    /// Why the last thing said was not done. Shown, because in Silent mode nothing is spoken.
+    @Published private(set) var notice = ""
 
     /// Acts only on your voice; when it can't tell, asks instead of guessing.
     private func ownerSpoke() -> Bool {
         switch voice() {
-        case .you: return true
-        case .unsure: Speaker.shared.say("Sorry, say that again?")
-        case .someoneElse: ambient = "Not your voice"
-        case .cantCheck: explainCantCheck()
+        case .you: recognised = true; return true
+        case .unsure: notice = "I wasn't sure that was you. Say it again."; Speaker.shared.say("Sorry, say that again?")
+        case .someoneElse: ambient = "Not your voice"; notice = "That didn't sound like you, so I left it."
+        case .cantCheck: explainCantCheck(); notice = ambient
         }
         return false
     }
@@ -598,7 +605,8 @@ final class VoiceCommandController: ObservableObject {
     /// until you say "stop listening".
     private func resetCommand(keepAwake: Bool = false) {
         silenceTimer?.invalidate(); silenceTimer = nil
-        if !keepAwake { awake = false; stopCapturing() }
+        if !keepAwake { awake = false; recognised = false; stopCapturing() }
+        notice = ""
         command = ""
         heard = ""
         ambient = ""
@@ -734,6 +742,7 @@ final class VoiceCommandController: ObservableObject {
             let tail = String(text.dropFirst(offset)).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             command = tail
             heard = tail
+            notice = ""
             silenceTimer?.invalidate()
             armSilenceTimer(tail.isEmpty)
             startEarly(tail) { self.voice() == .you }
@@ -743,6 +752,7 @@ final class VoiceCommandController: ObservableObject {
             let t = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             command = t
             heard = t
+            if !t.isEmpty { notice = "" }
             armSilenceTimer(t.isEmpty)
             startEarly(t) { self.voice() == .you }
             if final { taskEnded() }

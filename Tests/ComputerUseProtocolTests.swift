@@ -75,6 +75,7 @@ enum ComputerUseProtocolTests {
         testDictation()
         testSpokenSum()
         testSpeechPause()
+        testEyeTracking()
         testActivityText()
         testCloudSpeech()
     }
@@ -283,7 +284,30 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(ActivityText.from(log: ["Step 3: open Notes"]), "Opening Notes…")
     }
 
+    private static func testEyeTracking() {
+        TestSupport.expect(GazeCommand.parse("Open this.") == .open && GazeCommand.parse("click on that button please") == .click, "looked at")
+        TestSupport.expect(GazeCommand.parse("open this in Chrome") == nil && GazeCommand.parse("open Notes") == nil
+            && GazeCommand.parse("what is this") == nil, "for the AI, not the eyes")
+        // A made-up head whose numbers move with the dot it looks at, plus one that never changes.
+        func eyes(_ p: CGPoint, _ jitter: Double) -> [Double] { [p.x / 4000 + jitter, p.y / 3000 - jitter, (p.x - p.y) / 9000, 0.3] }
+        var samples: [GazeModel.Sample] = []
+        for x in [100.0, 700, 1300] { for y in [80.0, 450, 820] { for j in [-0.002, 0, 0.002] {
+            samples.append((eyes(CGPoint(x: x, y: y), j), CGPoint(x: x, y: y))) } } }
+        let model = GazeModel.learn(samples)!
+        let guess = model.point(eyes(CGPoint(x: 400, y: 600), 0))!
+        TestSupport.expect(hypot(guess.x - 400, guess.y - 600) < 60, "close to the spot looked at")
+        TestSupport.expect(model.error > 0 && model.error < 120, "its own error is measured")
+        TestSupport.expect(GazeModel.learn(Array(samples.prefix(9))) == nil, "too few dots")
+        TestSupport.expect(model.point([1]) == nil, "numbers of another kind")
+        TestSupport.expectEqual(GazeModel.median([CGPoint(x: 1, y: 1), CGPoint(x: 900, y: 900), CGPoint(x: 2, y: 2)]), CGPoint(x: 2, y: 2))
+        let frames = [CGRect(x: 0, y: 0, width: 100, height: 40), CGRect(x: 300, y: 0, width: 100, height: 40), CGRect(x: 280, y: 0, width: 400, height: 400)]
+        TestSupport.expectEqual(GazeModel.pick(CGPoint(x: 120, y: 20), from: frames, reach: 80), 0)
+        TestSupport.expectEqual(GazeModel.pick(CGPoint(x: 350, y: 20), from: frames, reach: 80), 1)   // the smaller of two
+        TestSupport.expect(GazeModel.pick(CGPoint(x: 190, y: 300), from: frames, reach: 60) == nil, "nothing near enough")
+    }
+
     private static func testSpeechPause() {
+        TestSupport.expectEqual(SpeechPause.beforeSending("open this"), 0.6)
         TestSupport.expectEqual(SpeechPause.beforeSending("open calculator"), 0.6)
         TestSupport.expectEqual(SpeechPause.beforeSending("Type google.com"), 0.8)
         TestSupport.expectEqual(SpeechPause.beforeSending("open calculator and"), 4.5)
@@ -464,6 +488,23 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(FastCommandParser.parse("how are you") == nil, "chat must go to the model")
         TestSupport.expect(FastCommandParser.parse("click the bookmark and copy the hero text") == nil, "complex tasks go to the model")
         TestSupport.expect(FastCommandParser.site(for: "youtube") != nil, "known site shortcut")
+        func tabs(_ sites: [String], _ app: String?) -> [FastCommand] { sites.map { .system(.openURL(web("https://" + $0), app: app)) } }
+        let three = ["google.com", "facebook.com", "x.com"]
+        TestSupport.expectEqual(FastCommandParser.parseSequence("Open Google Chrome with three tabs on one for google.com onewith facebook.com and onewithx.com"), tabs(three, "google chrome"))
+        TestSupport.expectEqual(FastCommandParser.parseSequence("Hey Click, open google.com, facebook.com and x.com."), tabs(three, nil))
+        TestSupport.expectEqual(FastCommandParser.parseSequence("open youtube and gmail in safari"), tabs(["youtube.com", "mail.google.com"], "safari"))
+        TestSupport.expectEqual(FastCommandParser.parseSequence("Add open new three new tabs one with google.com one with facebook.com onewithx.com"), tabs(three, nil))
+        TestSupport.expectEqual(FastCommandParser.splitGlued("It was not one withx.com I said another onewithx.com"), "It was not one with x.com I said another one with x.com")
+        TestSupport.expectEqual(FastCommandParser.splitGlued("open three tabs, onewithx.com andoneforgoogle.com"), "open three tabs, one with x.com and one for google.com")
+        for whole in ["open oneforall.com in a new tab", "Open three tabs, one with forbes.com"] { TestSupport.expectEqual(FastCommandParser.splitGlued(whole), whole) }
+        TestSupport.expect(FastCommandParser.severalSites("add google.com and x.com to my list") == nil, "adding is not opening")
+        TestSupport.expectEqual(FastCommandParser.url(for: "corner shop dot com"), web("https://cornershop.com"))
+        // More than opening them: for the AI, and never one long address.
+        for more in ["open google.com and facebook.com and log in to both", "open google.com with my work account", "open the email from facebook.com about x.com"] {
+            let made = FastCommandParser.parseSequence(more) ?? []
+            TestSupport.expect(!made.contains { if case .system(.openURL) = $0 { return true } else { return false } }, "not a list of sites: \(more)")
+        }
+        TestSupport.expect(FastCommandParser.url(for: "google.com and facebook.com") == nil, "a sentence is not an address")
     }
 
     private static func testQuestions() {
@@ -924,7 +965,7 @@ enum ComputerUseProtocolTests {
         // A cough well before your words doesn't turn them into silence.
         let cough = [Float](repeating: 0.9, count: 1_600), gentle = (0..<16_000).map { Float(sin(Double($0) * 0.2)) * 0.05 }
         TestSupport.expect(abs(VoiceMatch.utterance(cough + [Float](repeating: 0, count: 96_000) + gentle).count - 16_000) < 1_000, "quiet voice after a cough")
-        TestSupport.expect(VoiceMatch.wakes(score: 0.37, limit: 0.55) && !VoiceMatch.wakes(score: 0.2, limit: 0.55), "waking is lenient, not open")
+        TestSupport.expect(VoiceMatch.wakes(score: 0.31, limit: 0.42) && !VoiceMatch.wakes(score: 0.2, limit: 0.42), "waking is lenient, not open")
         // "Hey Click": two bursts of 0.09 s with a soft 0.15 s between them count as one phrase.
         let burst = [Float](repeating: 0.3, count: 1440), soft = [Float](repeating: 0.01, count: 2400)
         TestSupport.expect(abs(VoiceMatch.utterance(quiet + burst + soft + burst + quiet).count - (1440 * 2 + 2400)) <= 960, "one phrase, gap included")
@@ -933,13 +974,15 @@ enum ComputerUseProtocolTests {
         // Unit vectors at chosen angles stand in for voiceprints.
         func at(_ degrees: Float) -> [Float] { [cos(degrees * .pi / 180), sin(degrees * .pi / 180)] }
         let profile = VoiceMatch.Profile([at(0), at(20), at(40), at(90), at(100), at(110)])
-        let long = profile.judge(at(20), speechCount: 64_000), mid = profile.judge(at(20), speechCount: 32_000)
-        TestSupport.expect(long.score > long.limit && long.limit >= 0.45 && long.limit <= 0.62, "a sentence against your sentences")
-        TestSupport.expect(mid.limit < long.limit, "less speech gets a little more room")
+        let long = profile.judge(at(20), speechCount: 64_000)
+        TestSupport.expect(long.score > long.limit && long.limit == 0.42, "a sentence against your sentences")
+        // Real scores of the owner on a bad morning: every one must get through, and a stranger's usual score must not.
+        for score in [0.60, 0.52, 0.46] as [Float] { TestSupport.expect(VoiceMatch.verdict(score: score, limit: long.limit) == .you, "the owner gets in") }
+        TestSupport.expect(VoiceMatch.verdict(score: 0.2, limit: long.limit) == .someoneElse, "a stranger doesn't")
         let short = profile.judge(at(105), speechCount: 12_000)
-        TestSupport.expect(short.score > 0.99 && short.limit == 0.55, "a short phrase against your short readings")
+        TestSupport.expect(short.score > 0.99 && short.limit == 0.42, "a short phrase against your short readings")
         TestSupport.expect(profile.judge(at(200), speechCount: 12_000).score < 0.3, "someone else's short phrase")
-        TestSupport.expect(VoiceMatch.Profile([at(0), at(20), at(40)]).judge(at(20), speechCount: 12_000).limit < long.limit, "an older recording still works")
+        TestSupport.expect(VoiceMatch.Profile([at(0), at(20), at(40)]).judge(at(20), speechCount: 12_000).limit <= long.limit, "an older recording still works")
         var listen = VoiceMatch.Listen(least: 2, pause: 1)
         var states: [VoiceMatch.Listen.State] = []
         for tick in 0..<200 where states.last != .done {
@@ -1045,7 +1088,9 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(file.values()["claude"] == "made-up-key" && !files.fileExists(atPath: plain.path), "moved over")
         let raw = (try? Data(contentsOf: sealed)) ?? Data()
         TestSupport.expect(!raw.isEmpty && raw.range(of: Data("made-up-key".utf8)) == nil, "not readable on disk")
-        file.set("second", for: "other")
+        TestSupport.expect(file.set("second", for: "other") && file.set("second", for: "other"), "stored, and says so")
+        var shut = open(.refused)
+        TestSupport.expect(!shut.set("voice key", for: "voice") && shut.isLocked, "a key that can't be kept is not reported as kept")
         var again = open(.found(key))
         TestSupport.expect(again.values() == ["claude": "made-up-key", "other": "second"], "kept")
 

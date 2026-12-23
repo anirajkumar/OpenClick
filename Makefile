@@ -19,6 +19,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Diagram.swift \
 	Sources/Agent/ScreenTour.swift \
 	Sources/Agent/Steering.swift \
+	Sources/Agent/Gaze.swift \
 	Sources/Agent/DiagramLibrary.swift \
 	Sources/Agent/CameraRequest.swift \
 	Sources/Agent/SystemCommand.swift \

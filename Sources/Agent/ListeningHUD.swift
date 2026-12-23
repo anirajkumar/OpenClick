@@ -166,7 +166,7 @@ private struct StatusBulbView: View {
             return Look(text: "Paused · tap to resume", color: .gray, pulse: 0)
         }
         if !agent.isRunning && (voice.awake || voice.listening) {
-            return Look(text: voice.heard.isEmpty ? "Listening…" : "“\(voice.heard)”", color: Brand.orange, pulse: 1.4)
+            return Look(text: voice.heard.isEmpty ? (voice.notice.isEmpty ? "Listening…" : voice.notice) : "“\(voice.heard)”", color: Brand.orange, pulse: 1.4)
         }
         switch agent.phase {
         case .running: return Look(text: ActivityText.from(log: agent.taskLog), color: Brand.pink, pulse: 1.0)

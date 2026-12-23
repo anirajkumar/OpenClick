@@ -53,6 +53,10 @@ enum VoiceMatch {
     /// How alike counts as you is measured from them: a bit under what your own readings score against
     /// each other, within bounds, so it fits your voice, microphone and room.
     struct Profile {
+        /// The most ever asked of you. Your own commands score 0.46 to 0.75 depending on the day, the room and
+        /// how far away you sit; other voices mostly stay under 0.42. Asking more locks you out of your own Mac.
+        static let most: Float = 0.42
+
         let sentences: [[Float]], wake: [[Float]]
 
         init(_ prints: [[Float]]) {
@@ -72,11 +76,10 @@ enum VoiceMatch {
             if speechCount < VoiceMatch.rate * 3 / 2, wake.count > 1 {
                 let all = sentences + wake
                 let own = wake.indices.map { Self.best(wake[$0], Self.without(sentences.count + $0, all)) }.min() ?? 0
-                return (Self.best(heard, all), min(0.55, max(0.30, own - 0.12)))
+                return (Self.best(heard, all), min(Self.most, max(0.30, own - 0.2)))
             }
             let own = sentences.count > 1 ? sentences.indices.map { Self.mean(sentences[$0], Self.without($0, sentences)) }.min() ?? 0 : 0.67
-            let long = min(0.62, max(0.45, own - 0.15))
-            return (Self.mean(heard, sentences), speechCount >= VoiceMatch.rate * 3 ? long : long - 0.07)
+            return (Self.mean(heard, sentences), min(Self.most, max(0.35, own - 0.2)))
         }
     }
 
@@ -85,7 +88,8 @@ enum VoiceMatch {
 
     /// "Hey Click" alone is a fraction of a second, too little to tell two people apart. So it only has to
     /// be not clearly someone else to wake; the command that follows is what must be your voice.
-    static func wakes(score: Float, limit: Float) -> Bool { score >= limit - 0.2 }
+    /// The same goes for a word or two said right after a command that was yours.
+    static func wakes(score: Float, limit: Float) -> Bool { score >= limit - 0.12 }
 
     /// Just under the line may be you through noise: ask, don't guess.
     static func verdict(score: Float, limit: Float) -> Verdict {

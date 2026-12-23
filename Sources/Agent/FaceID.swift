@@ -28,10 +28,7 @@ struct SecureNumbers {
     func save(_ numbers: [[Float]]) -> Bool {
         forget()   // also the files earlier builds wrote, and the old key
         let key = SymmetricKey(size: .bits256)
-        var item = keyQuery
-        item[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess,
+        guard AppSettingsStorage.save(key.withUnsafeBytes { Data($0) }.base64EncodedString(), account: service),
               let data = FaceVault.seal(numbers, key: key) else { return false }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Read back: what can't be loaded again is not learned.
@@ -41,17 +38,24 @@ struct SecureNumbers {
 
     func forget() {
         SecItemDelete(keyQuery as CFDictionary)
+        AppSettingsStorage.delete(account: service)
         for name in [file] + older {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
     }
 
+    /// The key lives in the encrypted settings, so macOS has one thing to ask about, not one for each file.
     private func key() -> SymmetricKey? {
+        if let saved = AppSettingsStorage.load(account: service) { return Data(base64Encoded: saved).map { SymmetricKey(data: $0) } }
+        // Refused just now: asking for another entry would only bring up a second question.
+        if AppSettingsStorage.isLocked { return nil }
+        // Earlier builds gave each file its own entry. Read it one last time and keep a copy where the others are.
         var query = keyQuery
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data else { return nil }
+        AppSettingsStorage.save(data.base64EncodedString(), account: service)
         return SymmetricKey(data: data)
     }
 }

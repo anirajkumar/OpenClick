@@ -87,6 +87,8 @@ Settings, "My voice", "Learn my voice": read three sentences, say "Hey Click" th
 
 If it can't tell whether it was you, it asks you to say it again. If your recording can't be used, "Hey Click" answers nobody until you learn your voice again or untick "Answer only to my voice". Say "no, I meant …" to fix the last request instead of repeating it.
 
+**Eye tracking (off by default).** Turn it on in Settings and look at nine dots once. Then say "Hey Click, open this" or "click this" while looking at something on your main screen. A ring shows what it picked. The camera is on from "Hey Click" until OpenClick goes back to sleep; pictures are turned into numbers on your Mac and are never saved or sent. A webcam is not precise, so it picks the nearest clickable thing and works best on larger ones. Send, Delete and Pay buttons still ask first.
+
 OpenClick also pauses while another app is using the microphone, such as during a call (macOS 14.2 or later).
 
 The voice model is `wespeaker_v2`: WeSpeaker's VoxCeleb ResNet34-LM, via [pyannote](https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM), converted and compressed for Core ML by [Fluid Inference](https://huggingface.co/FluidInference/speaker-diarization-coreml), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is included unchanged from their release.

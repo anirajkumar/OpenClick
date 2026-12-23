@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-/// API keys and the phone remote's secret, encrypted on disk with one key held in your Keychain:
+/// API keys, the phone remote's secret and the keys to your voice and face files, encrypted on disk with one key held in your Keychain:
 /// one item, so macOS has at most one thing to ask about.
 enum AppSettingsStorage {
     private static let lock = NSLock()
@@ -19,9 +19,11 @@ enum AppSettingsStorage {
     /// macOS refused the key this time: the saved values are still there, just not readable.
     static var isLocked: Bool { lock.lock(); defer { lock.unlock() }; return file.isLocked }
 
-    static func save(_ value: String, account: String) {
+    /// False when it could not be written: it then lasts only until you quit.
+    @discardableResult
+    static func save(_ value: String, account: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        file.set(value, for: account)
+        return file.set(value, for: account)
     }
 
     static func delete(account: String) {
@@ -89,12 +91,13 @@ struct SettingsFile {
         return read
     }
 
-    mutating func set(_ value: String?, for account: String) {
+    @discardableResult
+    mutating func set(_ value: String?, for account: String) -> Bool {
         var dict = values()
-        guard dict[account] != value else { return }
+        guard dict[account] != value else { return !isLocked }
         dict[account] = value
         cached = dict   // works until you quit, even if it can't be saved
-        if !isLocked { _ = write(dict) }
+        return !isLocked && write(dict)
     }
 
     private mutating func write(_ dict: [String: String]) -> Bool {

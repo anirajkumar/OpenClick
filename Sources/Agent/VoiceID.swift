@@ -42,7 +42,7 @@ enum VoiceID {
 
     /// Whether to act on what was just said. `samples` at 16 kHz. When it can't check, it says so
     /// rather than letting everyone in.
-    static func check(_ samples: [Float], waking: Bool = false) -> VoiceMatch.Verdict {
+    static func check(_ samples: [Float], waking: Bool = false, following: Bool = false) -> VoiceMatch.Verdict {
         guard enabled, isLearned else { return .you }
         guard !isBroken else { AppLog.write("did", "Voice check: the saved voice can't be used"); return .cantCheck }
         let speech = VoiceMatch.utterance(samples, pause: waking ? 1.2 : 4)
@@ -55,8 +55,9 @@ enum VoiceID {
             return .cantCheck
         }
         let (score, limit) = VoiceMatch.Profile(prints).judge(heard, speechCount: speech.count)
-        let verdict = waking ? (VoiceMatch.wakes(score: score, limit: limit) ? .you : .someoneElse) : VoiceMatch.verdict(score: score, limit: limit)
-        AppLog.write("did", String(format: "Voice check\(waking ? " (wake)" : ""): \(verdict), score %.2f, needed %.2f, %.1f s", score, limit,
+        let lenient = waking || (following && speech.count < VoiceMatch.rate * 3 / 2)
+        let verdict = lenient ? (VoiceMatch.wakes(score: score, limit: limit) ? .you : .someoneElse) : VoiceMatch.verdict(score: score, limit: limit)
+        AppLog.write("did", String(format: "Voice check\(waking ? " (wake)" : lenient ? " (follow-up)" : ""): \(verdict), score %.2f, needed %.2f, %.1f s", score, limit,
                                    Double(speech.count) / Double(VoiceMatch.rate)))
         return verdict
     }

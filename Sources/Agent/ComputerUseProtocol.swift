@@ -784,6 +784,7 @@ enum FastCommandParser {
 
     /// One command, or several joined by "and" / "then" (all must be instant commands).
     static func parseSequence(_ raw: String) -> [FastCommand]? {
+        if let sites = severalSites(raw) { return sites }
         var t = raw.lowercased()
         for sep in [" and then ", " then ", ", then ", " and ", ", "] { t = t.replacingOccurrences(of: sep, with: "|") }
         let parts = t.split(separator: "|").map(String.init)
@@ -800,9 +801,52 @@ enum FastCommandParser {
 
     /// Domain-like text ("irctc.co.in", "wp24x7 dot com") becomes a URL.
     static func url(for text: String) -> URL? {
-        let spoken = text.replacingOccurrences(of: " dot ", with: ".").replacingOccurrences(of: " ", with: "")
+        let words = text.replacingOccurrences(of: " dot ", with: ".").split(separator: " ").map(String.init)
+        // A name heard as two or three words ("my shop.com") is joined; a sentence never is.
+        guard words.count <= 3, words.dropLast().allSatisfy({ !$0.contains(".") && !linking.contains($0) }) else { return nil }
+        let spoken = words.joined()
         guard spoken.range(of: "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", options: .regularExpression) != nil else { return nil }
         return URL(string: "https://" + spoken)
+    }
+
+    /// Words around site names that ask for nothing but opening them.
+    private static let linking: Set<String> = Set(("a an the and then also with for on in to of at is as each every one two three four five six seven eight "
+        + "nine ten 1 2 3 4 5 6 7 8 9 10 first second third fourth last other another onewith new separate different tab tabs window browser website websites "
+        + "site sites open go load launch show add create make me my up please").split(separator: " ").map(String.init))
+
+    private static let browsers: [(said: String, app: String)] = [
+        ("google chrome", "google chrome"), ("microsoft edge", "microsoft edge"), ("chrome", "google chrome"), ("safari", "safari"),
+        ("firefox", "firefox"), ("edge", "microsoft edge"), ("brave", "brave browser")]
+
+    /// Said quickly, "another one with x.com" is heard as "another onewithx.com". Split only when the sentence
+    /// is about several tabs or sites, so a real address such as oneforall.com stays whole.
+    static func splitGlued(_ text: String) -> String {
+        guard text.range(of: "(?i)\\b(tabs|another|websites|sites|one with|one for)\\b|\\bone with[a-z0-9-]+\\.", options: .regularExpression) != nil else { return text }
+        return text.replacingOccurrences(of: "(?i)\\b(and)?(?:one(with|for)|one (with))(?=[a-z0-9-]+\\.[a-z])", with: "$1 one $2$3 ", options: .regularExpression)
+            .replacingOccurrences(of: "  +", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// "Open Chrome with three tabs, one for google.com, one with facebook.com and one with x.com": each
+    /// site in turn, which gives each its own tab. Nil when any word asks for something more.
+    static func severalSites(_ raw: String) -> [FastCommand]? {
+        var t = splitGlued(raw.lowercased().replacingOccurrences(of: " dot ", with: "."))
+        t = " " + String(t.map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" ? $0 : " " })
+            .split(separator: " ").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".-")) }.joined(separator: " ") + " "
+        for filler in fillers { while t.hasPrefix(" " + filler + " ") { t = String(t.dropFirst(filler.count + 1)) } }
+        guard t.range(of: "^ (open|go to|launch|load|show me) |^ (add|create|make) (.* )?tabs? ", options: .regularExpression) != nil else { return nil }
+        var app: String?
+        for browser in browsers where t.contains(" \(browser.said) ") {
+            guard app == nil else { return nil }   // two browsers: not simply a list
+            app = browser.app
+            t = t.replacingOccurrences(of: " \(browser.said) ", with: " ")
+        }
+        var found: [URL] = []
+        for word in t.split(separator: " ").map(String.init) {
+            if linking.contains(word) { continue }
+            guard let url = word.contains(".") ? url(for: word) : word == "google" ? URL(string: "https://google.com") : site(for: word) else { return nil }
+            found.append(url)
+        }
+        return (2...10).contains(found.count) ? found.map { .system(.openURL($0, app: app)) } : nil
     }
 
     static func site(for name: String) -> URL? { sites[name].flatMap { URL(string: "https://" + $0) } }
@@ -1106,7 +1150,7 @@ enum SpeechPause {
         let last = command.lowercased().split(separator: " ").last.map(String.init) ?? ""
         if unfinished.contains(last) { return 4.5 }          // clearly mid-sentence
         if TaskControl.parse(command) != nil { return 0.5 }  // "stop", "wait", "continue"
-        if FastCommandParser.isFast(command) || RepeatRequest.matches(command) || LocalCommand.parse(command) != nil
+        if FastCommandParser.isFast(command) || RepeatRequest.matches(command) || LocalCommand.parse(command) != nil || GazeCommand.parse(command) != nil
             || ClickCommand.target(command) != nil || TrendingCommand.destination(command, onX: true) != nil { return 0.6 }  // short, complete command
         if let words = DictationCommand.text(from: command), words.split(separator: " ").count <= 2 { return 0.8 }
         return 1.8   // shorter cut sentences in two at a breath

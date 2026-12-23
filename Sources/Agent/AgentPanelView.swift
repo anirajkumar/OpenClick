@@ -270,11 +270,13 @@ final class AgentWindowController {
             self?.agent.start(task: "Show me how to do this: " + topic, apiKey: ComputerUseAgent.storedAPIKey(),
                               model: ComputerUseAgent.storedModel())
         }
+        GazeTracker.shared.follow(voice.$awake)
         AgendaControl.shared.start()
         WellbeingControl.shared.start()
         TutorialGuide.shared.follow = { [weak self] question in await self?.agent.follow(question) }
-        voice.onCommand = { [weak self] text in
+        voice.onCommand = { [weak self] raw in
             guard let self else { return }
+            var text = FastCommandParser.splitGlued(raw)
             // Guarding: visitors can leave a message or ask to unlock, and nothing else.
             if GuardControl.shared.armed { GuardControl.shared.heard(WakeWord.strip(text)); return }
             AppLog.write("heard", text)   // everything said to it, so nothing is dropped without a trace
@@ -298,6 +300,11 @@ final class AgentWindowController {
             }
             if ScreenDrawings.shared.isShowing, ScreenDrawing.isClear(WakeWord.strip(text)) {
                 ScreenDrawings.shared.clear()
+                return
+            }
+            // "Open this", with your eyes saying which.
+            if GazeTracker.enabled, !self.agent.isRunning, let look = GazeCommand.parse(WakeWord.strip(text)) {
+                Task { if let problem = await GazeTracker.shared.act(look) { self.say(problem) } }
                 return
             }
             if let mode = BarMode.parse(WakeWord.strip(text)) {
@@ -356,7 +363,7 @@ final class AgentWindowController {
                 return
             }
             // The words for a message asked for a moment ago.
-            var text = DirectMessage.heard(WakeWord.strip(text))
+            text = DirectMessage.heard(WakeWord.strip(text))
             if CameraShot.shared.isOpen, CameraRequest.isClose(text) {
                 CameraShot.shared.close()
                 self.say("Camera closed.")
@@ -842,7 +849,7 @@ struct AgentPanelView: View {
 
     private var voiceHint: String {
         if let problem = voice.problem { return problem }
-        if voice.awake { return voice.heard.isEmpty ? "I'm listening…" : "“\(voice.heard)”" }
+        if voice.awake { return voice.heard.isEmpty ? (voice.notice.isEmpty ? "I'm listening…" : voice.notice) : "“\(voice.heard)”" }
         if voice.listening { return voice.heard.isEmpty ? "Listening…" : "“\(voice.heard)”" }
         if voice.handsFree && voice.sleeping { return "Paused · switch Hands-free off and on to resume." }
         if voice.handsFreeActive {
@@ -1047,6 +1054,7 @@ struct SettingsView: View {
                     emailCard
                     barCard
                     voiceIDCard
+                    eyeSection
                     logCard
                     card("Memory", icon: "brain") { MemoryFields() }
                     languageCard
@@ -1129,6 +1137,10 @@ struct SettingsView: View {
     }
 
     @AppStorage(AgendaControl.secondsKey) private var reminderSeconds = 20
+
+    private var eyeSection: some View {
+        card("Eye tracking", icon: "eye") { GazeFields() }
+    }
 
     private var voiceIDCard: some View {
         card("My voice", icon: "person.wave.2") { VoiceIDFields() }
