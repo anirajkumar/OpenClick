@@ -20,18 +20,16 @@ final class ComputerUseAgent: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var log: [String] = []
     /// After deleting history, so it doesn't stay on screen.
-    func clearLog() { log = []; taskStart = 0; lastTalk = nil }
+    func clearLog() { log = []; taskStart = 0; talks = [] }
     /// Where this task's lines begin: earlier ones stay so you can scroll back to them.
     private var taskStart = 0
     var taskLog: [String] { Array(log.dropFirst(taskStart)) }
     private func newTask() { log = Array(log.suffix(200)); taskStart = log.count }
-    /// The last request and answer, kept in memory for ten minutes so follow-ups make sense.
-    private var lastTalk: (ask: String, reply: String, at: Date)?
-    private var recentTalk: (ask: String, reply: String, at: Date)? {
-        lastTalk.flatMap { Date().timeIntervalSince($0.at) < 600 ? $0 : nil }
-    }
-    func followsUp(_ text: String) -> Bool { recentTalk != nil && FollowUp.matches(text) }
-    private func justBefore() -> String { recentTalk.map { FollowUp.note(ask: $0.ask, reply: $0.reply) } ?? "" }
+    /// The last few requests and answers, kept in memory only, so follow-ups make sense.
+    private var talks: [FollowUp.Talk] = []
+    func followsUp(_ text: String) -> Bool { talks.last.map { Date().timeIntervalSince($0.at) < 600 } == true && FollowUp.matches(text) }
+    var isAsking: Bool { FollowUp.isAsking(talks.last) }
+    private func justBefore() -> String { FollowUp.note(talks) }
     @Published private(set) var stepCount = 0
 
     private var runTask: Task<Void, Never>?
@@ -148,7 +146,7 @@ final class ComputerUseAgent: ObservableObject {
             memory.save()
             if command == .forgetAll {
                 chatHistory = []
-                lastTalk = nil
+                talks = []
                 interrupted = nil
                 lesson = nil
                 UnfinishedTask.clear()
@@ -240,7 +238,7 @@ final class ComputerUseAgent: ObservableObject {
         isPaused = false
         phase = newPhase
         if !currentTask.isEmpty, !isDictation {
-            lastTalk = (currentTask, finalReply, Date())
+            talks = talks.suffix(4) + [FollowUp.Talk(ask: currentTask, reply: finalReply, at: Date())]
         }
         switch newPhase {
         case .finished:

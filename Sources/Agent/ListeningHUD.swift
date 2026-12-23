@@ -99,6 +99,7 @@ final class ListeningHUD {
             p.backgroundColor = .clear
             p.hasShadow = false
             p.ignoresMouseEvents = false
+            p.sharingType = .none   // stays out of the screenshots sent to the AI
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
             p.contentView = NSHostingView(rootView: StatusBulbView().onTapGesture { AgentWindowController.shared.barTapped() }.help("Click to stop or start listening")
                 .contextMenu {

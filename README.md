@@ -36,6 +36,14 @@ Say "explain a jet engine" or "show me a heart in 3D" and a labelled model made 
 
 Models float on the screen by default; the Background button puts them on a studio, space, sunset or your own picture. For a photorealistic model, put a file such as `heart.usdz` (also OBJ, STL, DAE) into Background › My 3D models folder, then ask for "a heart in 3D". Your file is shown instead of a drawn one.
 
+## Finding and booking
+
+- "Find me the best Indian restaurant in Vijayawada on Google Maps and show me the directions": it picks one by rating and number of reviews, then opens the route.
+- "Book me a room for 2 adults at a 3 star hotel in Vijayawada for 29th December, under 3000 rupees a day": it opens Booking.com with those filters, picks the best match and asks before reserving. You fill in your details and pay yourself.
+- "Go to a Wikipedia page and click links until you reach Elon Musk": it uses only the links in each page.
+
+Your last five requests and answers from the past hour go along with each new one to your AI provider, so "now find a restaurant" means in the same city. They are kept in memory only.
+
 ## Screen walkthroughs
 
 Say "explain this", "walk me through this page" or "show me where …": OpenClick circles things on your screen, points at them and explains each one. Nothing is clicked or typed, and Esc ends it. A screenshot goes to your AI provider.
@@ -62,7 +70,7 @@ Ask "how much have I spent today", "tokens used this week", "usage report for th
 
 OpenClick shows a card before it clicks something named like Send, Delete, Pay, Confirm, Allow, Install or Reset, presses a sending shortcut, runs a command in a terminal, submits a page that has a payment button, drops something on the Trash, opens an address that passes information to a site you didn't name, or types into a password field. Choose Now, or it is not done when the countdown ends. It goes by what a button is called, so one without a name isn't caught. Settings, under Safety, sets the countdown, turns mouse and keyboard control off, and sets how far the pointer may move before a task pauses. Esc twice always stops.
 
-Passwords, 1Password, Bitwarden, Keychain Access, LastPass and Dashlane are private from the start: blacked out in every screenshot (the phone remote's too), and the AI may not click or type in them. Change the list in Settings, under Safety, and add words from window titles, such as your bank's name, to cover websites. That works by the title of the window, so only while that tab is the one showing. If OpenClick can't read the list of windows, it takes no screenshot.
+Passwords, 1Password, Bitwarden, Keychain Access, LastPass and Dashlane are private from the start: blacked out in every screenshot (the phone remote's too), and the AI may not click or type in them. Change the list in Settings, under Safety, and add words from window titles, such as your bank's name, to cover websites. That works by the title of the window, so only while that tab is the one showing. If OpenClick can't read the list of windows, it takes no screenshot. OpenClick's own window, floating bar and mascot are left out of the screenshots it sends to the AI (and most other screenshots and recordings), and the AI's clicks go through them.
 
 ## While it works
 
@@ -147,7 +155,7 @@ Say "what am I holding?", "how do I look?" or "use the camera …". The preview 
 
 ## Memory
 
-Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.
+Say "remember …" to save a fact, "forget that" or "forget everything" to remove it. Recent tasks are remembered only if you switch that on in Settings. With it on, OpenClick writes itself a handover note the next day: what is unfinished, plans with their dates, and preferences. Both live in `~/Library/Application Support/OpenClick/memory.json`, readable only by your account, and go along with requests to the AI provider you chose.
 
 ## Safety
 

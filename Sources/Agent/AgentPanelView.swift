@@ -508,6 +508,8 @@ final class AgentWindowController {
                 }
                 return
             }
+            // "Yes" to what the AI just asked, such as whether to go ahead with a hotel.
+            if SystemCommand.answer(text) == true, self.agent.isAsking { self.startTask(text); return }
             if let local = LocalCommand.parse(text) { self.run(local); return }
             // A bare "yes go ahead" with nothing asked: no screenshot, no AI.
             if SystemCommand.answer(text) == true {
@@ -581,6 +583,7 @@ final class AgentWindowController {
         newWindow.appearance = NSAppearance(named: .darkAqua)
         newWindow.setContentSize(NSSize(width: 440, height: 640))
         newWindow.level = .floating
+        newWindow.sharingType = .none   // stays out of the screenshots sent to the AI
         newWindow.isReleasedWhenClosed = false
         newWindow.center()
         newWindow.contentMinSize = NSSize(width: 320, height: 420)

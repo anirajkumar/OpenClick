@@ -514,6 +514,29 @@ enum ComputerUseProtocolTests {
         for c in ["open Notes", "click the bookmark and copy the hero text", "what is on my screen", "scroll down", "type hello", ""] {
             TestSupport.expect(!QuestionHeuristic.isQuestion(c), "should NOT be a question: \(c)")
         }
+        // Everyday errands need the web, not chat, and no shortcut may claim them.
+        for errand in ["What is the best Indian restaurant in Springfield?", "Which is the best biryani place near me", "Give me directions to the railway station",
+                       "Recommend a good hotel in Goa under 5000", "Is there a pharmacy open near me", "What are the cheapest flights to Delhi tomorrow", "What about restaurants?",
+                       "Find me the best Indian restaurant in Springfield as per the overall rating on Google Map and show me the map directions to it",
+                       "Book me a room for 2 adults at a 3 star hotel in Springfield for 29th December, under 3000 rupees per day budget",
+                       "Go to a Wikipedia page and click on links until you reach the Elon Musk page"] {
+            TestSupport.expect(!QuestionHeuristic.isQuestion(errand), "needs the web: \(errand)")
+            TestSupport.expect(Agenda.parse(errand) == nil && LocalCommand.parse(errand) == nil && FastCommandParser.parseSequence(errand) == nil
+                && InstantPlan.parse(errand) == nil && WindowPlan.parse(errand) == nil && ClickCommand.target(errand) == nil
+                && !Tutorial.matches(errand) && !ScreenTour.matches(errand) && !DiagramRequest.matches(errand) && !MailRequest.matches(errand), "claimed by a shortcut: \(errand)")
+        }
+        for chat in ["Who invented the train?", "Tell me a joke about food", "Why is the sky blue"] { TestSupport.expect(QuestionHeuristic.isQuestion(chat), "chat: \(chat)") }
+        let christmas = Date(timeIntervalSince1970: 1_798_200_000)
+        TestSupport.expect(ComputerUseProtocol.systemPrompt(now: christmas).contains(christmas.formatted(date: .complete, time: .omitted)), "knows the date")
+
+        // A hotel in one city, then a restaurant: the same city.
+        func talk(_ ask: String, _ reply: String, _ ago: TimeInterval) -> FollowUp.Talk { .init(ask: ask, reply: reply, at: christmas.addingTimeInterval(-ago)) }
+        let trip = [talk("too old", "Done.", 4000), talk("hotels in Springfield", "Shall I book it?", 1200), talk("open notes", "Done.", 60)]
+        let note = FollowUp.note(trip, now: christmas)
+        TestSupport.expect(note.contains("hotels in Springfield") && note.contains("open notes") && !note.contains("too old") && note.contains("leaves out the city"), "keeps the city")
+        TestSupport.expectEqual(FollowUp.note([], now: christmas), "")
+        TestSupport.expect(!FollowUp.isAsking(trip.last, now: christmas) && !FollowUp.isAsking(trip[1], now: christmas)
+            && FollowUp.isAsking(talk("book it", "Shall I go ahead?", 30), now: christmas), "a yes only answers a fresh question")
         TestSupport.expect(QuestionHeuristic.systemPrompt().contains("voice assistant") && QuestionHeuristic.systemPrompt().contains("3D"), "chat prompt")
         for prompt in [QuestionHeuristic.systemPrompt(), ComputerUseProtocol.systemPrompt()] {
             TestSupport.expect(prompt.contains("developed by A. Niraj Kumar"), "identity")
@@ -796,6 +819,7 @@ enum ComputerUseProtocolTests {
         memory.record(task: "play music", result: "Playing.", day: "2026-01-02")
         TestSupport.expect(memory.toCompact(today: "2026-01-02")?.contains("open notes") == true, "older days only")
         TestSupport.expect(memory.toCompact(today: "2026-01-02")?.contains("play music") == false, "today stays")
+        TestSupport.expect(memory.toCompact(today: "2026-01-02")?.hasPrefix("Today is 2026-01-02.") == true, "so that past plans can go")
         memory.compacted("Uses Notes.", folded: memory.foldable(today: "2026-01-02"))
         var long = Memory()
         for i in 0..<31 { long.record(task: "task \(i)", result: "ok", day: "2026-01-02") }

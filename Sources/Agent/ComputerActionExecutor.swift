@@ -149,6 +149,15 @@ final class ComputerActionExecutor {
                 throw ControlOff()
             }
         }
+        var aside = false
+        switch action {
+        case .screenshot, .cursorPosition, .wait, .key, .type: break
+        default: aside = Self.onMain { Self.stepAside() }
+        }
+        defer {
+            // The click is delivered a moment after it is posted.
+            if aside { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Self.comeBack() } }
+        }
         switch action {
         case .screenshot:
             return nil
@@ -184,6 +193,32 @@ final class ComputerActionExecutor {
             break   // the agent waits itself, so that Stop and Esc keep working meanwhile
         }
         return nil
+    }
+
+    // MARK: - OpenClick's own windows
+
+    /// The AI can't see OpenClick's bar and window, so its clicks go through them to what it does see.
+    /// Only for the moment of the click: Stop has to keep working the rest of the time.
+    @MainActor private static var asideCount = 0
+    @MainActor private static func stepAside() -> Bool {
+        let windows = NSApp.windows.filter { $0.isVisible && $0.sharingType == .none && (!$0.ignoresMouseEvents || steppedAside.contains($0)) }
+        guard !windows.isEmpty else { return false }
+        asideCount += 1
+        steppedAside.formUnion(windows)
+        for window in windows { window.ignoresMouseEvents = true }
+        return true
+    }
+
+    @MainActor private static var steppedAside: Set<NSWindow> = []
+    @MainActor private static func comeBack() {
+        asideCount -= 1
+        guard asideCount == 0 else { return }   // another click is under way
+        for window in steppedAside { window.ignoresMouseEvents = false }
+        steppedAside = []
+    }
+
+    private static func onMain<T>(_ work: @MainActor () -> T) -> T {
+        Thread.isMainThread ? MainActor.assumeIsolated(work) : DispatchQueue.main.sync { MainActor.assumeIsolated(work) }
     }
 
     // MARK: - Mouse
