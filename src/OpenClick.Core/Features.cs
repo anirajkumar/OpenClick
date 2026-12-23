@@ -493,6 +493,7 @@ public class Memory
     {
         var text = raw.Trim().TrimEnd('.', '!', '?', ' ');
         var lower = text.ToLowerInvariant();
+        if (Regex.IsMatch(lower, @"^forget( about)? (it|this)$|^forget about that$")) return "Okay, never mind.";
         if (lower is "forget that" or "forget the last thing")
         {
             if (Facts.Count == 0) return "I had nothing to forget.";
@@ -521,7 +522,7 @@ public class Memory
         }
         if (Rest("forget about ", "forget that ", "forget ") is { } words)
         {
-            bool Mentions(string s) => s.Contains(words, StringComparison.OrdinalIgnoreCase);
+            bool Mentions(string s) => Regex.IsMatch(s, @"\b" + Regex.Escape(words) + @"\b", RegexOptions.IgnoreCase);
             var removed = Facts.RemoveAll(Mentions) + Recent.RemoveAll(r => Mentions(r.Task));
             if (Summary != null && Mentions(Summary)) Summary = null;
             return removed == 0 ? "I hadn't saved anything about that." : "Forgotten.";

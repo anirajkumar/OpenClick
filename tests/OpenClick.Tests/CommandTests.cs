@@ -157,4 +157,58 @@ public class QuitAndTickerTests
         var memory = new Memory { Recent = [new("old plan", "ok", "2026-01-01")] };
         Assert.StartsWith("Today is 2026-01-02.", memory.ToCompact("2026-01-02"));
     }
+
+    [Fact]
+    public void LaunchFixes()
+    {
+        foreach (var said in new[] { "close this", "close this app", "close the app", "close it", "stop it", "stop this", "quit everything", "close the popup" })
+            Assert.Null(FastCommand.Sequence(said));
+        Assert.Equal("chrome", FastCommand.Sequence("close chrome")![0].Value);
+        foreach (var more in new[] { "search for flights to Delhi and pick the cheapest", "search for shoes on Amazon", "search for budget in Finder", "google pasta recipes and then open the first one" })
+            Assert.Null(FastCommand.Sequence(more));
+        foreach (var search in new[] { "search for salt and pepper", "search for trains to Pune", "google rock and roll", "search for cats on the moon" })
+            Assert.Single(FastCommand.Sequence(search)!);
+        Assert.Equal(1.3, SpeechPause.BeforeSending("search for trains to Pune"));
+
+        var memory = new Memory { Facts = ["Lives in the city centre", "Meets Anita on Fridays", "Works with Ann"] };
+        memory.Command("Forget it.");
+        Assert.Equal(3, memory.Facts.Count);
+        memory.Command("forget ann");
+        Assert.Equal(["Lives in the city centre", "Meets Anita on Fridays"], memory.Facts);
+
+        foreach (var (said, seconds) in new[] { ("set a timer for an hour and a half", 5400), ("set a timer for 2 and a half minutes", 150), ("set a timer for one and a half hours", 5400), ("timer for a quarter of an hour", 900), ("set a timer for 1 hour and 15 minutes", 4500) })
+            Assert.Equal(seconds, Agenda.Parse(said, DateTime.Now)!.From);
+        var now = new DateTime(2026, 12, 23, 10, 0, 0);
+        foreach (var (said, title, minutes) in new[] { ("remind me in an hour and a half to call Sam", "call Sam", 90), ("remind me to call Sam in 2 hours 30 minutes", "call Sam", 150),
+            ("remind me in half an hour to stretch", "stretch", 30), ("remind me to rest in twenty minutes", "rest", 20), ("remind me in 2 days to pay rent", "pay rent", 2880), ("remember to call Sam in 10 minutes", "call Sam", 10) })
+        {
+            var a = Agenda.Parse(said, now)!;
+            Assert.Equal((AgendaKind.Remind, title, now.AddMinutes(minutes)), (a.Kind, a.Title, a.When!.Value));
+        }
+        Assert.Null(Agenda.Parse("remember to use dark mode", now));
+        foreach (var (said, title, hour) in new[] { ("remind me to take my pill every night at 9 pm", "take my pill", 21), ("remind me to take my pill every evening at 8", "take my pill", 20),
+            ("remind me to take my pill every day at 8 in the evening", "take my pill", 20), ("remind me every morning at 7 to stretch", "stretch", 7), ("remind me to lock up every night", "lock up", 21),
+            ("remind me to read daily at 6pm", "read", 18), ("remember to stretch every day at 7 am", "stretch", 7), ("remind me to check the oven every night at 12", "check the oven", 0),
+            ("remind me every Monday evening at 7 to call Sam", "call sam", 19) })
+        {
+            var w = Wellbeing.Parse(said)!;
+            Assert.Equal((title, hour), (w.Title, w.Schedule!.Hour));
+        }
+
+        var wait = new List<ToolUse> { new("a", "wait", new System.Text.Json.Nodes.JsonObject { ["duration"] = 5 }, false) };
+        var patient = new RepeatGuard();
+        for (var i = 0; i < 12; i++) Assert.False(patient.IsStuck(wait, "same"));
+        Assert.True(patient.IsStuck(wait, "same"));
+
+        Assert.Equal("The model example-1 was not found", ApiException.InPlainWords("The model example-1 was not found"));
+        Assert.Contains("out of credit", ApiException.InPlainWords("Your credit balance is too low"));
+        Assert.DoesNotContain("abc123", ApiException.InPlainWords("Incorrect API key provided: abc123"));
+        Assert.Contains("Settings", ApiException.InPlainWords("invalid x-api-key"));
+
+        string[] price = ["₹2,999"];
+        Assert.Equal("Pay ₹2,999", SafetyRules.ClickLabel([("Text", price), ("Group", []), ("Button", ["Pay ₹2,999"])]));
+        Assert.Equal("₹2,999", SafetyRules.ClickLabel([("Text", price), ("Group", ["Post"])]));
+        Assert.Equal("Next", SafetyRules.ClickLabel([("Image", []), ("Button", ["Next"])]));
+        Assert.Equal("", SafetyRules.ClickLabel([]));
+    }
 }

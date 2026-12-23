@@ -134,7 +134,9 @@
 117. [ ] Say "open Chrome with three tabs, one for google.com, one with facebook.com and one with x.com": three tabs open without the AI.
 118. [ ] Ask "best Indian restaurant in <your city>" then "directions to it": Maps opens with the place and route. Ask for a 3-star hotel for a date: Booking.com opens with filters and the AI stops before reserving.
 119. [ ] Say "yes" after OpenClick asks a question: it carries on instead of saying it is not waiting. While it works, the bar does not block its clicks, and Esc still stops it.
-120. [ ] Uninstall from Settings > Apps removes it.
+120. [ ] Say "close the app" or "close this": nothing is quit by guessing and OpenClick stays open. Say "close chrome": Chrome closes. "search for shoes on Amazon" goes to the AI; "search for trains to Pune" opens Google.
+121. [ ] "remind me to stretch every night" (21:00), "set a timer for an hour and a half" (1 h 30 min), "remember to call Sam in 10 minutes" (a reminder). Put the PC to sleep and wake it: "Hey Click" still works.
+122. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

@@ -90,7 +90,19 @@ public record ComputerAction(string Name)
 /// A tool call that cannot be run; the message goes back to the model.
 public class ToolException(string message) : Exception(message);
 
-public class ApiException(string message) : Exception(message);
+public class ApiException(string message) : Exception(message)
+{
+    /// A provider's error, said plainly. A key is never repeated, however the provider quotes it.
+    public static string InPlainWords(string message)
+    {
+        var low = message.ToLowerInvariant();
+        if (low.Contains("credit balance") || low.Contains("insufficient") || low.Contains("billing") || low.Contains("quota") && low.Contains("exceeded"))
+            return "Your AI account is out of credit. Add credit with your AI provider, then try again.";
+        if (low.Contains("api key") || low.Contains("api-key") || low.Contains("authentication") || low.Contains("unauthorized") || low.Contains("invalid key"))
+            return "The AI service did not accept your key. Check it in Settings.";
+        return System.Text.RegularExpressions.Regex.Replace(message, @"\b(sk-[\w-]{6,}|[A-Za-z0-9_-]{32,})\b", "…");
+    }
+}
 
 /// xdotool-style combos ("ctrl+shift+t", "Return") to Windows virtual-key codes.
 public static class KeyCombo
@@ -328,7 +340,7 @@ public static class Protocol
         try { root = JsonNode.Parse(json) as JsonObject ?? throw new ApiException("The service sent an unreadable reply."); }
         catch (System.Text.Json.JsonException) { throw new ApiException("The service sent an unreadable reply."); }
         if (root["error"] is JsonObject error)
-            throw new ApiException(error["message"]?.GetValue<string>() ?? "Unknown API error");
+            throw new ApiException(ApiException.InPlainWords(error["message"]?.GetValue<string>() ?? "Unknown API error"));
         if (root["content"] is not JsonArray content) throw new ApiException("The service sent an unreadable reply.");
 
         var text = new List<string>();
@@ -366,6 +378,8 @@ public class RepeatGuard
         var now = string.Join("\n", uses.Select(u => u.Name + u.Input.ToJsonString())) + screen;
         repeats = now == last ? repeats + 1 : 0;
         last = now;
-        return repeats >= 2;
+        // The same wait on a screen that has not changed is patience (a page loading), not being stuck.
+        var waiting = uses.Count > 0 && uses.All(u => u.Name == "wait" || u.Input["action"]?.ToString() == "wait");
+        return repeats >= (waiting ? 12 : 2);
     }
 }

@@ -57,12 +57,14 @@ internal static class Safety
         else { Native.GetCursorPos(out var c); at = new(c.X, c.Y); }
         var element = AutomationElement.FromPoint(at);
         // The click often lands on the text or icon inside a button.
-        for (var i = 0; i < 3 && element != null; i++, element = TreeWalker.ControlViewWalker.GetParent(element))
+        // and a price or icon inside "Pay ..." is that button, so the button around it is read too.
+        var chain = new List<(string, string[])>();
+        for (var i = 0; i < 5 && element != null; i++, element = TreeWalker.ControlViewWalker.GetParent(element))
         {
             var name = element.Current.Name;
-            if (name.Length is > 0 and < 60) return name;
+            chain.Add((element.Current.ControlType.ProgrammaticName.Replace("ControlType.", ""), name.Length is > 0 and < 60 ? [name] : []));
         }
-        return "";
+        return SafetyRules.ClickLabel(chain);
     }
 
     /// Set while a card is up.

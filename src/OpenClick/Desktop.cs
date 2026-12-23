@@ -448,11 +448,19 @@ internal sealed class Desktop : IDesktop
 
     private static string QuitApp(string name)
     {
-        var windows = Windowed().ToList();
+        var windows = Windowed().Where(p => p.Id != Environment.ProcessId).ToList();   // never ourselves
         var match = windows.Where(p => p.ProcessName.Equals(name.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)).ToList();
         if (match.Count == 0)
             match = windows.Where(p => p.MainWindowTitle.Equals(name, StringComparison.OrdinalIgnoreCase)
                                     || p.MainWindowTitle.EndsWith(" - " + name, StringComparison.OrdinalIgnoreCase)).ToList();
+        // No exact name: one app whose name starts or ends with the words, never a substring, never a guess between several.
+        if (match.Count == 0 && name.Length >= 3)
+        {
+            var part = windows.Where(p => p.ProcessName.StartsWith(name.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)
+                || p.MainWindowTitle.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)
+                || p.MainWindowTitle.EndsWith(" " + name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (part.Select(p => p.ProcessName).Distinct().Count() == 1) match = part;
+        }
         if (match.Count == 0) throw new ToolException($"No running app named {name}.");
         foreach (var process in match) process.CloseMainWindow();   // asks nicely, so it can offer to save
         return $"Asked {name} to close.";

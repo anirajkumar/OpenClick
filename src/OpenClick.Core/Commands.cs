@@ -125,7 +125,7 @@ public record FastCommand(FastKind Kind, string Value = "", int Times = 1, strin
         foreach (var (pattern, combo) in KeyCommands)
             if (Regex.IsMatch(t, "^(?:" + pattern + ")$")) return new(FastKind.Keys, combo);
         m = Regex.Match(t, "^(?:search|google|search google|search on google|search google for|search for|google search for) (?:for )?(.+)$");
-        if (m.Success) return new(FastKind.OpenUrl, "https://www.google.com/search?q=" + Uri.EscapeDataString(m.Groups[1].Value));
+        if (m.Success) return MoreThanSearch(m.Groups[1].Value) ? null : new(FastKind.OpenUrl, "https://www.google.com/search?q=" + Uri.EscapeDataString(m.Groups[1].Value));
         m = Regex.Match(t, "^(?:open|go to|launch|start|show me) (.+)$");
         if (m.Success)
         {
@@ -134,13 +134,25 @@ public record FastCommand(FastKind Kind, string Value = "", int Times = 1, strin
             if (at > 0 && (Url(rest[..at]) ?? Site(rest[..at])) is { } there) return new(FastKind.OpenUrl, there, App: rest[(at + 4)..]);
             if ((Url(rest) ?? Site(rest)) is { } url) return new(FastKind.OpenUrl, url);
             // App names are short; a long target is a task for the model, not an app.
-            return rest.Split(' ').Length > 3 ? null : new(FastKind.OpenApp, Strip(rest));
+            return rest.Split(' ').Length > 3 || Regex.IsMatch(rest, @"^(the )?(first|second|third|last|next|top)\b|^\d+ ") ? null : new(FastKind.OpenApp, Strip(rest));
         }
         m = Regex.Match(t, "^(?:quit|exit|kill|close|stop) (.+)$");
         return m.Success && m.Groups[1].Value.Split(' ').Length <= 3 && Strip(m.Groups[1].Value) is var app
             && app is not ("it" or "this" or "that" or "listening" or "talking" or "speaking" or "reminding me")
+            && !NoAppMeant.Contains(app)
             ? new(FastKind.QuitApp, app) : null;
     }
+
+    // Nothing here names an app: guessing would close the wrong one, or OpenClick itself. The AI looks at the screen.
+    private static readonly HashSet<string> NoAppMeant = ["app", "apps", "application", "everything", "all", "popup", "pop up", "pop-up", "window", "windows",
+        "tab", "tabs", "dialog", "program", "page", "notification", "notifications", "message", "openclick", "open click", "click", "the app"];
+
+    private static readonly string SearchSites = "amazon|flipkart|ebay|walmart|youtube|netflix|spotify|github|gmail|maps|explorer|finder|notepad|notes|word|excel|outlook|chrome|edge|firefox|settings|whatsapp|facebook|twitter|linkedin|instagram";
+
+    /// "Search for flights and pick the cheapest" or "search for shoes on Amazon" is more than a web search.
+    private static bool MoreThanSearch(string query) =>
+        Regex.IsMatch(query, @"\b(and|then) (then )?(pick|choose|select|open|click|compare|find|buy|add|book|play|show|read|sort|filter|go|tell|send|email|copy|save)\b")
+        || Regex.IsMatch(query, $@"\b(on|in|at|using|with) (the )?({SearchSites})\b");
 
     private static int Count(string digits) => int.TryParse(digits, out var n) ? Math.Clamp(n, 1, 10) : 1;
 

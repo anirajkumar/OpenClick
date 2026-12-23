@@ -33,10 +33,12 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
         if (Has(@"^(what|what's|when|when's|which|any|show|read|list|tell me|check|do i have|is there)\b.*\breminders?\b") || Has(@"^(my )?reminders (for )?(today|tomorrow)$"))
             return new(AgendaKind.Reminders, From: Has(@"\btomorrow\b") ? 1 : Has(@"\btoday\b") ? 0 : -1);
 
-        if (Has(@"^(remind me|(set|add|create|make) ((a|another|one more) )?(new )?reminder)\b"))
+        // "Remember to call Sam in 10 minutes" is a reminder; "remember to use dark mode" is something to know.
+        var remembering = Has(@"^remember to\b") && Split(text, now).When != null;
+        if (Has(@"^(remind me|(set|add|create|make) ((a|another|one more) )?(new )?reminder)\b") || remembering)
         {
             var (rest, when) = Split(text, now);
-            rest = Strip(rest, @"^(remind me|(set|add|create|make) ((a|another|one more) )?(new )?reminder)\b");
+            rest = Strip(rest, @"^(remind me|remember|(set|add|create|make) ((a|another|one more) )?(new )?reminder)\b");
             rest = Tidy(Strip(rest, @"^\s*(to|about|that|for|of)\b"));
             rest = Strip(rest, @"(^|\s+)of$");
             return rest.ToLowerInvariant() is "" or "reminder" or "something" or "me" or "a"
@@ -94,9 +96,12 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
     /// "2 mins", "one minute 30 seconds", "half an hour": the lengths in the sentence, added up.
     private static int Seconds(string text)
     {
-        var words = text.Replace("half an ", "0.5 ").Replace("half a ", "0.5 ");
-        var total = Regex.Matches(words, $@"((?:\b(?:{string.Join('|', Tens)})[ -])?(?:[\d.]+|[a-z]+))[ -]?(hour|hr|minute|min|second|sec)s?\b")
-            .Sum(m => Count(m.Groups[1].Value) * (m.Groups[2].Value[0] == 'h' ? 3600 : m.Groups[2].Value[0] == 'm' ? 60 : 1));
+        var words = text.Replace("a quarter of an ", "0.25 ").Replace("a quarter of a ", "0.25 ").Replace("half an ", "0.5 ").Replace("half a ", "0.5 ");
+        // "an hour and a half", "2 and a half minutes"
+        words = Regex.Replace(words, @"\b(an?|one|\d+|two|three|four|five|six|seven|eight|nine|ten) (hour|minute|day)s? and a half\b", m => $"{Count(m.Groups[1].Value) + 0.5} {m.Groups[2].Value}s");
+        words = Regex.Replace(words, @"\b(an?|one|\d+|two|three|four|five|six|seven|eight|nine|ten) and a half (hour|minute|day)s?\b", m => $"{Count(m.Groups[1].Value) + 0.5} {m.Groups[2].Value}s");
+        var total = Regex.Matches(words, $@"((?:\b(?:{string.Join('|', Tens)})[ -])?(?:[\d.]+|[a-z]+))[ -]?(hour|hr|minute|min|second|sec|day)s?\b")
+            .Sum(m => Count(m.Groups[1].Value) * (m.Groups[2].Value[0] == 'h' ? 3600 : m.Groups[2].Value[0] == 'm' ? 60 : m.Groups[2].Value[0] == 'd' ? 86400 : 1));
         return (int)Math.Min(total, 1_000_000);
     }
 
@@ -139,16 +144,13 @@ public record Agenda(AgendaKind Kind, string Title = "", DateTime? When = null, 
             return m;
         }
 
-        if (Take(@"\bin (\d{1,4}|an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty) (minute|hour|day)s?\b") is { } later)
+        // "in 20 minutes", "in an hour and a half", "in 2 hours 30 minutes", "in half an hour"
+        const string length = @"(?:half an?|a quarter of an?|[a-z0-9.-]+(?: and a half)?) (?:hour|hr|minute|min|day)s?(?: and a half)?";
+        var inside = Regex.Match(rest, $@"\bin {length}(?:(?:,? and|,?) {length})*\b", Any);
+        if (inside.Success && Seconds(inside.Value.ToLowerInvariant()) is > 0 and var seconds)
         {
-            var said = later.Groups[1].Value.ToLowerInvariant();
-            var count = int.TryParse(said, out var n) ? n : said switch
-            {
-                "two" => 2, "three" => 3, "four" => 4, "five" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9,
-                "ten" => 10, "fifteen" => 15, "twenty" => 20, "thirty" => 30, _ => 1,
-            };
-            var unit = later.Groups[2].Value.ToLowerInvariant();
-            return (rest, unit == "minute" ? now.AddMinutes(count) : unit == "hour" ? now.AddHours(count) : now.AddDays(count));
+            rest = rest.Remove(inside.Index, inside.Length);
+            return (rest, now.AddSeconds(seconds));
         }
 
         DateTime? day = null;

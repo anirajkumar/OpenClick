@@ -54,14 +54,18 @@ public record Wellbeing(WellbeingKind Kind, string? Title = null, int Minutes = 
     /// "… every Monday and Thursday at 7 am", "every weekday at 9:30 …".
     private static Wellbeing? ParseWeekly(string text)
     {
-        if (!text.StartsWith("remind me ")) return null;
-        var rest = text[10..].Replace(".m.", "m").Replace(".m", "m");
+        var remembering = text.StartsWith("remember to ");
+        if (!text.StartsWith("remind me ") && !remembering) return null;
+        var rest = text[(remembering ? 12 : 10)..].Replace(".m.", "m").Replace(".m", "m");
+        // "every night", "every morning", "daily": every day, at a time of day.
+        var allDays = Regex.IsMatch(rest, @"\bdaily\b|\bevery (night|evening|morning|afternoon)\b");
         const string day = "(?:sun|mon|tues|wednes|thurs|fri|satur)days?|weekdays?|weekends?|day";
         // "every Monday", "on Mondays and Fridays": a plain "on Friday" is a one-off for the calendar.
         var when = Regex.Match(rest, $@"\b(?:(?:on )?every|on(?= \w+days\b)) (?:{day})\b(?:(?:, and| and|,)? (?:every )?(?:{day})\b)*");
-        if (!when.Success) return null;
+        if (!when.Success && !allDays) return null;
         var days = new HashSet<DayOfWeek>();
-        foreach (var word in Regex.Split(when.Value, @"[^a-z]+"))
+        if (allDays) days.UnionWith(Enum.GetValues<DayOfWeek>());
+        foreach (var word in Regex.Split(when.Success ? when.Value : "", @"[^a-z]+"))
         {
             if (word == "day") days.UnionWith(Enum.GetValues<DayOfWeek>());
             else if (word.StartsWith("weekday")) days.UnionWith(Enum.GetValues<DayOfWeek>().Where(d => d is not (DayOfWeek.Saturday or DayOfWeek.Sunday)));
@@ -70,16 +74,27 @@ public record Wellbeing(WellbeingKind Kind, string? Title = null, int Minutes = 
                 foreach (var d in Enum.GetValues<DayOfWeek>())
                     if (word.StartsWith(d.ToString()[..3].ToLowerInvariant())) days.Add(d);
         }
-        rest = rest.Remove(when.Index, when.Length);
+        if (when.Success) rest = rest.Remove(when.Index, when.Length);
+        var period = Regex.Match(rest, @"\b(?:every |in the |at |on )?(night|evening|morning|afternoon)\b|\bdaily\b");
+        var part = period.Groups[1].Value;
+        if (period.Success) rest = rest.Remove(period.Index, period.Length);
         // A bare number only counts as a time after "at" or with am/pm or minutes.
         var time = Regex.Matches(rest, @"\b(?:at )?(\d{1,2})(?::(\d\d))? ?(am|pm)?\b")
             .LastOrDefault(m => m.Value.StartsWith("at ") || m.Groups[2].Success || m.Groups[3].Success);
-        if (days.Count == 0 || time == null) return null;
-        var hour = int.Parse(time.Groups[1].Value);
-        var minute = time.Groups[2].Success ? int.Parse(time.Groups[2].Value) : 0;
-        if (time.Groups[3].Success) hour = hour % 12 + (time.Groups[3].Value == "pm" ? 12 : 0);
+        if (days.Count == 0 || time == null && part.Length == 0) return null;
+        // With no time said: morning 8, afternoon 14, evening 18, night 21.
+        var hour = part switch { "morning" => 8, "afternoon" => 14, "evening" => 18, "night" => 21, _ => 9 };
+        var minute = 0;
+        if (time != null)
+        {
+            hour = int.Parse(time.Groups[1].Value);
+            minute = time.Groups[2].Success ? int.Parse(time.Groups[2].Value) : 0;
+            if (time.Groups[3].Success) hour = hour % 12 + (time.Groups[3].Value == "pm" ? 12 : 0);
+            else if (part is "evening" or "afternoon" && hour < 12) hour += 12;
+            else if (part == "night") hour = hour == 12 ? 0 : hour is >= 6 and < 12 ? hour + 12 : hour;
+        }
         if (hour >= 24 || minute >= 60) return null;
-        var title = string.Join(' ', rest.Remove(time.Index, time.Length).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var title = string.Join(' ', (time == null ? rest : rest.Remove(time.Index, time.Length)).Split(' ', StringSplitOptions.RemoveEmptyEntries));
         title = Regex.Replace(title, "^(to|about) ", "");
         return new(WellbeingKind.Weekly, title.Length == 0 ? "check your reminder" : title, Schedule: new([.. days.Order()], hour, minute));
     }

@@ -54,6 +54,10 @@ public partial class MainWindow
         // A screen plugged in while guarding is covered too.
         EventHandler screens = (_, _) => Later(() => { if (watching) { Uncover(); Cover(); } });
         SystemEvents.DisplaySettingsChanged += screens;
+        // After sleep the microphone is gone; listen again.
+        PowerModeChangedEventHandler woke = (_, e) => { if (e.Mode == PowerModes.Resume) Later(() => { StopWake(); Reconcile(); }); };
+        SystemEvents.PowerModeChanged += woke;
+        Application.Current.Exit += (_, _) => SystemEvents.PowerModeChanged -= woke;
         Application.Current.Exit += (_, _) => SystemEvents.DisplaySettingsChanged -= screens;
         Application.Current.Exit += (_, _) => SystemEvents.SessionSwitch -= signedIn;
         ClearOldPhotos();

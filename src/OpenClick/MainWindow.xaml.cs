@@ -150,12 +150,17 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer reminderClock = new() { Interval = TimeSpan.FromSeconds(60) };
 
     /// A due reminder: said by this window's mascot, or in a bubble if the window is minimised or closed.
+    private Task spokenReminder = Task.CompletedTask;
+
     private async void Remind(string text)
     {
+        var dueAt = DateTime.Now;
         // Private: it waits until you are back.
         while (guarding) await Task.Delay(3000);
         // Not over the screen a task is working on.
         while (running != null) await Task.Delay(3000);
+        // One held back (guarding, or a task running) still says when it was due.
+        if (DateTime.Now - dueAt > TimeSpan.FromMinutes(1)) text += $" (due at {dueAt:h:mm tt})";
         due = (due == null ? "Hey Boss! " : due + "\n") + text;
         if (IsVisible && WindowState != WindowState.Minimized)
         {
@@ -172,7 +177,8 @@ public partial class MainWindow : Window
         if (settings.Talk == TalkMode.Silent) return;
         System.Media.SystemSounds.Exclamation.Play();
         await Task.Delay(800);
-        _ = Speak("Hey Boss! " + text, TalkMode.Talkative);   // the longer limit, so it isn't cut short
+        // Reminders close together are read one after the other, never over each other.
+        spokenReminder = spokenReminder.ContinueWith(_ => Speak("Hey Boss! " + text, TalkMode.Talkative), TaskScheduler.Default).Unwrap();
     }
 
     private void ReminderClicked(object sender, RoutedEventArgs e) => Acknowledge(false);
@@ -969,7 +975,16 @@ public partial class MainWindow : Window
                 reply += " Say or type “resume” to carry on.";
             }
         }
-        catch (Exception e) { reply = e.Message; }
+        catch (Exception e)
+        {
+            reply = e.Message;
+            // A task that failed part way can be carried on, not started again.
+            if (acting && !cancel.IsCancellationRequested && e is ApiException or System.Net.Http.HttpRequestException)
+            {
+                interrupted = (task, done_);
+                reply += " Say or type “resume” to carry on.";
+            }
+        }
         if (acting && !cancel.IsCancellationRequested) Unfinished.Clear(Settings.UnfinishedFile);
         Chirp.Stop();
         follower.Hide();

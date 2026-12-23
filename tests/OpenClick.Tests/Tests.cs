@@ -128,7 +128,7 @@ public class Tests
         fake.Replies.Enqueue((302, ""));
         var client = new ModelClient(new(ProviderKind.OpenAI, "m", "k"), fake);
         var body = Protocol.RequestBody("m", new JsonArray());
-        Assert.Equal("invalid key", (await Assert.ThrowsAsync<ApiException>(() => client.Send(body, _ => { }, default))).Message);
+        Assert.Contains("Settings", (await Assert.ThrowsAsync<ApiException>(() => client.Send(body, _ => { }, default))).Message);
         Assert.Contains("302", (await Assert.ThrowsAsync<ApiException>(() => client.Send(body, _ => { }, default))).Message);
     }
 

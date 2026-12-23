@@ -19,6 +19,16 @@ public static class SafetyRules
         @"^((hey click|ok|okay|please) )*(no|nope|don t|do not|no don t|no thanks)( (don t|thanks|thank you))*$");
 
     /// A control that sends, deletes, spends, agrees or changes an account.
+    /// What was clicked, from the element and the ones around it (nearest first). A price inside a button
+    /// named "Pay ..." is the Pay button; a name on something that is not a button counts only when there is no button.
+    public static string ClickLabel(IEnumerable<(string Role, string[] Names)> chain)
+    {
+        var list = chain.ToList();
+        bool Pressable(string role) => role is "Button" or "Hyperlink" or "SplitButton" or "MenuItem" or "AXButton" or "AXLink";
+        return list.Where(e => Pressable(e.Role)).SelectMany(e => e.Names).FirstOrDefault(n => n.Length > 0)
+            ?? list.SelectMany(e => e.Names).FirstOrDefault(n => n.Length > 0) ?? "";
+    }
+
     public static bool IsConsequential(string label) => Regex.IsMatch(label,
         @"\b(send|delete|remove|erase|discard|empty (the )?(recycle )?(bin|trash)|(move|send) to (the )?(recycle )?(bin|trash)|pay|buy|purchase|place (your |my |the )?(order|bid)|order now|checkout|donate|transfer|withdraw|publish|post|submit|confirm|book (now|it)|reserve|subscribe|unsubscribe|allow|authori[sz]e|approve|accept|agree|install|uninstall|reset|disable|turn off|deactivate|sign ?out|log ?out|merge|deploy)\b",
         RegexOptions.IgnoreCase);
