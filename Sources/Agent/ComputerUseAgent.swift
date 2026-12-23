@@ -160,17 +160,10 @@ final class ComputerUseAgent: ObservableObject {
             phase = .finished
             return
         }
-        guard !trimmedKey.isEmpty else {
-            phase = .failed("Add your AI provider key in Settings first.")
-            return
-        }
-        let axOpts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(axOpts) else {
-            phase = .failed("Turn on OpenClick in Privacy & Security > Device Control and Data Access (Accessibility), then quit and reopen the app.")
-            return
-        }
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            phase = .failed("Turn on OpenClick in Privacy & Security > Screen Recording, then quit and reopen the app.")
+        // "Open Notes" works with nothing set up; shortcuts need Accessibility; the rest needs the AI and your screen.
+        let opensOnly = FastCommandParser.parseSequence(trimmedTask)?.allSatisfy { if case .system = $0 { return true } else { return false } } ?? false
+        if let missing = Self.isInstant(trimmedTask) ? (opensOnly ? nil : Self.missingControl()) : Self.missing(apiKey: trimmedKey) {
+            phase = .failed(missing)
             return
         }
 
@@ -207,6 +200,27 @@ final class ComputerUseAgent: ObservableObject {
             self.speakFinal = true
             await Self.$current.withValue(id) { await self.runLoop(task: trimmedTask, apiKey: trimmedKey, model: model) }
         }
+    }
+
+    nonisolated static let needsAI = "That needs an AI. Connect one in Settings first."
+
+    /// Done on the Mac alone: no AI, and no picture of the screen.
+    static func isInstant(_ task: String) -> Bool {
+        FastCommandParser.isFast(task) || InstantPlan.parse(task) != nil || ClickCommand.target(task) != nil
+            || WindowPlan.parse(task) != nil || SpokenSum.steps(from: task) != nil
+    }
+
+    private static func missingControl() -> String? {
+        AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) ? nil
+            : "Turn on OpenClick in Privacy & Security > Device Control and Data Access (Accessibility), then quit and reopen the app."
+    }
+
+    /// What the AI still needs before it can work on the screen.
+    private static func missing(apiKey: String) -> String? {
+        if apiKey.isEmpty { return needsAI }
+        if let control = missingControl() { return control }
+        return CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() ? nil
+            : "Turn on OpenClick in Privacy & Security > Screen Recording, then quit and reopen the app."
     }
 
     /// Clear a finished/stopped/failed result so status displays go back to idle.
@@ -254,7 +268,8 @@ final class ComputerUseAgent: ObservableObject {
             if !currentTask.isEmpty { interrupted = (currentTask, taskLog.filter { $0.hasPrefix("Step ") }) }
             append(reason)
         case .failed(let message):
-            UnfinishedTask.clear()
+            // Kept, so "resume" carries on once the connection or the account is back.
+            if !currentTask.isEmpty { interrupted = (currentTask, taskLog.filter { $0.hasPrefix("Step ") }) }
             append("Error: \(message)")
         default: break
         }
@@ -299,6 +314,8 @@ final class ComputerUseAgent: ObservableObject {
             if DiagramRequest.matches(task) { await runDiagram(task, apiKey: apiKey); return }
             if QuestionHeuristic.isQuestion(task), await runChat(task, apiKey: apiKey, model: ComputerUseConfig.chatModel) { return }
             }
+            // A shortcut that turned out to need the AI after all.
+            if let missing = Self.missing(apiKey: apiKey) { finish(.failed(missing)); return }
             steerable = true
             let screens = Displays.all().count
             var (capture, controls) = try await look()
@@ -405,7 +422,7 @@ final class ComputerUseAgent: ObservableObject {
         } catch is CancellationError {
             if isRunning { finish(.stopped("Stopped")) }
         } catch {
-            if isRunning { finish(.failed(error.localizedDescription)) }
+            if isRunning { finish(.failed(error.localizedDescription + (stepCount > 0 ? " Say “resume” to carry on from here." : ""))) }
         }
     }
 
@@ -474,7 +491,7 @@ final class ComputerUseAgent: ObservableObject {
     /// Folds earlier days, or a long today, into a short summary. A failure just tries again later.
     private func compactMemory(apiKey: String) {
         let today = UsageLog.day(Date())
-        guard !compacting, UserDefaults.standard.bool(forKey: Memory.recentKey),
+        guard !compacting, !apiKey.isEmpty, UserDefaults.standard.bool(forKey: Memory.recentKey),
               case let folded = Memory.load().foldable(today: today), !folded.isEmpty,
               let history = Memory.load().toCompact(today: today),
               var request = try? JSONSerialization.jsonObject(with: QuestionHeuristic.requestBody(
@@ -575,7 +592,7 @@ final class ComputerUseAgent: ObservableObject {
                 Task { @MainActor in self?.append(message) }
             }
             let turn = try ComputerUseProtocol.parseResponse(data)
-            guard !turn.text.isEmpty else { return false }
+            guard !turn.text.isEmpty, !turn.text.contains(QuestionHeuristic.handOver) else { return false }
             messages.append(["role": "assistant", "content": [["type": "text", "text": turn.text]]])
             chatHistory = Array(messages.suffix(8))   // short memory so follow-ups work
             append("Claude: \(SpokenText.forUser(turn.text))")
@@ -1185,6 +1202,7 @@ final class ComputerUseAgent: ObservableObject {
         onEarlyTool: (@Sendable (ToolUseRequest) async throws -> Void)? = nil
     ) async throws -> Data {
         let provider = AIProvider.current
+        guard !apiKey.isEmpty else { throw ComputerUseProtocolError.api(message: needsAI) }
         var request = URLRequest(url: provider.endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 120
@@ -1253,6 +1271,12 @@ final class ComputerUseAgent: ObservableObject {
             } catch let error as URLError where !acted && RetryPolicy.isRetryable(error) && attempt < RetryPolicy.maxAttempts - 1 {
                 let wait = RetryPolicy.delay(attempt: attempt, retryAfter: nil)
                 onRetry("Connection problem, retrying in \(Int(wait.rounded(.up)))s…")
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                attempt += 1
+            } catch let error as ComputerUseProtocolError where onEarlyTool != nil && !acted && attempt < RetryPolicy.maxAttempts - 1 {
+                // The stream broke off or reported an error ("overloaded") before anything was done.
+                let wait = RetryPolicy.delay(attempt: attempt, retryAfter: nil)
+                onRetry("The reply was cut off (\(error.localizedDescription)), retrying in \(Int(wait.rounded(.up)))s…")
                 try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 attempt += 1
             }

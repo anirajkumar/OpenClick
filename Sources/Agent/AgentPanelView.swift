@@ -146,9 +146,9 @@ final class AgentWindowController {
 
     private func startTask(_ text: String) {
         let key = ComputerUseAgent.storedAPIKey()
-        guard !key.isEmpty else {
+        guard !key.isEmpty || ComputerUseAgent.isInstant(text) else {
             say(AppSettingsStorage.isLocked ? "I can't read your saved key. Quit OpenClick, open it again and allow it to use the Keychain."
-                : "Add your AI provider key in Settings first.")
+                : ComputerUseAgent.needsAI)
             return
         }
         // A soft tick instead of saying "On it" before every task; results are still spoken.
@@ -622,27 +622,9 @@ struct AgentPanelView: View {
                     NSApp.keyWindow?.level = .floating
                 }
                 .frame(minWidth: 400, minHeight: 540)
-            } else if connected { agentBody } else { connectBody }
+            } else { agentBody }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: connected)
-    }
-
-    private var connectBody: some View {
-        VStack(spacing: 14) {
-            MascotView(size: 120)
-            Text("OpenClick").font(.largeTitle.bold())
-            Text("Connect an AI provider to start.")
-                .foregroundStyle(.secondary)
-            ProviderFields(apiKey: $apiKey).frame(maxWidth: 340)
-            Button("Connect") {
-                AppSettingsStorage.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), account: ComputerUseAgent.apiKeyAccount)
-                connected = true
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(AIProvider.current.needsKey && apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .padding(32)
-        .frame(minWidth: 420, minHeight: 360)
     }
 
     /// Mascot and rings animate only while working or while you are actually speaking.
@@ -672,11 +654,19 @@ struct AgentPanelView: View {
     private func agentStack(height: CGFloat) -> some View {
         VStack(spacing: height < 560 ? 8 : 12) {
             header
+            if !connected {
+                Button { showSettings = true } label: {
+                    Label("Connect an AI to do more than simple commands", systemImage: "sparkles")
+                        .font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).padding(.vertical, 8)
+                        .glassCard(radius: 12, highlight: true)
+                }
+                .buttonStyle(.plain)
+            }
             hero(mascot: height >= 600 ? 78 : height >= 500 ? 52 : 0)
             languageSwitcher
             composer
             if height >= 460 && !agent.isRunning && agent.log.isEmpty { chips }
-            if case .failed = agent.phase {
+            if case .failed(let why) = agent.phase, why.contains("Privacy & Security") {
                 Button("Open Privacy & Security settings") { PermissionLinks.openPrivacyAndSecurity() }
                     .buttonStyle(.link)
                     .font(.caption)

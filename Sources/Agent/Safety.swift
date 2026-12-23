@@ -89,14 +89,14 @@ enum Safety {
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &found) == .success,
               var element = found else { return "" }
         // The click often lands on the text or icon inside a button.
-        for _ in 0..<3 {
-            for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
-                if let text: String = value(element, name), !text.isEmpty, text.count < 60 { return text }
-            }
+        var chain: [(role: String, names: [String])] = []
+        for _ in 0..<6 {
+            chain.append((value(element, kAXRoleAttribute) ?? "", [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
+                .compactMap { value(element, $0) as String? }.filter { !$0.isEmpty && $0.count < 60 }))
             guard let parent: AXUIElement = value(element, kAXParentAttribute) else { break }
             element = parent
         }
-        return ""
+        return SafetyRules.clickLabel(chain)
     }
 
     private static func value<T>(_ element: AXUIElement, _ name: String) -> T? {

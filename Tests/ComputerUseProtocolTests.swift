@@ -25,6 +25,7 @@ enum ComputerUseProtocolTests {
         testUsage()
         testSafetyRules()
         testReviewFixes()
+        testLaunchFixes()
         testSteering()
         testPrivacyMask()
         testSettingsFile()
@@ -844,6 +845,86 @@ enum ComputerUseProtocolTests {
         }
         TestSupport.expect(Agenda.parse("cancel the timer") == .cancelTimer && Agenda.parse("how do I set a timer in Clock") == nil, "timer control")
         TestSupport.expect(Agenda.clock(120) == "02:00.000" && Agenda.clock(3_661.5) == "1:01:01.500" && Agenda.clock(-1) == "00:00.000", "clock")
+    }
+
+    /// What a full review before launch turned up.
+    private static func testLaunchFixes() {
+        // No app is named, so nothing is quit; least of all OpenClick, or WhatsApp for "app".
+        for said in ["close this", "close this app", "close the app", "close it", "stop it", "stop this", "quit everything"] {
+            TestSupport.expect(FastCommandParser.parseSequence(said) == nil, "for the model: \(said)")
+        }
+        TestSupport.expect(!SelfName.matches("this"), "this isn't me")
+        let running = ["\u{200E}WhatsApp", "iTerm2", "Google Chrome", "Visual Studio Code", "Notes"]
+        for (said, index) in [("whatsapp", 0), ("chrome", 2), ("visual studio", 3), ("Notes", 4)] {
+            TestSupport.expectEqual(EarlyStart.pickToQuit(said, from: running), index)
+        }
+        for said in ["app", "it", "popup", "note"] { TestSupport.expect(EarlyStart.pickToQuit(said, from: running) == nil, "no guess: \(said)") }
+
+        var memory = Memory()
+        for fact in ["Lives in the city centre", "Meets Anita on Fridays", "Works with Ann"] { memory.remember(fact) }
+        TestSupport.expectEqual(MemoryCommand.parse("Forget it."), .neverMind)
+        _ = MemoryCommand.neverMind.apply(to: &memory)
+        TestSupport.expectEqual(memory.facts.count, 3)
+        _ = MemoryCommand.forget("ann").apply(to: &memory)
+        TestSupport.expectEqual(memory.facts, ["Lives in the city centre", "Meets Anita on Fridays"])
+
+        for task in ["Write a shopping list in Notes", "Convert this file to PDF", "Summarize this article", "Translate this paragraph", "What does this error mean?"] {
+            TestSupport.expect(!QuestionHeuristic.isQuestion(task), "needs the screen: \(task)")
+        }
+        for chat in ["Write a poem about rain", "Translate good morning to French", "What does this mean: carpe diem", "Explain article 21"] {
+            TestSupport.expect(QuestionHeuristic.isQuestion(chat), "still chat: \(chat)")
+        }
+        TestSupport.expect(QuestionHeuristic.systemPrompt().contains(QuestionHeuristic.handOver), "chat can hand over")
+
+        for more in ["search for flights to Delhi and pick the cheapest", "search for shoes on Amazon", "search for budget in Finder", "google pasta recipes and then open the first one"] {
+            TestSupport.expect(FastCommandParser.parseSequence(more) == nil, "more than a search: \(more)")
+        }
+        for search in ["search for salt and pepper", "search for trains to Pune", "google rock and roll", "search for cats on the moon"] {
+            TestSupport.expectEqual(FastCommandParser.parseSequence(search)?.count, 1)
+        }
+
+        for (said, minutes) in [("set a timer for an hour and a half", 90.0), ("set a timer for 2 and a half minutes", 2.5), ("set a timer for one and a half hours", 90),
+                                ("timer for a quarter of an hour", 15), ("set a timer for 1 hour and 15 minutes", 75)] {
+            TestSupport.expect(Agenda.parse(said) == .timer(seconds: minutes * 60), "timer: \(said) \(String(describing: Agenda.parse(said)))")
+        }
+        let now = Date()
+        for (said, title, minutes) in [("remind me in an hour and a half to call Sam", "call Sam", 90.0), ("remind me to call Sam in 2 hours 30 minutes", "call Sam", 150),
+                                       ("remind me in half an hour to stretch", "stretch", 30), ("remind me to rest in twenty minutes", "rest", 20),
+                                       ("remind me in 2 days to pay rent", "pay rent", 2880), ("remember to call Sam in 10 minutes", "call Sam", 10)] {
+            TestSupport.expect(Agenda.parse(said, now: now) == .remind(title: title, when: now.addingTimeInterval(minutes * 60)),
+                               "in: \(said) \(String(describing: Agenda.parse(said, now: now)))")
+        }
+        TestSupport.expect(Agenda.parse("remember to use dark mode") == nil, "something to know, not a reminder")
+        for (said, title, hour) in [("remind me to take my pill every night at 9 pm", "take my pill", 21), ("remind me to take my pill every evening at 8", "take my pill", 20),
+                                    ("remind me to take my pill every day at 8 in the evening", "take my pill", 20), ("remind me every morning at 7 to stretch", "stretch", 7),
+                                    ("remind me to lock up every night", "lock up", 21), ("remind me to read daily at 6pm", "read", 18), ("remember to stretch every day at 7 am", "stretch", 7),
+                                    ("remind me to check the oven every night at 12", "check the oven", 0)] {
+            TestSupport.expect(Wellbeing.parse(said) == .weekly(title: title, schedule: .init(days: Set(1...7), hour: hour, minute: 0)),
+                               "every: \(said) \(String(describing: Wellbeing.parse(said)))")
+        }
+        TestSupport.expect(Wellbeing.parse("remind me every Monday evening at 7 to call Sam") == .weekly(title: "call sam", schedule: .init(days: [2], hour: 19, minute: 0)), "one evening")
+
+        func shown(_ message: String) -> String { ComputerUseProtocolError.api(message: message).localizedDescription }
+        TestSupport.expectEqual(shown("The model example-1 was not found"), "The model example-1 was not found")
+        TestSupport.expect(shown("Your credit balance is too low").contains("out of credit"), "no credit")
+        TestSupport.expect(shown("invalid x-api-key").contains("Settings") && !shown("Incorrect API key provided: abc123").contains("abc123"), "bad key, never repeated")
+        TestSupport.expect(ComputerActionParseError.missingArgument("coordinate").localizedDescription.contains("coordinate"), "the model can correct itself")
+
+        func wakes(_ said: String) -> Bool { WakeWord.last(in: said) != nil }
+        TestSupport.expect(wakes("hey click") && wakes("so hey click open notes") && wakes("they click hey click"), "called")
+        TestSupport.expect(!wakes("when they click the checkout button") && !wakes("they click clicky"), "not called")
+        let twice = "hey click hey click open notes"
+        TestSupport.expectEqual(WakeWord.last(in: twice).map { String(twice[$0.upperBound...]) }, " open notes")
+
+        let wait = [ToolUseRequest(id: "a", name: "wait", inputJSON: Data("{\"duration\":5}".utf8))]
+        var patient = RepeatGuard()
+        TestSupport.expect(!(0..<12).contains { _ in patient.isStuck(wait, screen: "same") } && patient.isStuck(wait, screen: "same"), "waits longer, not forever")
+
+        let price = (role: "AXStaticText", names: ["₹2,999"])
+        TestSupport.expectEqual(SafetyRules.clickLabel([price, ("AXGroup", []), ("AXButton", ["Pay ₹2,999"])]), "Pay ₹2,999")
+        TestSupport.expectEqual(SafetyRules.clickLabel([price, ("AXGroup", ["Post"])]), "₹2,999")
+        TestSupport.expectEqual(SafetyRules.clickLabel([("AXImage", []), ("AXButton", ["Next"])]), "Next")
+        TestSupport.expectEqual(SafetyRules.clickLabel([]), "")
     }
 
     private static func testQuitMyself() {

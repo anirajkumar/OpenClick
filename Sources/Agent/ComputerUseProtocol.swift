@@ -79,6 +79,16 @@ enum ComputerActionParseError: Error, Equatable {
     case missingArgument(String)
 }
 
+extension ComputerActionParseError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .missingAction: return "The action is missing."
+        case .unsupportedAction(let name): return "The action \(name) is not supported."
+        case .missingArgument(let name): return "The argument \(name) is missing or invalid."
+        }
+    }
+}
+
 enum ComputerActionParser {
     static func parse(_ input: [String: Any]) throws -> ComputerAction {
         guard let name = input["action"] as? String else {
@@ -176,6 +186,17 @@ struct ModelTurn {
 enum ComputerUseProtocolError: Error, Equatable {
     case invalidResponse
     case api(message: String)
+}
+
+extension ComputerUseProtocolError: LocalizedError {
+    /// Shown and read out, so the usual two are put plainly. A key is never repeated.
+    var errorDescription: String? {
+        guard case .api(let message) = self else { return "The AI sent a reply I couldn't read. Please try again." }
+        func has(_ pattern: String) -> Bool { message.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        if has(#"api[- _]?key|authentication|unauthori[sz]ed"#) { return "The AI provider didn't accept your key. Check it in Settings." }
+        if has(#"credit balance|billing|insufficient_quota|exceeded your current quota"#) { return "Your AI provider says the account is out of credit or over its limit." }
+        return message
+    }
 }
 
 enum ComputerUseProtocol {
@@ -614,11 +635,12 @@ struct RepeatGuard {
     private var repeats = 0
 
     /// True once an identical turn on an identical screen has happened three times running.
+    /// Waiting for a slow page or an export looks the same each time, so that gets longer.
     mutating func isStuck(_ toolUses: [ToolUseRequest], screen: String) -> Bool {
         let actions = toolUses.reduce(into: Data()) { $0.append(Data($1.name.utf8)); $0.append($1.inputJSON) }
         repeats = last.map { $0.actions == actions && $0.screen == screen } == true ? repeats + 1 : 0
         last = (actions, screen)
-        return repeats >= 2
+        return repeats >= (toolUses.allSatisfy { $0.name == "wait" } ? 12 : 2)
     }
 }
 
@@ -775,6 +797,11 @@ enum FastCommandParser {
             return .keys(entry.combo, times: 1)
         }
         if let q = capture(t, "^(?:search|google|search google|search on google|search google for|search for|google search for) (?:for )?(.+)$") {
+            // More than a search ("… and pick the cheapest"), or a search somewhere else ("… on Amazon").
+            let more = #"\b(and|then) (then )?(pick|choose|select|open|click|book|buy|order|add|send|play|download|compare|tell|show|read|find|get|save|copy|give|go|sort|filter|summari[sz]e|check|put|make|write|email|message|share|call|watch) \w"#
+            let places = sites.keys.sorted().joined(separator: "|") + "|finder|ebay|flipkart|spotify|notes|mail|reddit|wikipedia|the app store|app store|this page|this site|my (files|mac|notes|email)"
+            if q.range(of: more, options: .regularExpression) != nil
+                || q.range(of: "\\b(on|in) (" + places + ")$", options: .regularExpression) != nil { return nil }
             var c = URLComponents(string: "https://www.google.com/search")!
             c.queryItems = [URLQueryItem(name: "q", value: q)]
             return c.url.map { .system(.openURL($0, app: nil)) }
@@ -787,12 +814,17 @@ enum FastCommandParser {
             }
             if let url = url(for: rest) { return .system(.openURL(url, app: nil)) }
             // App names are short; a long target is a task for the model, not an app.
-            if rest.split(separator: " ").count > 3 { return nil }
+            // "The first one" is something on the screen.
+            if rest.split(separator: " ").count > 3
+                || rest.range(of: "^(the )?(first|second|third|last|top) (one|1|result|link|video|item|email)$", options: .regularExpression) != nil { return nil }
             return .system(.openApp(stripApp(rest)))
         }
         if let rest = capture(t, "^(?:quit|exit|kill|close|stop) (.+)$") {
-            if rest.split(separator: " ").count > 3 { return nil }
-            return .system(.quitApp(stripApp(rest)))
+            let name = stripApp(rest)
+            // "Close this", "stop it": no app is named, so it is for the model to look at.
+            let vague = ["it", "this", "that", "these", "those", "them", "app", "application", "window", "everything", "all"]
+            if rest.split(separator: " ").count > 3 || vague.contains(name) { return nil }
+            return .system(.quitApp(name))
         }
         return nil
     }
@@ -899,6 +931,15 @@ enum QuestionHeuristic {
     private static let screenCues = ["screen", "this page", "this tab", "this window", "on the page", "click",
                                      "scroll", "bookmark", "button", "download", "type ", "press ", "on my desktop"]
 
+    /// "Summarize this article", "write a list in Notes": about something on the screen, or something to do.
+    private static func needsScreen(_ t: String) -> Bool {
+        if t.range(of: #"\b(this|these|my|the selected|the open) (\w+ )?(article|files?|errors?|messages?|paragraph|document|doc|pdf|e-?mail|text|image|photo|picture|video|spreadsheet|sheet|slides?|chart|table|code|selection|folder|app|dialog|popup)\b"#, options: .regularExpression) != nil { return true }
+        return t.range(of: #"^(write|translate|convert|summarize|give me|calculate)\b.*\b(in|into|to|on) (a |the |my |a new )?(notes?|reminders|pages|word|excel|numbers|keynote|textedit|finder|mail|google docs?|docs|sheets|slack|calendar|photos|desktop)\b"#, options: .regularExpression) != nil
+    }
+
+    /// The chat model's way of handing a request to the one that can see and click.
+    static let handOver = "NEEDS_SCREEN"
+
     /// Places, travel and prices need today's web, which chat doesn't have.
     static func needsWeb(_ text: String) -> Bool {
         let place = "(restaurant|hotel|cafe|café|biryani|pizza|food|bar|pub|resort|hostel|hospital|clinic|pharmacy|doctor|dentist|salon|gym|shop|store|mall|atm|petrol (pump|station)|gas station|parking|school|cinema|theatre|place to (eat|stay|visit)|places to (eat|stay|visit)|flight|train|bus|cab)(e?s)?"
@@ -911,7 +952,7 @@ enum QuestionHeuristic {
     static func isQuestion(_ raw: String) -> Bool {
         let t = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard !t.isEmpty else { return false }
-        if screenCues.contains(where: { t.contains($0) }) || MessageRequest.isMessaging(t) || MailRequest.matches(t) || WhatsAppRequest.matches(t) || needsWeb(t) { return false }
+        if screenCues.contains(where: { t.contains($0) }) || MessageRequest.isMessaging(t) || MailRequest.matches(t) || WhatsAppRequest.matches(t) || needsWeb(t) || needsScreen(t) { return false }
         return starters.contains { t.hasPrefix($0) } || raw.contains("?") && !t.hasPrefix("open ")
     }
 
@@ -921,6 +962,7 @@ enum QuestionHeuristic {
         directly, in \(TalkMode.current() == .talkative ? "three to six warm, chatty sentences" : "one to three short sentences") written as natural speech: no lists, markdown or links. \
         Speak to the user as "you"; never describe what they said or your own reasoning. \
         If you do not know something or it needs live data you do not have, say so briefly. \
+        If the request is about something on the user's screen or in their files or apps, or asks for something to be done on the Mac rather than said, reply with only \(handOver): another part of you that can see and click takes over. \
         You are part of OpenClick, which can do more than chat, so never say you cannot: it draws labelled 3D models \
         (the user says "explain a jet engine in 3D"), circles and explains things on the screen ("explain this page"), looks through the camera when asked ("what am I holding?"), controls the Mac to open apps, click and type, and remembers facts \
         when told "remember that …", reads the reminders and calendar on this Mac (the user says "what are my reminders" or "what is on my calendar", so never say there is no access), and has Silent, Normal and Talkative voice modes (the user says "switch to normal mode"; you cannot switch it yourself, so tell them to say that). You cannot watch or guard the Mac yourself: only Guard mode can, and it shows a full screen cover. Never say you are keeping an eye or watching; tell them to say "guard my laptop". You see only the recent messages of this conversation and the facts listed with them. \
@@ -1173,6 +1215,8 @@ enum SpeechPause {
         let last = command.lowercased().split(separator: " ").last.map(String.init) ?? ""
         if unfinished.contains(last) { return 4.5 }          // clearly mid-sentence
         if TaskControl.parse(command) != nil { return 0.5 }  // "stop", "wait", "continue"
+        // A search has no clear end: leave room for "… and pick the cheapest".
+        if command.range(of: #"^\W*(hey click\W+)?(search|google)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { return 1.3 }
         if FastCommandParser.isFast(command) || RepeatRequest.matches(command) || LocalCommand.parse(command) != nil || GazeCommand.parse(command) != nil
             || ClickCommand.target(command) != nil || TrendingCommand.destination(command, onX: true) != nil { return 0.6 }  // short, complete command
         if let words = DictationCommand.text(from: command), words.split(separator: " ").count <= 2 { return 0.8 }
@@ -1705,6 +1749,14 @@ enum SafetyRules {
             options: .regularExpression) != nil
     }
 
+    /// What a click presses, given what is under it and what that sits in, innermost first.
+    /// Its own name, unless a button or link around it matters more: the price inside "Pay ₹2,999" is still paying.
+    static func clickLabel(_ chain: [(role: String, names: [String])]) -> String {
+        let pressable = ["AXButton", "AXLink", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXCheckBox"]
+        let around = chain.filter { pressable.contains($0.role) }.flatMap(\.names)
+        return around.first { isConsequential(label: $0) } ?? chain.prefix(3).lazy.compactMap(\.names.first).first ?? ""
+    }
+
     /// Dropping something here deletes it.
     static func isTrash(_ label: String) -> Bool { ["trash", "bin"].contains(label.lowercased()) }
 
@@ -2151,6 +2203,20 @@ struct UnfinishedTask: Codable, Equatable {
 
 /// The recognizer sometimes keeps "Click" from "Hey Click" in front of what you said.
 enum WakeWord {
+    private static let phrases = ["hey click", "hey clicky", "hey clique", "hay click", "hi click", "hey openclick", "hey open click", "okay click", "ok click"]
+
+    /// Where the last "Hey Click" is, in lower case words. Whole words only: "when they click" isn't calling anyone.
+    static func last(in flat: String) -> Range<String.Index>? {
+        phrases.compactMap { phrase -> Range<String.Index>? in
+            var end = flat.endIndex
+            while let found = flat.range(of: phrase, options: .backwards, range: flat.startIndex..<end) {
+                if found.lowerBound == flat.startIndex || flat[flat.index(before: found.lowerBound)] == " " { return found }
+                end = flat.index(before: found.upperBound)
+            }
+            return nil
+        }.max { $0.lowerBound < $1.lowerBound }
+    }
+
     static func strip(_ said: String) -> String {
         // Before these it can't mean "click that button".
         said.replacingOccurrences(
@@ -2246,6 +2312,6 @@ enum SelfName {
     static func matches(_ name: String) -> Bool {
         let n = name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
             .replacingOccurrences(of: #"^(the|this) | (app|application|now|please)$"#, with: "", options: .regularExpression)
-        return ["yourself", "your self", "openclick", "open click", "clicky", "this"].contains(n)
+        return ["yourself", "your self", "openclick", "open click", "clicky"].contains(n)
     }
 }

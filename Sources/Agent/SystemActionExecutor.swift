@@ -58,9 +58,12 @@ enum SystemActionExecutor {
             $0.activationPolicy == .regular && $0.bundleIdentifier != own
                 && $0.bundleIdentifier != "com.apple.finder"
         }
-        guard let app = bestMatch(name, in: apps, key: { $0.localizedName ?? "" }) else {
-            return "\"\(name)\" is not running."
+        guard let index = EarlyStart.pickToQuit(name, from: apps.map { $0.localizedName ?? "" }) else {
+            // "Close the popup" names no app at all; the caller lets the model look.
+            let known = EarlyStart.pickToQuit(name, from: installed().map { $0.deletingPathExtension().lastPathComponent }) != nil
+            return known ? "\"\(name)\" is not running." : "No app named \"\(name)\" is running."
         }
+        let app = apps[index]
         let label = app.localizedName ?? name
         app.terminate()
         for _ in 0..<15 {

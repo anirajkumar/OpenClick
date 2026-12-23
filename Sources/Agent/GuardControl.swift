@@ -285,7 +285,7 @@ final class GuardControl: ObservableObject {
         var problem: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &problem) else {
             // A Mac without a password has nothing to ask for. Anything else is no reason to let someone in.
-            if problem?.code == LAError.passcodeNotSet.rawValue { finish(); return }
+            if problem?.code == LAError.passcodeNotSet.rawValue { welcome(); return }
             unlocking = false
             say("I can't check that it's you right now. Try again in a moment.")
             return
@@ -308,11 +308,9 @@ final class GuardControl: ObservableObject {
     private func welcome() {
         let summary = GuardText.summary(visitors: visitors, touches: touches, messages: messages.count, sent: sent, failed: failed)
         let detail = messages.map { "“\($0)”" }.joined(separator: "\n")
-        let waiting = held
         finish()
         AgentWindowController.shared.agent.showReply(detail.isEmpty ? summary : summary + "\n" + detail)
         Speaker.shared.say(summary)
-        waiting.forEach { $0() }
     }
 
     private func finish() {
@@ -332,10 +330,13 @@ final class GuardControl: ObservableObject {
         NSApp.presentationOptions = []
         windows.forEach { $0.close() }
         windows = []
-        held = []
         watching = false
         unlocking = false
         armed = false
+        // Reminders that came while guarding, however it ended.
+        let waiting = held
+        held = []
+        waiting.forEach { $0() }
     }
 
     private func say(_ text: String) {

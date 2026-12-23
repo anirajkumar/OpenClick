@@ -98,11 +98,13 @@ enum MemoryCommand: Equatable {
     case remember(String)
     case forgetLast, forgetAll, list
     case forget(String)
+    case neverMind   // "forget it" drops the subject, not what is saved
 
     static func parse(_ raw: String) -> MemoryCommand? {
         let text = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".!?")))
         let lower = text.lowercased()
         if ["forget that", "forget the last thing"].contains(lower) { return .forgetLast }
+        if ["forget it", "forget about it", "forget this", "forget about this"].contains(lower) { return .neverMind }
         if ["forget everything", "clear your memory", "clear memory"].contains(lower) { return .forgetAll }
         if ["what do you remember", "what have you remembered", "what do you know about me"].contains(lower) { return .list }
         func rest(after prefixes: [String]) -> String? {
@@ -132,10 +134,15 @@ enum MemoryCommand: Equatable {
             return "I've forgotten everything."
         case .forget(let words):
             let before = memory.facts.count
-            memory.facts.removeAll { $0.localizedCaseInsensitiveContains(words) }
-            memory.recent.removeAll { $0.task.localizedCaseInsensitiveContains(words) }
-            if memory.summary?.localizedCaseInsensitiveContains(words) == true { memory.summary = nil }
+            // Whole words: "forget Ann" leaves Anna alone.
+            let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: words) + "(?![\\p{L}\\p{N}])"
+            func mentions(_ text: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+            memory.facts.removeAll(where: mentions)
+            memory.recent.removeAll { mentions($0.task) }
+            if let summary = memory.summary, mentions(summary) { memory.summary = nil }
             return before == memory.facts.count ? "I hadn't saved anything about that." : "Forgotten."
+        case .neverMind:
+            return "Okay, never mind."
         case .list:
             return memory.facts.isEmpty ? "You haven't asked me to remember anything."
                 : "I remember: " + memory.facts.joined(separator: "; ")

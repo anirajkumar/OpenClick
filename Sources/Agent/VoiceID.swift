@@ -117,7 +117,7 @@ final class VoiceLearner: NSObject, ObservableObject, NSWindowDelegate {
     private var window: NSWindow?
     private var work: Task<Void, Never>?
     private var done: ((String) -> Void)?
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let ring = AudioRing()
 
     func open(done: @escaping (String) -> Void) {
@@ -132,9 +132,11 @@ final class VoiceLearner: NSObject, ObservableObject, NSWindowDelegate {
 
     private func learn() async {
         guard await AVCaptureDevice.requestAccess(for: .audio) else { return end("I can't use the microphone.") }
-        let input = engine.inputNode
+        engine = AVAudioEngine()   // the microphone may have changed since last time
+        let input = engine.inputNode, format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { return end("I can't find a microphone.") }
         let ring = self.ring
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in ring.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ring.append(buffer) }
         do { try engine.start() } catch { return end("I can't use the microphone.") }
         var prints: [[Float]] = []
         var mismatches = 0

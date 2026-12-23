@@ -66,6 +66,10 @@ enum Agenda: Equatable {
             return .reminders(day: has(#"\btomorrow\b"#) ? 1 : has(#"\btoday\b"#) ? 0 : nil)
         }
 
+        // "Remember to call Mum at 5" is a reminder; without a time it is something to know.
+        if low.hasPrefix("remember to "), case .remind(let title, let when?)? = parse("remind me to " + text.dropFirst(12), now: now) {
+            return .remind(title: title, when: when)
+        }
         if has(#"^(remind me|(set|add|create|make|put) ((a|an|one|more|new|another|second|quick) ){0,3}reminder)\b"#) {
             var (rest, when) = split(text, now: now)
             rest = strip(rest, #"^(remind me|(set|add|create|make|put) ((a|an|one|more|new|another|second|quick) ){0,3}reminder)\b"#)
@@ -89,7 +93,10 @@ enum Agenda: Equatable {
 
     /// "2 mins", "one minute 30 seconds", "half an hour": the lengths in the sentence, added up.
     private static func duration(_ text: String) -> TimeInterval {
-        let words = text.replacingOccurrences(of: "half an ", with: "0.5 ").replacingOccurrences(of: "half a ", with: "0.5 ")
+        // "An hour and a half" and "two and a half hours" become "… hour 0.5 hour".
+        let words = [(#"\b(\S+) and a half (hour|minute|min)s?\b"#, "$1 $2 0.5 $2"), (#"\b(hour|minute|min)s? and a half\b"#, "$1 0.5 $1"),
+                     (#"\bthree[- ]quarters of an hour\b"#, "45 minutes"), (#"\b(a )?quarter of an hour\b"#, "15 minutes"), (#"\bhalf an? "#, "0.5 ")]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
         let spelled = NumberFormatter()
         spelled.numberStyle = .spellOut
         spelled.locale = Locale(identifier: "en_US")
@@ -119,13 +126,18 @@ enum Agenda: Equatable {
 
     /// Takes the time out of the sentence: "in 10 minutes", or anything macOS reads as a date.
     private static func split(_ text: String, now: Date) -> (rest: String, when: Date?) {
-        if let range = text.range(of: #"\bin (\d+|an?|one) (minute|hour|day)s?\b"#, options: [.regularExpression, .caseInsensitive]) {
-            let words = text[range].lowercased().split(separator: " ")
-            let count = Double(words[1]) ?? 1
-            let unit: Double = words[2].hasPrefix("minute") ? 60 : words[2].hasPrefix("hour") ? 3600 : 86_400
+        // "in 10 minutes", "in an hour and a half", "in 2 hours 30 minutes".
+        let count = "(?:\\d+(?:\\.\\d+)?|half an?|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety)"
+        let length = count + "(?: and a half)? (?:hour|hr|minute|min|second|sec)s?\\b(?: and a half\\b)?"
+        if let range = text.range(of: "\\bin \(length)(?:,? (?:and )?\(length))*", options: [.regularExpression, .caseInsensitive]) {
             var rest = text
             rest.removeSubrange(range)
-            return (rest, now.addingTimeInterval(count * unit))
+            return (rest, now.addingTimeInterval(duration(text[range].lowercased())))
+        }
+        if let range = text.range(of: #"\bin (\d+|an?|one) days?\b"#, options: [.regularExpression, .caseInsensitive]) {
+            var rest = text
+            rest.removeSubrange(range)
+            return (rest, now.addingTimeInterval((Double(text[range].split(separator: " ")[1]) ?? 1) * 86_400))
         }
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
               let match = detector.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),

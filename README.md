@@ -137,7 +137,7 @@ Also on WhatsApp: "send the invoice PDF to Murali on WhatsApp" or "send my lates
 
 Off unless you tick "Keep a log on this Mac" in Settings. It records what you said, what OpenClick did and said, in `~/Library/Logs/OpenClick/openclick.log` (at most two 1 MB files). It can contain names and message words; it never contains keys or screenshots and is not uploaded. Lines mentioning passwords or codes, and dictated text, are left out.
 
-If a task is cut off (you pressed Esc, left it paused, or OpenClick restarted), say "resume" within 12 hours. The unfinished task and its steps, without the words it typed, are kept on your Mac until it finishes.
+If a task is cut off (you pressed Esc, left it paused, the connection or the AI account failed, or OpenClick restarted), say "resume" within 12 hours. The unfinished task and its steps, without the words it typed, are kept on your Mac until it finishes.
 
 With "Remember my recent tasks" on, the first request of each day condenses earlier days into a short summary (one small AI call), so the history stays short.
 

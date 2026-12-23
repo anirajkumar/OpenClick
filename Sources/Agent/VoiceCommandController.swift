@@ -43,8 +43,58 @@ final class VoiceCommandController: ObservableObject {
     private func watchForCalls() {
         callWatch?.invalidate()
         callWatch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkCall() }
+            Task { @MainActor in self?.checkCall(); self?.checkMicrophone() }
         }
+        // After sleep the microphone can look open and hear nothing.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if self?.handsFreeActive == true { self?.reopenMicrophone() }
+            }
+        }
+    }
+
+    private var deadChecks = 0
+
+    /// Hands-free is on but the microphone isn't running: AirPods came or went, one was plugged in,
+    /// or permission was only just given. Seen twice in a row, because push-to-talk leaves a short gap.
+    private func checkMicrophone() {
+        let dead = handsFree && !sleeping && !listening && !onCall && !learning && !(handsFreeActive && engine.isRunning)
+        deadChecks = dead ? deadChecks + 1 : 0
+        guard deadChecks >= 2, Self.isPermitted else { return }
+        deadChecks = 0
+        reopenMicrophone()
+    }
+
+    /// A new engine, because the old one keeps the old microphone's format.
+    private func reopenMicrophone() {
+        stopSession()
+        engine = AVAudioEngine()
+        startContinuous()
+    }
+
+    private static var isPermitted: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    }
+
+    /// Asks macOS if it was never asked: an app that hasn't isn't listed in System Settings.
+    private func permitted() -> Bool {
+        if Self.isPermitted { return true }
+        if SFSpeechRecognizer.authorizationStatus() == .notDetermined || AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            problem = "Allow the microphone and speech recognition, then try again."
+            SFSpeechRecognizer.requestAuthorization { @Sendable _ in AVCaptureDevice.requestAccess(for: .audio) { @Sendable _ in } }
+        } else {
+            problem = "Allow Speech Recognition and Microphone for OpenClick in System Settings."
+        }
+        return false
+    }
+
+    /// Nil on a Mac with no microphone. Listening with its empty format would crash.
+    private func microphoneFormat() -> AVAudioFormat? {
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        if format.sampleRate > 0 && format.channelCount > 0 { return format }
+        problem = "I can't find a microphone. Connect one and I'll start listening."
+        return nil
     }
 
     private func checkCall() {
@@ -317,10 +367,9 @@ final class VoiceCommandController: ObservableObject {
     @Published private(set) var handsFreeActive = false
 
     private static let rightOptionKeyCode: UInt16 = 61
-    private static let wakePhrases = ["hey click", "hey clicky", "hey clique", "hay click", "hi click", "hey openclick", "hey open click", "okay click", "ok click"]
     private static let sessionLength: TimeInterval = 50   // recognizer caps near a minute
 
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var monitors: [Any] = []
@@ -543,14 +592,12 @@ final class VoiceCommandController: ObservableObject {
             problem = "Speech recognition is unavailable."
             return
         }
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-            problem = "Allow Speech Recognition and Microphone for OpenClick in System Settings."
-            return
-        }
+        guard permitted() else { return }
         guard recognizer.supportsOnDeviceRecognition else {
             problem = "Hands-free needs on-device speech recognition, which isn't available for this language."
             return
         }
+        guard let format = microphoneFormat() else { return }
         problem = nil
         continuousRecognizer = recognizer
 
@@ -561,7 +608,7 @@ final class VoiceCommandController: ObservableObject {
         let recorder = self.recorder
         let gate = self.gate
         let ring = self.ring
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             box.append(buffer)
             if gate.isClosed { return }
             ring.append(buffer)
@@ -663,12 +710,7 @@ final class VoiceCommandController: ObservableObject {
 
     /// Where the last "Hey Click" is.
     private func wake(in flat: String) -> Range<String.Index>? {
-        var best: Range<String.Index>?
-        for phrase in Self.wakePhrases {
-            if let r = flat.range(of: phrase, options: .backwards), best == nil || r.lowerBound > best!.lowerBound {
-                best = r
-            }
-        }
+        var best = WakeWord.last(in: flat)
         // The recognizer often drops "Hey": accept an utterance that starts with "click" as the wake word.
         if best == nil, !awake, flat.hasPrefix("click"),
            flat.count == 5 || flat.dropFirst(5).first == " " {
@@ -811,14 +853,12 @@ final class VoiceCommandController: ObservableObject {
             problem = "Speech recognition is unavailable."
             return false
         }
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-            problem = "Allow Speech Recognition and Microphone for OpenClick in System Settings."
-            return false
-        }
+        guard permitted() else { return false }
         if onDevice && !recognizer.supportsOnDeviceRecognition {
             problem = "Hands-free needs on-device speech recognition, which isn't available for this language."
             return false
         }
+        guard let format = microphoneFormat() else { return false }
         problem = nil
         heard = ""
         delivered = false
@@ -834,7 +874,7 @@ final class VoiceCommandController: ObservableObject {
         input.removeTap(onBus: 0)
         let meter = self.meter
         let recorder = self.recorder
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             req.append(buffer)
             recorder.append(buffer)
             meter.process(buffer)

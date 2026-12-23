@@ -79,17 +79,30 @@ final class AgendaControl: ObservableObject {
         if AgentWindowController.shared.isOnScreen { AgentWindowController.shared.show() }
         guard Speaker.shared.enabled else { return }
         NSSound(named: "Glass")?.play()
-        // Let the tone finish before the voice starts.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            Speaker.shared.say("Hey Boss! " + message.replacingOccurrences(of: "\n", with: ". "))
+        toSay.append(message)
+        guard toSay.count == 1 else { return }   // the one waiting to speak says this one too
+        Task {
+            // Let the tone finish before the voice starts.
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            var greeting = "Hey Boss! "
+            while let next = toSay.first {
+                // One after the other, and never over something being said. Half a minute at most.
+                for _ in 0..<100 where Speaker.shared.isSpeaking { try? await Task.sleep(nanoseconds: 300_000_000) }
+                if GuardControl.shared.armed { toSay = []; return }
+                Speaker.shared.say(greeting + next.replacingOccurrences(of: "\n", with: ". "))
+                greeting = ""
+                toSay.removeFirst()
+            }
         }
     }
+    private var toSay: [String] = []
     @Published var timerEnd: Date? { didSet { refreshBubble() } }
     private var countdown: Timer?
     private var bubbleWatch: Timer?
     private var bubbleShows: String?
 
-    private func startTimer(_ seconds: TimeInterval) {
+    /// Returns its length in words.
+    private func startTimer(_ seconds: TimeInterval) -> String {
         countdown?.invalidate()
         passing = nil
         timerEnd = Date().addingTimeInterval(seconds)
@@ -102,6 +115,7 @@ final class AgendaControl: ObservableObject {
         }
         RunLoop.main.add(timer, forMode: .common)
         countdown = timer
+        return length
     }
 
     /// With the window away, the floating mascot holds the reminder or the countdown.
@@ -142,8 +156,7 @@ final class AgendaControl: ObservableObject {
         switch request {
         case .timer(let seconds):
             guard seconds >= 1, seconds <= 86_400 else { return "For how long? Say, set a timer for 2 minutes." }
-            startTimer(seconds)
-            return "Timer started."
+            return "Timer set for \(startTimer(seconds))."
         case .cancelTimer:
             guard timerEnd != nil else { return "No timer is running." }
             countdown?.invalidate()
@@ -283,8 +296,13 @@ final class AgendaControl: ObservableObject {
     /// The mascot you already have says it: the window comes forward with the whole message, read aloud.
     func alert(_ message: String) {
         // Reminders are private: not for a visitor's eyes or ears.
-        if GuardControl.shared.armed { GuardControl.shared.hold { [weak self] in self?.alert(message) }; return }
-        let text = "Hey Boss!\n" + message
+        if GuardControl.shared.armed {
+            let time = Date().formatted(date: .omitted, time: .shortened)   // "in 10 minutes" is old news by then
+            GuardControl.shared.hold { [weak self] in self?.alert("At \(time): \(message)") }
+            return
+        }
+        // Added to one still showing, so neither is lost.
+        let text = (passing ?? "Hey Boss!") + "\n" + message
         passing = text
         announce(message)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in

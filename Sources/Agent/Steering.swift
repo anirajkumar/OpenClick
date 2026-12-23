@@ -53,6 +53,16 @@ enum EarlyStart {
         let ending = lowered.indices.filter { lowered[$0].hasSuffix(" " + name) }
         return ending.count == 1 ? ending[0] : nil
     }
+
+    /// The running app to quit. Never a guess from a few letters: "app" is not WhatsApp.
+    static func pickToQuit(_ name: String, from apps: [String]) -> Int? {
+        // Some names carry an invisible mark in front, WhatsApp's for one.
+        let seen = apps.map { String($0.unicodeScalars.filter { $0.properties.generalCategory != .format }).lowercased() }
+        let wanted = name.lowercased().replacingOccurrences(of: ".app", with: "").trimmingCharacters(in: .whitespaces)
+        if let found = pick(wanted, from: seen) { return found }
+        let starting = seen.indices.filter { seen[$0].hasPrefix(wanted + " ") }
+        return starting.count == 1 ? starting[0] : nil
+    }
 }
 
 /// "Open Notes and click New Note": shortcuts and named controls in a row, done on the Mac with no AI.

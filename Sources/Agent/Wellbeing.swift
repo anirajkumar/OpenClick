@@ -13,6 +13,7 @@ enum Wellbeing: Equatable {
     static func parse(_ raw: String) -> Wellbeing? {
         let text = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             .replacingOccurrences(of: #"^(hey click[, ]+)?(please |can you |could you )?"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "^remember to ", with: "remind me to ", options: .regularExpression)
         func groups(_ pattern: String) -> [String]? {
             guard let regex = try? NSRegularExpression(pattern: pattern),
                   let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
@@ -70,6 +71,15 @@ enum Wellbeing: Equatable {
     private static func parseWeekly(_ text: String) -> Wellbeing? {
         guard text.hasPrefix("remind me ") else { return nil }
         var rest = String(text.dropFirst(10)).replacingOccurrences(of: ".m.", with: "m").replacingOccurrences(of: ".m", with: "m")
+        // "Every night", "every Monday evening", "daily … at 8 in the evening": the part of the day tells 8 pm from 8 am.
+        var part: String?
+        let parts = "(?:morning|afternoon|evening|night)"
+        for (pattern, plain) in [("\\bdaily\\b", "every day"), (" o'?clock\\b", ""), ("\\bevery \(parts)\\b", "every day"),
+                                 ("(?<=day|days) \(parts)s?\\b", ""), (" (?:in the|at) \(parts)\\b", "")] {
+            guard let found = rest.range(of: pattern, options: .regularExpression) else { continue }
+            part = part ?? ["morning", "afternoon", "evening", "night"].first { rest[found].contains($0) }
+            rest.replaceSubrange(found, with: plain)
+        }
         let day = "(?:sun|mon|tues|wednes|thurs|fri|satur)days?|weekdays?|weekends?|day"
         // "every Monday", "on Mondays and Fridays": a plain "on Friday" is a one-off for the calendar.
         let pattern = "\\b(?:(?:on )?every|on(?= \\w+days\\b)) (?:\(day))\\b(?:(?:, and| and|,)? (?:every )?(?:\(day))\\b)*"
@@ -83,18 +93,23 @@ enum Wellbeing: Equatable {
         }
         rest.removeSubrange(when)
         let clock = #"\b(?:at )?(\d{1,2})(?::(\d\d))? ?(am|pm)?\b"#
-        guard !days.isEmpty, let regex = try? NSRegularExpression(pattern: clock),
-              let match = regex.matches(in: rest, range: NSRange(rest.startIndex..., in: rest)).last(where: {
+        guard !days.isEmpty, let regex = try? NSRegularExpression(pattern: clock) else { return nil }
+        // No time said: a usual one for that part of the day. The reply says which.
+        var hour = ["morning": 8, "afternoon": 14, "evening": 18, "night": 21][part ?? ""] ?? 0, minute = 0
+        if let match = regex.matches(in: rest, range: NSRange(rest.startIndex..., in: rest)).last(where: {
                   // A bare number only counts as a time after "at" or with am/pm or minutes.
                   let whole = Range($0.range, in: rest).map { String(rest[$0]) } ?? ""
                   return whole.hasPrefix("at ") || $0.range(at: 2).location != NSNotFound || $0.range(at: 3).location != NSNotFound
-              }), let time = Range(match.range, in: rest) else { return nil }
+              }), let time = Range(match.range, in: rest) {
         func group(_ i: Int) -> String? { Range(match.range(at: i), in: rest).map { String(rest[$0]) } }
-        var hour = Int(group(1) ?? "") ?? 0
-        let minute = Int(group(2) ?? "") ?? 0
+        hour = Int(group(1) ?? "") ?? 0
+        minute = Int(group(2) ?? "") ?? 0
         if let half = group(3) { hour = hour % 12 + (half == "pm" ? 12 : 0) }
-        guard hour < 24, minute < 60 else { return nil }
+        else if part == "afternoon" || part == "evening" || part == "night" && (5...11).contains(hour), hour < 12 { hour += 12 }
+        else if part == "night" || part == "morning", hour == 12 { hour = 0 }
         rest.removeSubrange(time)
+        } else if part == nil { return nil }
+        guard hour < 24, minute < 60 else { return nil }
         let title = rest.split(separator: " ").joined(separator: " ")
             .replacingOccurrences(of: #"^(to|about) "#, with: "", options: .regularExpression)
         return .weekly(title: title.isEmpty ? "check your reminder" : title, schedule: Schedule(days: days, hour: hour, minute: minute))
