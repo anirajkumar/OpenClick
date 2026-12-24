@@ -4,7 +4,12 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        AgentWindowController.shared.show()
+        // At login it starts tucked away in the menu bar, not on top of what you are doing.
+        if LoginItem.openedThisLaunch, UserDefaults.standard.bool(forKey: SetupView.doneKey) {
+            ListeningHUD.shared.docked = true
+        } else {
+            AgentWindowController.shared.show()
+        }
         AgentWindowController.shared.startVoice()
     }
 

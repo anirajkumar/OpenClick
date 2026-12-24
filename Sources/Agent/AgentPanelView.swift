@@ -1040,6 +1040,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     claudeCard
+                    LoginToggle()
                     safetyCard
                     card("Guard mode", icon: "eye.fill") { GuardFields(close: { save(); close() }) }
                     agendaCard

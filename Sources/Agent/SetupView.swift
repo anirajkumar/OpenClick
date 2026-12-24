@@ -106,6 +106,7 @@ struct SetupView: View {
             fact("iphone", "Your iPhone as a remote", "Settings → Phone remote.")
             ToggleTile(icon: "face.smiling", title: "Floating mascot", subtitle: "Tap it to speak",
                        isOn: Binding(get: { floating }, set: { FloatingMascot.shared.setEnabled($0) }))
+            LoginToggle()
         }
     }
 

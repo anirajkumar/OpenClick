@@ -25,6 +25,7 @@
    ```
 2. Choose your AI in the setup guide: Claude (default, `claude-haiku-5-5`), OpenAI, Gemini, OpenRouter, Ollama on your Mac, or any OpenAI-compatible address. Claude is the best tested; the others are new. Screenshots and your request go to the provider you choose.
 3. Grant **Accessibility** and **Screen Recording** (System Settings → Privacy & Security), plus **Microphone** and **Speech Recognition** when asked. Relaunch once.
+4. Optional: move OpenClick to Applications and switch on **Open at login** (in the setup guide or Settings). It then starts quietly in the menu bar, without its window, so reminders and the phone remote keep working after a restart. macOS lists it under System Settings → General → Login Items, where you can also turn it off.
 
 Ad-hoc signing (`-`) resets permissions on every rebuild. For stable permissions, sign with a local certificate named `OpenClick Dev` (`CODESIGN_IDENTITY` defaults to that name).
 
