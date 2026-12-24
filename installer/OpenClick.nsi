@@ -51,4 +51,6 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\OpenClick.lnk"
   Delete "$DESKTOP\OpenClick.lnk"
   DeleteRegKey HKCU "${UNINSTALL}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "OpenClick"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "OpenClick"
 SectionEnd

@@ -211,4 +211,17 @@ public class QuitAndTickerTests
         Assert.Equal("Next", SafetyRules.ClickLabel([("Image", []), ("Button", ["Next"])]));
         Assert.Equal("", SafetyRules.ClickLabel([]));
     }
+
+    [Fact]
+    public void OpenAtLogin()
+    {
+        Assert.Equal("\"C:\\Apps\\OpenClick.exe\" --login", Login.Command(@"C:\Apps\OpenClick.exe"));
+        Assert.False(Login.Blocked(null));
+        Assert.False(Login.Blocked([0x02, 0, 0, 0]));   // enabled
+        Assert.False(Login.Blocked([0x06, 0, 0, 0]));
+        Assert.True(Login.Blocked([0x03, 0, 0, 0]));    // turned off by the user
+        Assert.True(Login.StaysInTray(["--login"], true));
+        Assert.False(Login.StaysInTray(["--login"], false));   // setup first
+        Assert.False(Login.StaysInTray([], true));              // opened by hand
+    }
 }

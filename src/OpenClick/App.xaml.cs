@@ -62,6 +62,8 @@ public partial class App : Application
         };
         tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) window.ShowHome(); };
         window.Show();
+        // Started at sign-in, after setup: stay in the tray.
+        if (Login.StaysInTray(e.Args, window.IsSetUp)) window.Hide();
     }
 
     /// The icon redrawn smaller or in greys. Made once, so no handles pile up.

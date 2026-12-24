@@ -268,6 +268,7 @@ public partial class MainWindow : Window
         PrivateTitles.Text = settings.PrivateTitles;
         AllowControl.IsChecked = settings.AllowControl;
         EyeBox.IsChecked = settings.EyeTracking;
+        SyncLogin();
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
         BarChoice.ItemsSource = Enum.GetValues<BarMode>().Select(b => b.Title()).ToArray();
@@ -1237,6 +1238,30 @@ public partial class MainWindow : Window
         if (speak) _ = Speak(reply, settings.Talk);
         asked = reply.TrimEnd().EndsWith('?');
         if (asked) ShowHome();   // it is asking you something
+    }
+
+    public bool IsSetUp => settings.SetupDone && settings.SetupSeen >= 2;
+
+    /// The switches show what Windows really has, including a choice made in Windows Settings or Task Manager.
+    private void SyncLogin()
+    {
+        LoginBox.IsChecked = SetupLogin.IsChecked = LoginItem.On;
+        LoginNote.Text = LoginItem.Registered && LoginItem.Blocked ? "Windows has this turned off in Settings > Apps > Startup. Turn it on there." : "Starts in the tray when you sign in to Windows. Off by default.";
+    }
+
+    private void LoginClicked(object sender, RoutedEventArgs e) => ChangeLogin(LoginBox.IsChecked == true);
+    private void SetupLoginClicked(object sender, RoutedEventArgs e) => ChangeLogin(SetupLogin.IsChecked == true);
+
+    private void ChangeLogin(bool on)
+    {
+        try
+        {
+            if (on) LoginItem.Set(true);
+            if (on && LoginItem.Blocked) LoginItem.OpenWindowsSettings();   // never override the user's choice there
+            else if (!on) LoginItem.Set(false);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { LoginNote.Text = "Windows would not allow that."; }
+        SyncLogin();
     }
 
     private IEyeSource? gazeEye;

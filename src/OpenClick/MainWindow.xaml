@@ -150,6 +150,7 @@
               <local:Mascot Height="90"/>
               <TextBlock Text="You're ready" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
               <TextBlock Style="{StaticResource Note}" TextAlignment="Center" Text="Try “open three new tabs” or “what can you do?”. Press Esc, or move the mouse, to stop any time."/>
+              <CheckBox x:Name="SetupLogin" Content="Open at login: start in the tray when you sign in" Foreground="White" Margin="0,8,0,0" Click="SetupLoginClicked"/>
               <CheckBox x:Name="SetupFloating" Content="Floating mascot: click it to speak" Foreground="White" Margin="0,16,0,0"/>
             </StackPanel>
           </Border>
@@ -175,6 +176,8 @@
           <Border x:Name="PageMore" Style="{StaticResource Card}" Padding="18" Visibility="Collapsed"><StackPanel>
             <TextBlock Text="Voice, memory and speech" FontSize="22" FontWeight="Bold"/>
           <Button Content="Run setup again" HorizontalAlignment="Left" Margin="0,10,0,0" Click="RunSetupClicked"/>
+          <CheckBox x:Name="LoginBox" Content="Open at login" Foreground="White" Margin="0,12,0,0" Click="LoginClicked"/>
+          <TextBlock x:Name="LoginNote" Style="{StaticResource Note}" Text="Starts in the tray when you sign in to Windows. Off by default."/>
           <TextBlock Text="Mascot" FontWeight="SemiBold" Margin="0,12,0,4"/>
           <Border Style="{StaticResource Card}" CornerRadius="10" Padding="3">
             <UniformGrid Rows="1">
