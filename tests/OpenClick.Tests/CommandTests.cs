@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -248,5 +249,36 @@ public class QuitAndTickerTests
         }
         foreach (var said in new[] { "Take 200 mg twice a day.", "Those symptoms could be an infection.", "See a doctor about it." }) Assert.True(LocalVoiceRules.LooksMedical(said));
         foreach (var said in new[] { "Your timer is done.", "I opened the tablet settings.", "The meeting is at five." }) Assert.False(LocalVoiceRules.LooksMedical(said));
+    }
+
+    [Fact]
+    public void OfflineVoiceNativeAndFiles()
+    {
+        // The sizes and offsets of sherpa-onnx 2.0.4's c-api.h structs on a 64-bit machine, from the header compiled with clang.
+        Assert.Equal([56, 56, 64, 48, 64, 64, 56, 424, 456, 104, 16], new[]
+        {
+            Marshal.SizeOf<SherpaVits>(), Marshal.SizeOf<SherpaMatcha>(), Marshal.SizeOf<SherpaKokoro>(), Marshal.SizeOf<SherpaKitten>(), Marshal.SizeOf<SherpaZipvoice>(),
+            Marshal.SizeOf<SherpaPocket>(), Marshal.SizeOf<SherpaSupertonic>(), Marshal.SizeOf<SherpaModel>(), Marshal.SizeOf<SherpaTtsConfig>(), Marshal.SizeOf<SherpaGenerationConfig>(), Marshal.SizeOf<SherpaAudio>(),
+        });
+        Assert.Equal([368, 432, 8, 48, 12], new[]
+        {
+            (int)Marshal.OffsetOf<SherpaModel>(nameof(SherpaModel.Supertonic)), (int)Marshal.OffsetOf<SherpaTtsConfig>(nameof(SherpaTtsConfig.MaxNumSentences)),
+            (int)Marshal.OffsetOf<SherpaGenerationConfig>(nameof(SherpaGenerationConfig.Sid)), (int)Marshal.OffsetOf<SherpaGenerationConfig>(nameof(SherpaGenerationConfig.Extra)),
+            (int)Marshal.OffsetOf<SherpaAudio>(nameof(SherpaAudio.SampleRate)),
+        });
+        Assert.True(LocalVoiceRules.Complete(LocalVoiceRules.ModelFiles));
+        Assert.False(LocalVoiceRules.Complete(LocalVoiceRules.ModelFiles.Skip(1)));
+        Assert.True(LocalVoiceRules.Matches(LocalVoiceRules.ModelFingerprint.ToUpperInvariant()));
+        Assert.False(LocalVoiceRules.Matches("00"));
+        Assert.Equal("{\"text\":\"Hi\",\"language\":\"en\",\"voice\":5}", LocalVoiceRules.Request("Hi", "en", 5));
+
+        // 1 s at 1000 Hz with a sound from 400 to 500: kept from 350 (50 ms before) to 750 (250 ms after).
+        var clip = new float[1000]; for (var i = 400; i <= 500; i++) clip[i] = 0.5f;
+        var wav = LocalVoiceRules.Wav(clip, 1000)!;
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(wav, 0, 4));
+        Assert.Equal(44 + (750 - 350) * 2, wav.Length);
+        Assert.Equal(1000, BitConverter.ToInt32(wav, 24));
+        Assert.Null(LocalVoiceRules.Wav(new float[500], 1000));
+        Assert.NotNull(LocalVoiceRules.Wav([float.NaN, 0.5f], 1000));
     }
 }

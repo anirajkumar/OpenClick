@@ -10,12 +10,18 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.43.0</Version>
+    <Version>0.44.0</Version>
     <Product>OpenClick</Product>
     <Authors>A. Niraj Kumar</Authors>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="remote.html" LogicalName="remote.html" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The voice runner (sherpa-onnx-win-x64 2.0.4, from npm), copied by build.sh into runner/ when present. Licences travel with the app. -->
+    <None Include="runner/*.dll" CopyToPublishDirectory="PreserveNewest" LinkBase="runner" Condition="Exists('runner')" />
+    <None Include="../../licenses/*.txt" CopyToPublishDirectory="PreserveNewest" LinkBase="licenses" />
+    <None Include="../../THIRD-PARTY.md" CopyToPublishDirectory="PreserveNewest" Link="THIRD-PARTY.md" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../OpenClick.Core/OpenClick.Core.csproj" />

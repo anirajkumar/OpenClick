@@ -1,6 +1,7 @@
 // Spoken replies with Windows' own offline voices, and the chirps while a drawing is worked out.
 using System;
 using System.IO;
+using System.Linq;
 using System.Media;
 using System.Threading.Tasks;
 using OpenClick.Core;
@@ -17,6 +18,11 @@ internal sealed class Voice
     private TaskCompletionSource? done;
     private int turn;
     private string? saying;
+    private TaskCompletionSource? piece;
+
+    /// The offline voices; null when not in use. 'Choice' says which voice and language to read in right now.
+    public LocalVoiceEngine? Engine { get; set; }
+    public Func<(int Sid, string? Chosen)?>? OfflineChoice { get; set; }
 
     /// The words said so far, following the playback; null when nothing is being spoken.
     public string? SoFar
@@ -36,7 +42,7 @@ internal sealed class Voice
     public bool Speaking => done is { Task.IsCompleted: false };
 
     /// Completes when the line has been spoken or stopped. A missing voice is silent, not an error.
-    public async Task Say(string text, TalkMode mode, bool force = false)
+    public async Task Say(string text, TalkMode mode, bool force = false, bool system = false)
     {
         Stop();
         var line = Talk.Spoken(text, mode);
@@ -45,6 +51,15 @@ internal sealed class Voice
         var finished = done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
+            // The offline voice, sentence by sentence. Not for what the licence rules out, languages it lacks, or visitors.
+            if (!system && Engine != null && OfflineChoice?.Invoke() is { } pick && !LocalVoiceRules.LooksMedical(line)
+                && LocalVoiceRules.Language(line, pick.Chosen) is { } language)
+            {
+                var rest = await SayOffline(line, pick.Sid, language, mine);
+                if (mine != turn) return;
+                if (rest == null) { finished.TrySetResult(); return; }
+                line = rest;   // a sentence went wrong or took too long: the system voice reads from there
+            }
             byte[]? audio = null;
             try { if (Cloud != null) audio = await Cloud(line); }
             catch (Exception e) when (e is ApiException or IOException or UnauthorizedAccessException) { }
@@ -66,8 +81,8 @@ internal sealed class Voice
             if (player == null)
             {
                 player = new MediaPlayer();
-                player.MediaEnded += (_, _) => done?.TrySetResult();
-                player.MediaFailed += (_, _) => done?.TrySetResult();
+                player.MediaEnded += (_, _) => (piece ?? done)?.TrySetResult();
+                player.MediaFailed += (_, _) => (piece ?? done)?.TrySetResult();
             }
             player.Source = MediaSource.CreateFromStream(stream, kind);
             player.Play();
@@ -77,11 +92,43 @@ internal sealed class Voice
         catch (Exception) { finished.TrySetResult(); }
     }
 
+    /// Reads the line with the offline voice, making the next sentence while one plays. Null when all was read;
+    /// otherwise the rest, for the system voice.
+    private async Task<string?> SayOffline(string line, int sid, string language, int mine)
+    {
+        var pieces = LocalVoiceRules.Pieces(line);
+        if (pieces.Count == 0) return null;
+        var next = Engine!.Make(pieces[0], language, sid);
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var audio = await next;
+            if (mine != turn) return null;
+            if (audio == null) return string.Join(" ", pieces.Skip(i));
+            next = i + 1 < pieces.Count ? Engine.Make(pieces[i + 1], language, sid) : Task.FromResult<byte[]?>(null);
+            if (player == null)
+            {
+                player = new MediaPlayer();
+                player.MediaEnded += (_, _) => (piece ?? done)?.TrySetResult();
+                player.MediaFailed += (_, _) => (piece ?? done)?.TrySetResult();
+            }
+            var playing = piece = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            player.Source = MediaSource.CreateFromStream(new MemoryStream(audio).AsRandomAccessStream(), "audio/wav");
+            player.Play();
+            saying = pieces[i];
+            await playing.Task;
+            if (mine != turn) return null;
+        }
+        piece = null;
+        return null;
+    }
+
     public void Stop()
     {
         turn++;
         saying = null;
         if (player != null) player.Source = null;
+        piece?.TrySetResult();
+        piece = null;
         done?.TrySetResult();
     }
 }

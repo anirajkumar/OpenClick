@@ -15,6 +15,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         if (e.Args is [Watchdog.Argument]) { Watchdog.Run(); Shutdown(); return; }
+        if (e.Args is [VoiceHelper.Argument, var folder]) { Environment.Exit(VoiceHelper.Run(folder)); return; }
         single = new Mutex(true, "OpenClick.SingleInstance", out var first);
         if (!first)
         {

@@ -125,6 +125,7 @@ public partial class MainWindow : Window
         handsFree.Tick += (_, _) => Reconcile();
         SetUpGuard();
         ApplyVoices();
+        ApplyOffline();
         StartRemote();
         if (settings.HandsFree) SetHandsFree(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
@@ -269,6 +270,7 @@ public partial class MainWindow : Window
         AllowControl.IsChecked = settings.AllowControl;
         EyeBox.IsChecked = settings.EyeTracking;
         SyncLogin();
+        SyncOffline();
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
         BarChoice.ItemsSource = Enum.GetValues<BarMode>().Select(b => b.Title()).ToArray();
@@ -1163,10 +1165,10 @@ public partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
-    private Task Speak(string line, TalkMode mode, bool force = false)
+    private Task Speak(string line, TalkMode mode, bool force = false, bool system = false)
     {
         Trace("said", line);
-        return voice.Say(line, mode, force);
+        return voice.Say(line, mode, force, system);
     }
 
     private void Trace(string kind, string text)

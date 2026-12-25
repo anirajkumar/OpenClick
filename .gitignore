@@ -3,3 +3,5 @@ obj/
 dist/
 publish/
 .DS_Store
+third-party-dl/
+src/OpenClick/runner/

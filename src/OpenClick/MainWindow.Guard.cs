@@ -165,7 +165,7 @@ public partial class MainWindow
     private async Task GuardSay(string text)
     {
         if (coverLine != null) coverLine.Text = text;
-        if (!silentGuard) await Speak(text, TalkMode.Talkative, force: true);
+        if (!silentGuard) await Speak(text, TalkMode.Talkative, force: true, system: true);   // visitors always hear the system voice
     }
 
     private async void GuardTick()

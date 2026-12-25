@@ -78,4 +78,42 @@ public static class LocalVoiceRules
         Close();
         return output;
     }
+
+    // The voice files: downloaded once, when asked for in Settings, and checked before use. The same files as on the Mac.
+    public const string ModelUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2";
+    public const string ModelFingerprint = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427";
+    public static readonly string[] ModelFiles = ["duration_predictor.int8.onnx", "text_encoder.int8.onnx", "vector_estimator.int8.onnx", "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin"];
+
+    public static bool Complete(IEnumerable<string> names) => ModelFiles.All(names.Contains);
+
+    public static bool Matches(string hexHash) => string.Equals(hexHash, ModelFingerprint, StringComparison.OrdinalIgnoreCase);
+
+    public const double Speed = 1.05;
+    public const int Steps = 8, Threads = 2, IdleSeconds = 300;
+    /// A sentence taking longer than this is read by the system voice instead.
+    public const int SentenceSeconds = 8;
+
+    /// One line to the helper: the text, the language and the speaker number.
+    public static string Request(string text, string language, int voice) =>
+        System.Text.Json.JsonSerializer.Serialize(new { text, language, voice });
+
+    /// A 16-bit mono WAV of the audible part. Each clip has quiet ends, which add up to a long gap between sentences:
+    /// keep 50 ms before the first sound and 250 ms after the last. Null when it is silent.
+    public static byte[]? Wav(float[] samples, int rate)
+    {
+        var first = Array.FindIndex(samples, s => Math.Abs(s) > 0.01f);
+        var last = Array.FindLastIndex(samples, s => Math.Abs(s) > 0.01f);
+        if (first < 0) return null;
+        var from = Math.Max(0, first - rate / 20);
+        var to = Math.Min(samples.Length, last + rate / 4);
+        var size = (to - from) * 2;
+        using var data = new MemoryStream();
+        using var w = new BinaryWriter(data);
+        w.Write("RIFF"u8); w.Write(36 + size); w.Write("WAVEfmt "u8);
+        w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(size);
+        for (var i = from; i < to; i++) w.Write((short)(Math.Clamp(float.IsFinite(samples[i]) ? samples[i] : 0, -1, 1) * 32767));
+        w.Flush();
+        return data.ToArray();
+    }
 }

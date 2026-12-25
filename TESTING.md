@@ -137,7 +137,8 @@
 120. [ ] Say "close the app" or "close this": nothing is quit by guessing and OpenClick stays open. Say "close chrome": Chrome closes. "search for shoes on Amazon" goes to the AI; "search for trains to Pune" opens Google.
 121. [ ] "remind me to stretch every night" (21:00), "set a timer for an hour and a half" (1 h 30 min), "remember to call Sam in 10 minutes" (a reminder). Put the PC to sleep and wake it: "Hey Click" still works.
 122. [ ] Settings → "Open at login": tick it, sign out and in: OpenClick starts in the tray without its window. Turn it off in Windows Settings > Apps > Startup: the switch shows off and ticking it opens that page. Uninstall removes the entry.
-123. [ ] Uninstall from Settings > Apps removes it.
+123. [ ] Settings → Offline voice: tick "I agree", Download the voices (129 MB), choose Female, then ask a question: the reply is read by the offline voice, sentence after sentence with short gaps. Press Esc while it speaks: the sound stops at once. Choose Male. Say something medical ("what dose of ibuprofen?") and a Guard-mode warning: both use the system voice. Delete the voices.
+124. [ ] Uninstall from Settings > Apps removes it.
 
 The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
 Do not send screenshots that show private information, and never send your API key.

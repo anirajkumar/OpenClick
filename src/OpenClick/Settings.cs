@@ -49,6 +49,10 @@ internal sealed class Settings
     public bool AskFirst { get; set; } = true;
     public bool EyeTracking { get; set; }
     public static string GazeFile => InFolder("gaze.json");
+    public static string VoiceFolder => InFolder("supertonic-3");
+    /// "", "female" or "male": the system voice unless one is chosen.
+    public string OfflineVoice { get; set; } = "";
+    public bool OfflineAgreed { get; set; }
     public string PrivateApps { get; set; } = PrivacyRules.Usual;
     public string PrivateTitles { get; set; } = "";
     public string Speed { get; set; } = "balanced";
