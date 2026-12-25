@@ -31,6 +31,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Guard.swift \
 	Sources/Agent/AppLog.swift \
 	Sources/Agent/VoiceMatch.swift \
+	Sources/Agent/LocalVoice.swift \
 	Sources/Agent/MicUse.swift \
 	Sources/AppName.swift \
 	Sources/KeychainStorage.swift
@@ -44,11 +45,27 @@ ICON_SOURCE = Resources/AppIcon-Source.png
 ICON_ICNS = Resources/AppIcon.icns
 VOICE_MODEL = Resources/wespeaker_v2.mlmodelc
 
+# The offline voice (Apple chips only; on Intel the app uses the system voice).
+SHERPA = Vendor/sherpa-onnx
+VOICE_LIBS = $(SHERPA)/libsherpa-onnx-c-api.dylib $(SHERPA)/libonnxruntime.dylib
+VOICE_HELPER = $(BUILD_DIR)/openclick-voice
+BUNDLED_VOICE = $(if $(filter arm64 universal,$(ARCH)),$(VOICE_HELPER))
+
 .PHONY: all check clean run icon test typecheck validate
 
 all: $(APP_EXECUTABLE_TARGET)
 
-$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(VOICE_MODEL)/weights/weight.bin
+$(VOICE_HELPER): Helper/VoiceHelper.swift $(SHERPA)/c-api.h $(SHERPA)/module.modulemap $(VOICE_LIBS)
+	@mkdir -p "$(BUILD_DIR)"
+	swiftc -O -parse-as-library -warnings-as-errors \
+		-o "$@" \
+		-sdk $(shell xcrun --show-sdk-path) \
+		-target arm64-apple-macosx13.0 \
+		-I $(SHERPA) -L $(SHERPA) -lsherpa-onnx-c-api -lonnxruntime \
+		-Xlinker -rpath -Xlinker @executable_path/../Frameworks \
+		Helper/VoiceHelper.swift
+
+$(APP_EXECUTABLE_TARGET): $(SOURCES) Info.plist $(ICON_ICNS) $(VOICE_MODEL)/weights/weight.bin $(BUNDLED_VOICE)
 	@mkdir -p "$(MACOS_DIR)" "$(RESOURCES)"
 ifeq ($(ARCH),universal)
 	swiftc -O -whole-module-optimization \
@@ -82,6 +99,17 @@ endif
 	@plutil -replace CFBundleIdentifier -string "$(BUNDLE_ID)" "$(CONTENTS)/Info.plist"
 	@cp $(ICON_ICNS) "$(RESOURCES)/AppIcon.icns"
 	@rm -rf "$(RESOURCES)/wespeaker_v2.mlmodelc" && cp -R $(VOICE_MODEL) "$(RESOURCES)/"
+	@cp Resources/Supertonic-LICENSE.txt THIRD-PARTY.md $(SHERPA)/LICENSE-sherpa-onnx.txt "$(RESOURCES)/"
+	@rm -rf "$(CONTENTS)/Helpers" "$(CONTENTS)/Frameworks"
+ifneq ($(BUNDLED_VOICE),)
+	@mkdir -p "$(CONTENTS)/Helpers" "$(CONTENTS)/Frameworks"
+	@cp $(VOICE_HELPER) "$(CONTENTS)/Helpers/"
+	@cp $(VOICE_LIBS) "$(CONTENTS)/Frameworks/"
+	@codesign --force --sign "$(CODESIGN_IDENTITY)" "$(CONTENTS)/Frameworks/"*.dylib
+# Without a Team ID the hardened runtime refuses these libraries, so only this helper goes without it.
+# ponytail: add --options runtime here once there is a Developer ID; notarising needs it.
+	@codesign --force --sign "$(CODESIGN_IDENTITY)" "$(CONTENTS)/Helpers/openclick-voice"
+endif
 	@codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" --entitlements OpenClick.entitlements "$(APP_BUNDLE)"
 	@echo "Built $(APP_BUNDLE)"
 

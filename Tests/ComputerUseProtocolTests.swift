@@ -26,6 +26,7 @@ enum ComputerUseProtocolTests {
         testSafetyRules()
         testReviewFixes()
         testLaunchFixes()
+        testLocalVoice()
         testSteering()
         testPrivacyMask()
         testSettingsFile()
@@ -845,6 +846,36 @@ enum ComputerUseProtocolTests {
         }
         TestSupport.expect(Agenda.parse("cancel the timer") == .cancelTimer && Agenda.parse("how do I set a timer in Clock") == nil, "timer control")
         TestSupport.expect(Agenda.clock(120) == "02:00.000" && Agenda.clock(3_661.5) == "1:01:01.500" && Agenda.clock(-1) == "00:00.000", "clock")
+    }
+
+    private static func testLocalVoice() {
+        // Telugu and other languages it doesn't have go to the Mac's own voice.
+        TestSupport.expectEqual(LocalVoice.language(for: "Your timer is done.", chosen: nil), "en")
+        TestSupport.expectEqual(LocalVoice.language(for: "Café “Zoë” is open.", chosen: nil), "en")
+        TestSupport.expectEqual(LocalVoice.language(for: "नमस्ते, आपकी बैठक पाँच बजे है।", chosen: nil), "hi")
+        TestSupport.expectEqual(LocalVoice.language(for: "Hola", chosen: "es"), "es")
+        TestSupport.expect(LocalVoice.language(for: "నమస్తే, మీ సమావేశం ఐదు గంటలకు ఉంది.", chosen: nil) == nil, "Telugu, not picked")
+        TestSupport.expect(LocalVoice.language(for: "నమస్తే", chosen: "te") == nil, "Telugu, picked")
+
+        TestSupport.expectEqual(LocalVoice.pieces("It is 3.5 km away. Shall I open Maps? Say yes."),
+                                ["It is 3.5 km away.", "Shall I open Maps?", "Say yes."])
+        TestSupport.expectEqual(LocalVoice.pieces("Hi. Your list is ready."), ["Hi. Your list is ready."])
+        TestSupport.expectEqual(LocalVoice.pieces("आपकी बैठक पाँच बजे है। क्या मैं याद दिलाऊँ?").count, 2)
+        TestSupport.expectEqual(LocalVoice.pieces("Done"), ["Done"])
+        TestSupport.expectEqual(LocalVoice.pieces(" … !"), [])
+        // Nothing is lost when a long sentence is cut, with or without spaces.
+        for long in [String(repeating: "one two three, four ", count: 40), String(repeating: "あ", count: 500)] {
+            let parts = LocalVoice.pieces(long)
+            TestSupport.expect(parts.count > 1 && parts.allSatisfy { $0.count <= 200 }, "cut")
+            TestSupport.expectEqual(parts.joined().filter { !$0.isWhitespace }, long.filter { !$0.isWhitespace })
+        }
+
+        for said in ["Take 200 mg twice a day.", "Those symptoms could be an infection.", "See a doctor about it."] {
+            TestSupport.expect(LocalVoice.looksMedical(said), "medical: \(said)")
+        }
+        for said in ["Your timer is done.", "I opened the tablet settings.", "The meeting is at five."] {
+            TestSupport.expect(!LocalVoice.looksMedical(said), "not medical: \(said)")
+        }
     }
 
     /// What a full review before launch turned up.

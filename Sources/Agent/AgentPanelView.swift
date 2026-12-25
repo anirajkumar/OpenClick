@@ -1225,6 +1225,7 @@ struct SettingsView: View {
         card("Voice for spoken replies", icon: "waveform") {
             Picker("Engine", selection: $provider) {
                 Text("System voice (free, on-device)").tag("")
+                if LocalVoiceEngine.supported { Text("Offline voice, Female or Male (free, on-device)").tag(LocalVoice.engine) }
                 ForEach(TTSProvider.allCases, id: \.rawValue) { Text($0.title + " (API key)").tag($0.rawValue) }
             }
             .labelsHidden()
@@ -1242,6 +1243,8 @@ struct SettingsView: View {
                 }
                 .font(.system(size: 11))
                 note("Replies and voice samples are sent to \(p.title) and may use your credits. If it fails, the system voice is used.")
+            } else if provider == LocalVoice.engine, LocalVoiceEngine.supported {
+                LocalVoiceSettings()
             } else {
                 Picker("Voice", selection: $systemVoice) {
                     Text("Automatic (best installed)").tag("")

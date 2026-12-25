@@ -1,0 +1,4 @@
+module SherpaOnnx {
+    header "c-api.h"
+    export *
+}

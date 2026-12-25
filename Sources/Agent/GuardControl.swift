@@ -341,7 +341,7 @@ final class GuardControl: ObservableObject {
 
     private func say(_ text: String) {
         line = text
-        Speaker.shared.say(text, force: !silent)
+        Speaker.shared.say(text, force: !silent, visitors: true)
     }
 
     private static func isOnPower() -> Bool {

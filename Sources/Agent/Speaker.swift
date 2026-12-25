@@ -26,7 +26,8 @@ final class Speaker {
 
     var enabled: Bool { TalkMode.current() != .silent }
 
-    func say(_ text: String, force: Bool = false) {
+    /// `visitors`: heard by people who never saw that the offline voice is made by a computer, so it isn't used.
+    func say(_ text: String, force: Bool = false, visitors: Bool = false) {
         guard enabled || force else { return }
         let chatty = TalkMode.current() == .talkative
         let line = SpokenText.shorten(text, limit: chatty ? 900 : 280, sentences: chatty ? 8 : 2)
@@ -34,6 +35,10 @@ final class Speaker {
         lastSpoken = line
         AppLog.write("said", line)
         stop()
+        if !visitors, let (voice, language) = offline(for: line) {
+            speakOffline(line, voice, language)
+            return
+        }
         // Other languages go to the Mac's own voices; the cloud voices used here aren't set up for them.
         if language(of: line) == nil, let (provider, voice, _) = cloud, let clip = Self.clip(provider, voice, line),
            let saved = try? AVAudioPlayer(contentsOf: clip) {
@@ -67,6 +72,49 @@ final class Speaker {
             return
         }
         speakSystem(line)
+    }
+
+    /// The offline voice, if it is chosen, downloaded and may read this line.
+    private func offline(for line: String) -> (LocalVoice, String)? {
+        guard UserDefaults.standard.string(forKey: Self.providerKey) == LocalVoice.engine, LocalVoiceEngine.supported,
+              LocalVoiceModel.shared.state == .ready, !LocalVoice.looksMedical(line),
+              let language = LocalVoice.language(for: line, chosen: language(of: line)) else { return nil }
+        return (LocalVoice(rawValue: UserDefaults.standard.string(forKey: LocalVoice.key) ?? "") ?? .female, language)
+    }
+
+    /// Sentence by sentence: each is made while the one before it plays.
+    private func speakOffline(_ line: String, _ voice: LocalVoice, _ language: String) {
+        let parts = LocalVoice.pieces(line)
+        guard !parts.isEmpty else { return }
+        let total = Double(parts.reduce(0) { $0 + $1.count })
+        reading = (0, 0)
+        fetchTask = Task { [weak self] in
+            var said = 0
+            var next = Self.make(parts[0], voice, language)
+            for (index, part) in parts.enumerated() {
+                let sound = await withTaskCancellationHandler { try? await next.value } onCancel: { [next] in next.cancel() }
+                guard let self, !Task.isCancelled else { return }
+                guard let sound, let p = try? AVAudioPlayer(data: sound), p.play() else {
+                    self.reading = nil
+                    self.speakSystem(parts[index...].joined(separator: " "))   // the rest, so nothing goes unsaid
+                    return
+                }
+                self.player = p
+                self.reading = (Double(said) / total, Double(part.count) / total)
+                said += part.count
+                if index + 1 < parts.count { next = Self.make(parts[index + 1], voice, language) }
+                while p.isPlaying {
+                    try? await Task.sleep(nanoseconds: 30_000_000)
+                    if Task.isCancelled { next.cancel(); return }
+                }
+                self.reading = (Double(said) / total, 0)   // a finished player starts again from 0
+            }
+            self?.reading = nil
+        }
+    }
+
+    private static func make(_ text: String, _ voice: LocalVoice, _ language: String) -> Task<Data, Error> {
+        Task.detached { try await LocalVoiceEngine.shared.sound(text, language: language, voice: voice) }
     }
 
     private static func clip(_ provider: TTSProvider, _ voice: String, _ line: String) -> URL? {
@@ -124,6 +172,10 @@ final class Speaker {
     /// How far through the last line the voice is, 0 to 1.
     var progress: Double {
         if fetching { return 0 }
+        if let reading {
+            let part = player.map { $0.duration > 0 ? $0.currentTime / $0.duration : 0 } ?? 0
+            return reading.done + reading.share * part
+        }
         if let player, player.isPlaying, player.duration > 0 { return player.currentTime / player.duration }
         return synth.isSpeaking ? words.progress : 1
     }
@@ -169,13 +221,15 @@ final class Speaker {
     }
 
     /// True while speaking, or while a cloud voice is still being fetched (so the mic ignores the gap).
-    var isSpeaking: Bool { synth.isSpeaking || (player?.isPlaying ?? false) || fetching }
+    var isSpeaking: Bool { synth.isSpeaking || (player?.isPlaying ?? false) || fetching || reading != nil }
+    /// While the offline voice reads: the share of the line already said, and that of the sentence playing.
+    private var reading: (done: Double, share: Double)?
     private var fetching = false
     /// The last thing said, for "repeat that". Kept in memory only.
     private(set) var lastSpoken = ""
 
     func stop() {
-        fetchTask?.cancel(); fetchTask = nil; fetching = false
+        fetchTask?.cancel(); fetchTask = nil; fetching = false; reading = nil
         player?.stop(); player = nil
         synth.stopSpeaking(at: .immediate)
     }

@@ -90,6 +90,12 @@ Ask "how do I…" about your Mac or a website and OpenClick writes a step-by-ste
 
 Your wording picks who does the work. "Open my usage" just does it. "Guide me…" or "how do I…" points while you click. "Show me how to…" does it for you, saying and circling each step before it acts. In a guide, "you do it" hands over; in a lesson, "let me try" opens a guide. If a task pauses because you touched the mouse, say "continue".
 
+## Offline voice
+
+On Macs with an Apple chip, choose "Offline voice" in Settings, under "Voice for spoken replies". Agree to its licence, download it once (129 MB, 145 MB on disk), then pick Female or Male. After that it works without internet and replies aren't sent anywhere. **The voice is made by a computer.** It reads 31 languages; the system voice reads the others (Telugu, for example), replies that look medical (the licence rules out medical advice), and what Guard mode says to visitors. The first reply after a break takes a moment longer while the voice loads, and it leaves memory again after five idle minutes.
+
+The voices are Supertonic 3 by Supertone, under OpenRAIL-M with limits on use: see [THIRD-PARTY.md](THIRD-PARTY.md).
+
 ## Only your voice
 
 Settings, "My voice", "Learn my voice": read three sentences, say "Hey Click" three times, then once more to check it knows you. It waits for you to finish each one. After that, "Hey Click" and commands from other voices are ignored (Guard mode still takes messages from visitors). It runs on this Mac and only encrypted numbers describing your voice are kept. It helps in a noisy room; it is not a password, and it can't remove voices talking over yours.
@@ -182,7 +188,7 @@ git diff --check
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The offline voices and other third-party parts have their own terms: [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Credits
 
