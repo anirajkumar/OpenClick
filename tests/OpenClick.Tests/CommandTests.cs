@@ -224,4 +224,29 @@ public class QuitAndTickerTests
         Assert.False(Login.StaysInTray(["--login"], false));   // setup first
         Assert.False(Login.StaysInTray([], true));              // opened by hand
     }
+
+    [Fact]
+    public void OfflineVoiceRules()
+    {
+        Assert.Equal(("Female", 0, "Male", 5), (LocalVoiceRules.Title(LocalVoice.Female), LocalVoiceRules.Number(LocalVoice.Female), LocalVoiceRules.Title(LocalVoice.Male), LocalVoiceRules.Number(LocalVoice.Male)));
+        Assert.Equal("en", LocalVoiceRules.Language("Your timer is done.", null));
+        Assert.Equal("en", LocalVoiceRules.Language("Café “Zoë” is open.", null));
+        Assert.Equal("hi", LocalVoiceRules.Language("नमस्ते, आपकी बैठक पाँच बजे है।", null));
+        Assert.Equal("es", LocalVoiceRules.Language("Hola", "es"));
+        Assert.Null(LocalVoiceRules.Language("నమస్తే, మీ సమావేశం ఐదు గంటలకు ఉంది.", null));   // Telugu, not picked
+        Assert.Null(LocalVoiceRules.Language("నమస్తే", "te"));                                     // Telugu, picked
+        Assert.Equal(["It is 3.5 km away.", "Shall I open Maps?", "Say yes."], LocalVoiceRules.Pieces("It is 3.5 km away. Shall I open Maps? Say yes."));
+        Assert.Equal(["Hi. Your list is ready."], LocalVoiceRules.Pieces("Hi. Your list is ready."));
+        Assert.Equal(2, LocalVoiceRules.Pieces("आपकी बैठक पाँच बजे है। क्या मैं याद दिलाऊँ?").Count);
+        Assert.Equal(["Done"], LocalVoiceRules.Pieces("Done"));
+        Assert.Empty(LocalVoiceRules.Pieces(" … !"));
+        foreach (var long_ in new[] { string.Concat(Enumerable.Repeat("one two three, four ", 40)), new string('あ', 500) })
+        {
+            var parts = LocalVoiceRules.Pieces(long_);
+            Assert.True(parts.Count > 1 && parts.All(p => p.Length <= 200));
+            Assert.Equal(string.Concat(long_.Where(c => !char.IsWhiteSpace(c))), string.Concat(parts.SelectMany(p => p.Where(c => !char.IsWhiteSpace(c)))));
+        }
+        foreach (var said in new[] { "Take 200 mg twice a day.", "Those symptoms could be an infection.", "See a doctor about it." }) Assert.True(LocalVoiceRules.LooksMedical(said));
+        foreach (var said in new[] { "Your timer is done.", "I opened the tablet settings.", "The meeting is at five." }) Assert.False(LocalVoiceRules.LooksMedical(said));
+    }
 }
