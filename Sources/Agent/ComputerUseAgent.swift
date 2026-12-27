@@ -113,7 +113,8 @@ final class ComputerUseAgent: ObservableObject {
 
     func start(task: String, apiKey: String, model: String) {
         guard !isRunning else { return }
-        let trimmedTask = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmedTask = task.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isAsking, let reply = talks.last?.reply, let open = AppMatch.accepted(trimmedTask, after: reply) { trimmedTask = open }
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTask.isEmpty else { return }
         // "Remember …" and "forget …" are handled here: no model, nothing sent.
@@ -484,7 +485,7 @@ final class ComputerUseAgent: ObservableObject {
         }
     }
 
-    private var currentTask = ""
+    private(set) var currentTask = ""
 
     private var compacting = false
 
@@ -895,6 +896,9 @@ final class ComputerUseAgent: ObservableObject {
                     var text = try await SystemActionExecutor.perform(action)
                     if text.hasPrefix("No app named"), case .openApp(let name) = action, let site = FastCommandParser.site(for: name) {
                         text = try await SystemActionExecutor.perform(.openURL(site, app: nil))
+                    } else if text.hasPrefix("No app named"), case .openApp(let name) = action, let close = SystemActionExecutor.closest(to: name) {
+                        text = AppMatch.question(name, closest: close)
+                        speakFinal = true   // a question has to be heard
                     } else if text.hasPrefix("No app named"), index == 0 {
                         speakFinal = true
                         return false   // let Claude work out what was meant
@@ -1022,7 +1026,11 @@ final class ComputerUseAgent: ObservableObject {
                 let action = try SystemActionParser.parse(
                     name: toolUse.name, input: ComputerUseProtocol.decodeInput(toolUse.inputJSON))
                 append("Step \(stepCount): \(Self.describe(action))")
-                if case .openApp(let name) = action, PrivateApps.isPrivate(app: name) { return errorBlock(PrivateApps.refusal) }
+                if case .openApp(let name) = action {
+                    // Also by the app it leads to: "1 Password" opens 1Password.
+                    let app = await SystemActionExecutor.appURL(named: name)?.deletingPathExtension().lastPathComponent ?? name
+                    if PrivateApps.isPrivate(app: name) || PrivateApps.isPrivate(app: app) { return errorBlock(PrivateApps.refusal) }
+                }
                 if let question = Safety.question(for: action, task: currentTask) {
                     guard await Safety.approve(question, abandon: { self.spokeUp() }) else {
                         try Task.checkCancellation()

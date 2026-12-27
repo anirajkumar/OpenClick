@@ -19,6 +19,8 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Diagram.swift \
 	Sources/Agent/ScreenTour.swift \
 	Sources/Agent/Steering.swift \
+	Sources/Agent/AppMatch.swift \
+	Sources/Agent/BargeIn.swift \
 	Sources/Agent/Gaze.swift \
 	Sources/Agent/DiagramLibrary.swift \
 	Sources/Agent/CameraRequest.swift \
@@ -27,6 +29,8 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Tutorial.swift \
 	Sources/Agent/Agenda.swift \
 	Sources/Agent/Wellbeing.swift \
+	Sources/Agent/DayAhead.swift \
+	Sources/Agent/HUDModel.swift \
 	Sources/Agent/EmailControl.swift \
 	Sources/Agent/Guard.swift \
 	Sources/Agent/AppLog.swift \

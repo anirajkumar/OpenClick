@@ -34,7 +34,12 @@ enum ComputerUseProtocolTests {
         testTutorial()
         testAgenda()
         testVoice()
+        testListeningWake()
+        testBargeIn()
+        testAppNames()
         testWellbeing()
+        testDayAhead()
+        testHUD()
         testConnectionNotice()
         testMisfires()
         testOfflineVoice()
@@ -1043,6 +1048,111 @@ enum ComputerUseProtocolTests {
         TestSupport.expect(notice.isNews(online: true) && !notice.isNews(online: true) && !notice.isNews(online: true), "back once")
     }
 
+    private static func testHUD() {
+        // A thin line while it waits, so the tabs under it can be pressed.
+        func fold(_ folded: Bool, _ waiting: Bool = true, on: Double? = nil, off: Double? = nil, shown: Double = 60) -> Bool {
+            HUDFold.next(folded: folded, waiting: waiting, on: on, off: off, shown: shown)
+        }
+        TestSupport.expect(fold(false, off: 1) && fold(true, off: 9) && fold(true, on: 0.1), "stays folded when the pointer only passes")
+        TestSupport.expect(!fold(true, on: 0.3) && !fold(false, on: 5) && !fold(false, off: 0.3), "open while you are on it")
+        TestSupport.expect(!fold(false, off: 3, shown: 3), "readable when it first shows")
+        TestSupport.expect(!fold(true, false, off: 9), "opens to listen, work or answer")
+
+        // Below the menu bar, even while its icons are still sliding in from above.
+        let room = CGRect(x: 0, y: 77, width: 1680, height: 943), card = CGSize(width: 478, height: 68)
+        for icon in [1020.0, 1042, 1060] {
+            TestSupport.expectEqual(HUDStyle.frame(card, under: CGPoint(x: 829, y: icon), in: room), CGRect(x: 590, y: 952, width: 478, height: 68))
+        }
+        TestSupport.expect(HUDStyle.frame(card, under: CGPoint(x: 1670, y: 1020), in: room).maxX == 1680, "kept on the screen")
+
+        // Out of the way of a full-screen film, but not of a large window.
+        let screen = CGRect(x: 0, y: 0, width: 1680, height: 1050)
+        func fills(_ windows: [(CGRect, Int)]) -> Bool { FullScreen.fills(screen, windows.map { .init(rect: $0.0, layer: $0.1) }) }
+        let menuBar = (CGRect(x: 0, y: 0, width: 1680, height: 30), 24), large = CGRect(x: 0, y: 30, width: 1680, height: 1020)
+        TestSupport.expect(fills([(screen, 0)]) && fills([menuBar, (screen, 0)]), "full screen, and a player drawn over the menu bar")
+        TestSupport.expect(fills([(large, 0)]), "below a camera notch")
+        TestSupport.expect(!fills([menuBar, (large, 0)]), "as large as it goes, but not full screen")
+        TestSupport.expect(!fills([menuBar, (screen, 20)]) && !fills([]), "the Dock's own layer")
+        TestSupport.expect(!fills([(screen.offsetBy(dx: 1680, dy: 0), 0)]), "on the other screen")
+
+        TestSupport.expectEqual(HUDStyle.from(nil), .aura)
+        TestSupport.expectEqual(HUDStyle.from("orbit"), .orbit)
+        // Hiding a part and bringing it back.
+        let one = HUDPart.toggled(.next, in: ""), two = HUDPart.toggled(.hint, in: one)
+        TestSupport.expectEqual(HUDPart.hidden(two), [.next, .hint])
+        TestSupport.expectEqual(HUDPart.toggled(.next, in: two), "hint")
+        TestSupport.expectEqual(HUDPart.hidden("nonsense,hint"), [.hint])
+
+        // The small one shows your words as they are heard.
+        var now = HUDContent.Input()
+        now.micOpen = true
+        TestSupport.expectEqual(HUDContent(now).state, .idle)
+        now.awake = true
+        TestSupport.expectEqual(HUDContent(now).line, "Listening…")
+        now.heard = "open my notes"
+        TestSupport.expect(HUDContent(now).line == "“open my notes”" && HUDContent(now).showsEnd, "live words")
+        // Working always offers Stop first, and Pause only when it can.
+        now = HUDContent.Input(running: true, step: 3, activity: "Clicking…", ask: "open my notes")
+        TestSupport.expect(HUDContent(now).stage == 2 && HUDContent(now).detail == "Step 3" && HUDContent(now).said == "open my notes", "working")
+        TestSupport.expect(HUDContent(now).buttons.map(\.action) == [.stop, .window], "no pause")
+        now.canPause = true
+        TestSupport.expect(HUDContent(now).buttons.map(\.action) == [.stop, .pause], "pause")
+        now.paused = true
+        TestSupport.expect(HUDContent(now).state == .paused && HUDContent(now).buttons.map(\.action) == [.stop, .carryOn], "continue")
+        now = HUDContent.Input(micOpen: true, reply: "Opened Notes.", result: .done)
+        TestSupport.expect(HUDContent(now).line == "Opened Notes." && HUDContent(now).stage == 3, "done")
+        now.result = .failed("No connection.")
+        TestSupport.expectEqual(HUDContent(now).line, "No connection.")
+        TestSupport.expect(HUDContent(HUDContent.Input()).buttons.first?.action == .start, "mic off")
+
+        // The menu-bar icon: a click always ends with what you wanted to see.
+        TestSupport.expectEqual(IconClick.move(visible: true, here: true, shrinking: false), .tuck)
+        TestSupport.expectEqual(IconClick.move(visible: true, here: false, shrinking: false), .show)
+        TestSupport.expectEqual(IconClick.move(visible: true, here: true, shrinking: true), .show)
+        TestSupport.expectEqual(IconClick.move(visible: false, here: false, shrinking: false), .show)
+    }
+
+    private static func testDayAhead() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let midnight = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        func at(_ hour: Double) -> Date { midnight.addingTimeInterval(hour * 3600) }
+        func clock(_ date: Date) -> String { "\(calendar.component(.hour, from: date)):00" }
+
+        let day = DayAhead(items: [.init(title: "pay rent", time: at(17), kind: .reminder), .init(title: "Call with Sam", time: at(11), kind: .event),
+                                   .init(title: "Holiday", time: nil, kind: .event), .init(title: "send invoice", time: at(-20), kind: .overdue)],
+                           habits: ["rest your eyes", "drink water"])
+        TestSupport.expectEqual(day.items.map(\.title), ["send invoice", "Holiday", "Call with Sam", "pay rent"])
+        let script = day.script(greeting: DayAhead.greeting(at: at(9), name: "Alex", calendar: calendar), clock: clock)
+        TestSupport.expectEqual(script.map(\.text), ["Good morning, Alex! There are 4 things for today.", "Still waiting from before: send invoice.",
+            "All day: Holiday.", "At 11:00, Call with Sam.", "Remember, at 17:00: pay rent.",
+            "I'll also nudge you to drink water and rest your eyes. Have a good day!"])
+        TestSupport.expectEqual(script.map(\.row), [nil, 0, 1, 2, 3, nil])
+        TestSupport.expectEqual(DayAhead(items: []).script(greeting: "Good evening", clock: clock).map(\.text),
+                                ["Good evening! Nothing is planned for today.", "Have a good day!"])
+        TestSupport.expect(DayAhead(items: []).script(greeting: "Hi", canRead: false, clock: clock)[0].text.contains("Let me see your calendar"), "doesn't claim an empty day")
+
+        // Old things never push today's off the card.
+        let full = DayAhead(items: (1...30).map { .init(title: "old \($0)", time: at(-Double($0)), kind: .overdue) }
+            + (9...13).map { .init(title: "today \($0)", time: at(Double($0)), kind: .event) })
+        TestSupport.expect(full.items.count == DayAhead.most && full.hidden == 27 && full.items.filter { $0.kind == .event }.count == 5, "room for today")
+
+        let shown = DayAhead.day(at(9), calendar: calendar)
+        TestSupport.expect(DayAhead.isTime(at(9), shown: nil, idle: 2, visible: true, calendar: calendar), "first use")
+        TestSupport.expect(!DayAhead.isTime(at(9), shown: nil, idle: 2, visible: false, calendar: calendar), "locked or asleep")
+        TestSupport.expect(!DayAhead.isTime(at(9), shown: nil, idle: 60, visible: true, calendar: calendar), "nobody there")
+        TestSupport.expect(!DayAhead.isTime(at(14), shown: shown, idle: 2, visible: true, calendar: calendar), "once a day")
+        TestSupport.expect(!DayAhead.isTime(at(25), shown: shown, idle: 2, visible: true, calendar: calendar), "past midnight is still today")
+        TestSupport.expect(DayAhead.isTime(at(30), shown: shown, idle: 2, visible: true, calendar: calendar), "next morning")
+
+        for said in ["What's my day like?", "show me my day ahead", "how does my day look today", "brief me", "tell me about my day"] {
+            TestSupport.expect(DayAhead.isRequest(said), "day ahead: \(said)")
+        }
+        for said in ["show my calendar", "what day is it", "what's the day today", "play day by day", "show my reminders"] {
+            TestSupport.expect(!DayAhead.isRequest(said), "not day ahead: \(said)")
+        }
+    }
+
     private static func testWellbeing() {
         TestSupport.expect(Wellbeing.parse("Remind me to drink water every 30 minutes.") == .every(title: "drink water", minutes: 30), "every")
         TestSupport.expect(Wellbeing.parse("remind me to stand up every hour") == .every(title: "stand up", minutes: 60), "hourly")
@@ -1079,10 +1189,93 @@ enum ComputerUseProtocolTests {
                      "https://evil-youtube.com/watch?v=abc"] {
             TestSupport.expect(Wellbeing.videoID(URL(string: page)!) == nil, "not a video: \(page)")
         }
+        // Nudges count working time, from when the laptop was opened.
+        let nudges = ["rest your eyes": 20, "drink water": 45]
+        var waited: [String: Int] = [:]
+        func work(_ minutes: Int) -> [String] {
+            (0..<minutes * 6).flatMap { _ in Wellbeing.due(nudges, waited: &waited, tick: 10, idle: 5, gap: 10) }
+        }
+        TestSupport.expectEqual(work(19), [])
+        TestSupport.expectEqual(Wellbeing.due(nudges, waited: &waited, tick: 10, idle: 5, gap: 8 * 3600), [])   // slept
+        TestSupport.expectEqual(work(19), [])
+        TestSupport.expectEqual(work(1), ["rest your eyes"])
+        TestSupport.expectEqual(work(19), [])
+        TestSupport.expectEqual(Wellbeing.due(nudges, waited: &waited, tick: 10, idle: 301, gap: 10), [])   // a short break
+        TestSupport.expectEqual(work(5), [])
+        TestSupport.expectEqual(work(1), ["drink water"])   // 45 minutes, breaks left out
+        TestSupport.expectEqual(work(14), ["rest your eyes"])
+        TestSupport.expectEqual(Wellbeing.due(nudges, waited: &waited, tick: 10, idle: 1800, gap: 10), [])   // a long one
+        TestSupport.expect(waited["drink water"] == nil, "starts again")
+        _ = Wellbeing.due([:], waited: &waited, tick: 10, idle: 5, gap: 10)
+        TestSupport.expect(waited.isEmpty, "switched off")
+
         var day = Wellbeing.Day()
         TestSupport.expect(day.watched("a") && !day.watched("a") && day.videos.count == 1, "counted once")
         TestSupport.expect(!Wellbeing.warns(count: 5, limit: 5) && Wellbeing.warns(count: 6, limit: 5)
             && !Wellbeing.warns(count: 7, limit: 5) && Wellbeing.warns(count: 11, limit: 5), "warnings")
+    }
+
+    /// "Hey Click" was turned away on 0.4 s of the owner's own voice (score 0.21, 0.30 needed).
+    private static func testBargeIn() {
+        let reply = "You have two meetings today. The first is with Priyanka Raghunathan at 3:30 PM, and then a call about the garden budget."
+        func cut(_ heard: String, talking: Bool = true) -> BargeIn.Cut? { BargeIn.cut(heard: heard, over: reply, talking: talking) }
+        // Its own voice, whole, partial, misheard, or with the numbers written out.
+        for echo in ["you have", "You have two meetings today the first is with", "you have two meetings today the first is with Prianca Ragu Nathan at 330 PM",
+                     "first is with pre anchor at three thirty pm and then a call about the garden budget", "the garden budge it", ""] {
+            TestSupport.expect(cut(echo) == nil, "own voice: \(echo)")
+        }
+        TestSupport.expect(cut("you have two meetings today move the dentist to Friday") == .listen, "over the reply")
+        TestSupport.expect(cut("what is the weather like") == .listen, "over headphones, or before it starts")
+        TestSupport.expect(cut("what is the weather like", talking: false) == nil, "a film, when you aren't talking to it")
+        TestSupport.expect(cut("you have two yes") == nil, "one word is too little")
+        TestSupport.expect(cut("you have two meetings hey click", talking: false) == .listen, "Hey Click always")
+        TestSupport.expect(BargeIn.cut(heard: "say hey click to begin", over: "Say Hey Click to begin.", talking: true) == nil, "said by itself")
+        TestSupport.expect(cut("you have two meetings stop", talking: false) == .stop && cut("two meetings today hold on") == .stop, "just be quiet")
+
+        TestSupport.expectEqual(BargeIn.yours("You have two meetings today move the dentist to Friday", over: reply), "move the dentist to Friday")
+        TestSupport.expectEqual(BargeIn.yours("you have two hey click open the calendar", over: reply), "open the calendar")
+        TestSupport.expectEqual(BargeIn.yours("you have hey click two meetings today", over: reply), "")
+        TestSupport.expect(BargeIn.yours("you have two meetings", over: reply) == nil, "nothing of yours")
+    }
+
+    private static func testAppNames() {
+        let question = AppMatch.question("garden punch", closest: "GardenBench")
+        TestSupport.expect(question.hasSuffix("Did you mean Garden Bench?"), "asked as it is said")
+        TestSupport.expectEqual(AppMatch.accepted("Yes.", after: question), "open Garden Bench")
+        TestSupport.expect(AppMatch.accepted("no", after: question) == nil && AppMatch.accepted("yes", after: "Shall I send it?") == nil, "only a yes, only to that question")
+        let apps = ["Phone", "Notes", "LampPost", "Google Chrome", "GardenBench", "Motion"]
+        func find(_ said: String) -> AppMatch.Found? { AppMatch.find(said, in: apps) }
+        for said in ["lamp post", "Lamppost", "lamp-post", "LampPost.app", "my recently developed lamp post app", "the lamp post application"] {
+            TestSupport.expectEqual(find(said), .sure(2))
+        }
+        TestSupport.expectEqual(find("garden bunch"), .sure(4))
+        TestSupport.expectEqual(find("garden bunches BNCH"), .sure(4))   // misheard, then spelled out
+        TestSupport.expectEqual(find("garden branch"), .maybe(4))
+        TestSupport.expectEqual(find("chrome"), .sure(3))
+        for said in ["notion", "google chrome canary", "phone garden", "last pdf file", "my app"] { TestSupport.expect(find(said) == nil, "no guess: \(said)") }
+        TestSupport.expectEqual(AppMatch.find("tree purchase prch", in: ["Tree", "TreePerch"]), .sure(1))
+        TestSupport.expectEqual(AppMatch.find("tree purchase", in: ["Tree", "TreePerch"]), .maybe(1))
+        TestSupport.expect(AppMatch.find("tree purchase prch", in: ["Tree", "Notes"]) == nil, "never plain Tree")
+        TestSupport.expectEqual(EarlyStart.pickToQuit("lamp post", from: apps), 2)
+        TestSupport.expectEqual(FastCommandParser.parseSequence("open my recently developed Lamp Post app"), [.system(.openApp("lamp post"))])
+        TestSupport.expectEqual(AppMatch.spoken("LampPost"), "Lamp Post")
+
+        for path in ["/Users/sam/Projects/lamp/build/LampPost.app", "/Users/sam/Applications/LampPost.app"] { TestSupport.expect(AppMatch.isSensible(path), path) }
+        for path in ["/Users/sam/.Trash/LampPost.app", "/Users/sam/Library/Developer/Xcode/DerivedData/x/LampPost.app", "/Applications/LampPost.app/Contents/Helper.app",
+                     "/Users/sam/Downloads/LampPost.app", "/Users/sam/p/build/Debug-iphonesimulator/LampPost.app", "/Volumes/Backup/LampPost.app"] {
+            TestSupport.expect(!AppMatch.isSensible(path), path)
+        }
+    }
+
+    private static func testListeningWake() {
+        let heyClick = VoiceMatch.rate * 4 / 10
+        TestSupport.expect(VoiceMatch.wakeVerdict(score: 0.21, limit: 0.42, speechCount: heyClick) == .you, "a brief Hey Click wakes it")
+        TestSupport.expect(VoiceMatch.wakeVerdict(score: 0.21, limit: 0.42, speechCount: VoiceMatch.brief) == .someoneElse, "another voice in longer speech doesn't")
+        TestSupport.expect(VoiceMatch.wakeVerdict(score: 0.31, limit: 0.42, speechCount: VoiceMatch.rate * 3) == .you, "the owner in longer speech does")
+        // Waking does nothing by itself: the command after it is still held to the full line.
+        TestSupport.expect(VoiceMatch.verdict(score: 0.21, limit: 0.42) == .someoneElse, "a stranger's command is still refused")
+        for said in ["hey click", "ok so hey click open notes", "hey clique", "hi click"] { TestSupport.expect(WakeWord.last(in: said) != nil, said) }
+        TestSupport.expect(WakeWord.last(in: "when they click") == nil, "not a call")
     }
 
     private static func testVoice() {
@@ -1580,6 +1773,15 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testPrivacyMask() {
+        TestSupport.expect(PrivacyRules.pictured([9, 4, 7, 2], without: [4, 2, 30]) == [9, 7], "own windows left out, order kept")
+        // Any other way of capturing would show OpenClick's own windows to the AI.
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: "Sources/Agent")) ?? [] where file.hasSuffix(".swift") {
+            let code = (try? String(contentsOfFile: "Sources/Agent/" + file, encoding: .utf8)) ?? ""
+            for call in ["CGDisplayCreateImage", "CGWindowListCreateImage", "SCScreenshotManager", "SCStream("] {
+                TestSupport.expect(!code.contains(call), "\(file) must capture through OwnWindows.picture")
+            }
+            if file != "Displays.swift" { TestSupport.expect(!code.contains(".sharingType"), "\(file) must hide with OwnWindows.hideFromAI") }
+        }
         let apps = PrivacyRules.list(PrivacyRules.usual)
         TestSupport.expect(PrivacyRules.isPrivate(app: "1Password 7", title: "", apps: apps, titles: []), "a version of it")
         TestSupport.expect(!PrivacyRules.isPrivate(app: "Notes", title: "Passwords", apps: apps, titles: []), "only the app's name")

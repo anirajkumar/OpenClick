@@ -7,14 +7,14 @@ enum SystemActionExecutor {
     static func perform(_ action: SystemAction) async throws -> String {
         switch action {
         case .openApp(let name):
-            guard let url = appURL(named: name) else { return "No app named \"\(name)\" was found." }
+            guard let url = await appURL(named: name) else { return notFound(name) }
             try await open(appAt: url)
             return "Opened \(url.deletingPathExtension().lastPathComponent)."
         case .quitApp(let name):
             return await quit(named: name)
         case .openURL(let url, let app):
             if let app = app {
-                guard let appURL = appURL(named: app) else { return "No app named \"\(app)\" was found." }
+                guard let appURL = await appURL(named: app) else { return notFound(app) }
                 try await open(url: url, with: appURL)
                 return "Opened \(url.absoluteString) in \(appURL.deletingPathExtension().lastPathComponent)."
             }
@@ -73,18 +73,48 @@ enum SystemActionExecutor {
         return "Asked \(label) to quit, but it is still open (it may be waiting on a save prompt)."
     }
 
-    /// Exact (case-insensitive) match first, then "contains".
-    private static func bestMatch<T>(_ query: String, in items: [T], key: (T) -> String) -> T? {
-        let q = normalize(query)
-        return items.first { normalize(key($0)) == q } ?? items.first { normalize(key($0)).contains(q) }
+    /// In the usual folders first, else anywhere Spotlight finds it, such as the build folder of an app you are making.
+    static func appURL(named name: String) async -> URL? {
+        let apps = installed()
+        if case .sure(let index) = AppMatch.find(name, in: apps.map(label)) { return apps[index] }
+        let others = await Task.detached { spotlight() }.value
+        if case .sure(let index) = AppMatch.find(name, in: others.map(label)) { return others[index] }
+        return nil
     }
 
-    private static func normalize(_ s: String) -> String {
-        s.lowercased().replacingOccurrences(of: ".app", with: "").trimmingCharacters(in: .whitespaces)
+    /// The installed app it may have been, to ask about.
+    static func closest(to name: String) -> String? {
+        let names = installed().map(label)
+        guard case .maybe(let index) = AppMatch.find(name, in: names), !PrivateApps.isPrivate(app: names[index]) else { return nil }
+        return names[index]
     }
 
-    private static func appURL(named name: String) -> URL? {
-        bestMatch(name, in: installed(), key: { $0.deletingPathExtension().lastPathComponent })
+    private static func notFound(_ name: String) -> String {
+        "No app named \"\(name)\" was found." + (closest(to: name).map {
+            " It may be a misheard name: the closest installed app is \"\($0)\". Ask the user if that is the one; don't open a different app instead."
+        } ?? "")
+    }
+
+    /// Names the speech recogniser should expect: the apps you added yourself.
+    static func spokenNames() -> [String] {
+        let own = installed().filter { !$0.path.hasPrefix("/System/") && !$0.path.hasPrefix("/Applications/Utilities/") }.map(label)
+        return own.reversed().prefix(60).map(AppMatch.spoken)   // reversed: your own Applications folder comes last
+    }
+
+    nonisolated private static func label(_ app: URL) -> String { app.deletingPathExtension().lastPathComponent }
+
+    /// Newest first.
+    nonisolated private static func spotlight() -> [URL] {
+        let search = Process(), output = Pipe()
+        search.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        search.arguments = ["kMDItemContentType == 'com.apple.application-bundle'"]
+        search.standardOutput = output
+        search.standardError = FileHandle.nullDevice
+        guard (try? search.run()) != nil else { return [] }
+        let found = output.fileHandleForReading.readDataToEndOfFile()
+        func changed(_ app: URL) -> Date { (try? app.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        return String(decoding: found, as: UTF8.self).split(separator: "\n").map(String.init).filter(AppMatch.isSensible)
+            .map { URL(fileURLWithPath: $0) }.map { ($0, changed($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
     /// Opens an app you named while you are still talking. Only when there is no doubt which one.

@@ -50,6 +50,8 @@ enum EarlyStart {
     static func pick(_ name: String, from apps: [String]) -> Int? {
         let lowered = apps.map { $0.lowercased() }
         if let exact = lowered.firstIndex(of: name) { return exact }
+        // "Tree perch" is TreePerch.
+        if let joined = apps.firstIndex(where: { !Sounds.squash(name).isEmpty && Sounds.squash($0) == Sounds.squash(name) }) { return joined }
         let ending = lowered.indices.filter { lowered[$0].hasSuffix(" " + name) }
         return ending.count == 1 ? ending[0] : nil
     }
@@ -174,8 +176,12 @@ struct ScreenDrawing: Equatable {
 
 /// Apps, and windows by their title, that are never put in a screenshot or worked by the AI.
 enum PrivacyRules {
-    static let appsKey = "OpenClickPrivateApps", titlesKey = "OpenClickPrivateTitles"
+    static let appsKey = "OpenClickPrivateApps", titlesKey = "OpenClickPrivateTitles",
+               unsharedKey = "OpenClickHideFromSharing"
     static let usual = "Passwords, 1Password, Bitwarden, Keychain Access, LastPass, Dashlane"
+
+    /// The windows to draw in a picture for the AI, still front to back.
+    static func pictured(_ windows: [Int], without own: Set<Int>) -> [Int] { windows.filter { !own.contains($0) } }
 
     static func list(_ text: String) -> [String] {
         text.split(whereSeparator: { $0 == "," || $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }

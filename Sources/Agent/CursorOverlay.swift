@@ -22,7 +22,7 @@ final class CursorOverlay: ObservableObject {
             p.backgroundColor = .clear
             p.hasShadow = false
             p.ignoresMouseEvents = true
-            p.sharingType = .none   // keep the effect out of the screenshots sent to Claude
+            OwnWindows.hideFromAI(p)
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             p.contentView = NSHostingView(rootView: CursorRippleView(model: self))
             panel = p

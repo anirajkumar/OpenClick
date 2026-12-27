@@ -32,6 +32,7 @@ private struct Mascot2DView: View {
     @State private var tappedAt = 0.0
     @State private var noAt = 0.0
     @State private var probe = GazeProbe()
+    @Environment(\.unseen) private var unseen
 
     var body: some View {
         mascot
@@ -55,7 +56,7 @@ private struct Mascot2DView: View {
         // still when idle and animate slowly otherwise.
         let tiny = size < 30
         let still = tiny && !working && mood == "idle"
-        return TimelineView(.animation(minimumInterval: tiny ? 0.1 : nil, paused: still)) { context in
+        return TimelineView(.animation(minimumInterval: tiny ? 0.1 : playful ? nil : working ? 1.0 / 24 : 1.0 / 12, paused: still || unseen)) { context in
             let t = still ? 1 : context.date.timeIntervalSinceReferenceDate
             let speed = working ? 6.0 : 2.0
             let bob = still ? 0 : sin(t * speed) * (working ? 5 : 3)

@@ -54,7 +54,7 @@ final class StatusItemController: NSObject {
             float.target = self
             float.state = FloatingMascot.shared.enabled ? .on : .off
             menu.addItem(float)
-            let bar = NSMenuItem(title: "Floating bar", action: nil, keyEquivalent: "")
+            let bar = NSMenuItem(title: "HUD", action: nil, keyEquivalent: "")
             let choices = NSMenu()
             for mode in BarMode.allCases {
                 let choice = NSMenuItem(title: mode.title, action: #selector(setBar), keyEquivalent: "")
@@ -63,6 +63,19 @@ final class StatusItemController: NSObject {
                 choice.state = BarMode.current == mode ? .on : .off
                 choices.addItem(choice)
             }
+            choices.addItem(.separator())
+            for style in HUDStyle.allCases {
+                let choice = NSMenuItem(title: style.title, action: #selector(setStyle), keyEquivalent: "")
+                choice.target = self
+                choice.representedObject = style.rawValue
+                choice.state = HUDStyle.from(UserDefaults.standard.string(forKey: HUDStyle.key)) == style ? .on : .off
+                choices.addItem(choice)
+            }
+            choices.addItem(.separator())
+            let big = NSMenuItem(title: "Big", action: #selector(toggleBig), keyEquivalent: "")
+            big.target = self
+            big.state = UserDefaults.standard.bool(forKey: HUDPart.bigKey) ? .on : .off
+            choices.addItem(big)
             bar.submenu = choices
             menu.addItem(bar)
             menu.addItem(.separator())
@@ -89,6 +102,8 @@ final class StatusItemController: NSObject {
         UserDefaults.standard.set(choice.representedObject as? String, forKey: BarMode.key)
         ListeningHUD.shared.refresh()
     }
+    @objc private func setStyle(_ choice: NSMenuItem) { UserDefaults.standard.set(choice.representedObject as? String, forKey: HUDStyle.key) }
+    @objc private func toggleBig() { UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: HUDPart.bigKey), forKey: HUDPart.bigKey) }
     @objc private func showWindow() { AgentWindowController.shared.show() }
 }
 

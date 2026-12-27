@@ -1,12 +1,41 @@
 import SwiftUI
 
+/// SwiftUI goes on animating a window that is hidden or covered, at a third of a processor core. So its animations ask first.
+@MainActor
+final class WindowSight: ObservableObject {
+    @Published private(set) var isSeen = true
+    private var observer: Any?
+
+    func follow(_ window: NSWindow) {
+        isSeen = window.occlusionState.contains(.visible)
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window else { return }
+                let seen = window.occlusionState.contains(.visible)
+                if self.isSeen != seen { self.isSeen = seen }
+            }
+        }
+    }
+}
+
+struct PausedUnseen: ViewModifier {
+    @ObservedObject var sight: WindowSight
+    func body(content: Content) -> some View { content.environment(\.unseen, !sight.isSeen) }
+}
+
+private struct UnseenKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var unseen: Bool { get { self[UnseenKey.self] } set { self[UnseenKey.self] = newValue } }
+}
+
 /// Slowly drifting colored blobs behind the whole window; speeds up while active.
 struct AuroraBackground: View {
     var active: Bool
+    @Environment(\.unseen) private var unseen
 
     var body: some View {
         // A slow drift behind a heavy blur: a few frames a second look the same and cost far less.
-        TimelineView(.animation(minimumInterval: active ? 1.0 / 30 : 1.0 / 10)) { ctx in
+        TimelineView(.animation(minimumInterval: active ? 1.0 / 30 : 1.0 / 10, paused: unseen)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate * (active ? 0.9 : 0.3)
             ZStack {
                 Color(red: 0.08, green: 0.07, blue: 0.13)
@@ -30,9 +59,10 @@ struct AuroraBackground: View {
 struct PulseRings: View {
     var active: Bool
     var color: Color
+    @Environment(\.unseen) private var unseen
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active || unseen)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
@@ -51,9 +81,10 @@ struct PulseRings: View {
 struct WaveformBars: View {
     /// Mic level 0...1: bars stay flat when it's quiet and jump when you speak.
     var level: Double
+    @Environment(\.unseen) private var unseen
 
     var body: some View {
-        TimelineView(.animation) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: level < 0.01 || unseen)) { ctx in   // flat when quiet
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 3) {
                 ForEach(0..<9, id: \.self) { i in
@@ -75,10 +106,11 @@ struct StatusPill: View {
     var text: String
     var color: Color
     var pulsing: Bool
+    @Environment(\.unseen) private var unseen
 
     var body: some View {
         HStack(spacing: 6) {
-            TimelineView(.animation) { ctx in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !pulsing || unseen)) { ctx in
                 let s = pulsing ? 1 + 0.4 * sin(ctx.date.timeIntervalSinceReferenceDate * 6) : 1
                 Circle().fill(color).frame(width: 8, height: 8).scaleEffect(s)
             }

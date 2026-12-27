@@ -29,6 +29,8 @@ enum ScreenControls {
     /// Named controls of the front window. Speed first: a hard time and size budget, whatever it holds.
     private static func find(budget: TimeInterval) -> [Control] {
         guard let app = NSWorkspace.shared.frontmostApplication else { return [] }
+        // macOS answers for our own windows on this very thread, and drawing them off the main one crashes.
+        guard Thread.isMainThread || app.processIdentifier != getpid() else { return [] }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.05)
         guard let window: AXUIElement = attribute(root, kAXFocusedWindowAttribute) else { return [] }

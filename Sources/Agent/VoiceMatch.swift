@@ -73,7 +73,7 @@ enum VoiceMatch {
         /// A second of speech says little about a voice, and the model scores it quite unlike a sentence.
         /// So a short phrase is held against your short readings and gets its own line.
         func judge(_ heard: [Float], speechCount: Int) -> (score: Float, limit: Float) {
-            if speechCount < VoiceMatch.rate * 3 / 2, wake.count > 1 {
+            if speechCount < VoiceMatch.brief, wake.count > 1 {
                 let all = sentences + wake
                 let own = wake.indices.map { Self.best(wake[$0], Self.without(sentences.count + $0, all)) }.min() ?? 0
                 return (Self.best(heard, all), min(Self.most, max(0.30, own - 0.2)))
@@ -90,6 +90,16 @@ enum VoiceMatch {
     /// be not clearly someone else to wake; the command that follows is what must be your voice.
     /// The same goes for a word or two said right after a command that was yours.
     static func wakes(score: Float, limit: Float) -> Bool { score >= limit - 0.12 }
+
+    /// Under this much speech the score says little: the owner's own "Hey Click" (0.4 s) has scored 0.21.
+    static let brief = rate * 3 / 2
+
+    /// Whether "Hey Click" wakes it. A brief one always does, whoever says it: turning it away on half a second
+    /// of voice locked the owner out. Nothing is done until the command after it is checked as yours.
+    /// Only "Hey Click" inside longer speech (a conversation, a film) has enough voice to be refused.
+    static func wakeVerdict(score: Float, limit: Float, speechCount: Int) -> Verdict {
+        speechCount < brief || wakes(score: score, limit: limit) ? .you : .someoneElse
+    }
 
     /// Just under the line may be you through noise: ask, don't guess.
     static func verdict(score: Float, limit: Float) -> Verdict {

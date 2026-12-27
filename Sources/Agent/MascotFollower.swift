@@ -34,7 +34,7 @@ final class MascotFollower: ObservableObject {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
-        panel.sharingType = .none
+        OwnWindows.hideFromAI(panel)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: FollowerView(follower: self))
         panel.orderFrontRegardless()

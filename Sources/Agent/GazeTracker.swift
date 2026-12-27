@@ -212,7 +212,7 @@ enum GazeMark {
         ring.backgroundColor = .clear
         ring.level = .screenSaver
         ring.ignoresMouseEvents = true
-        ring.sharingType = .none
+        OwnWindows.hideFromAI(ring)
         ring.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         ring.contentView = NSHostingView(rootView: RoundedRectangle(cornerRadius: 10).strokeBorder(GazeMark.orange, lineWidth: 4))
         ring.orderFrontRegardless()

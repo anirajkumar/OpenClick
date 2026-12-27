@@ -8,6 +8,7 @@ final class AgentWindowController {
 
     let agent = ComputerUseAgent()
     private var window: NSWindow?
+    private let sight = WindowSight()
     private var phaseObserver: AnyCancellable?
 
     /// True only while the window is actually on screen (not hidden, not in the Dock).
@@ -25,6 +26,15 @@ final class AgentWindowController {
 
     /// The window shrinks into (and grows out of) the status bar at top centre.
     private func iconRect(for w: NSWindow) -> NSRect { ListeningHUD.shared.barRect() }
+    /// Who had the keyboard before the window opened; it gets it back when the window goes.
+    private var before: NSRunningApplication?
+    /// Clicked while the window was still shrinking: open it again as soon as it has.
+    private var reopen = false
+
+    private func giveFocusBack() {
+        if NSApp.isActive, let before, !before.isTerminated { before.activate(options: []) }
+        before = nil
+    }
 
     /// Close: stop listening and any task, and leave only the menu-bar icon (no top bar).
     fileprivate func closeCompletely() {
@@ -35,6 +45,7 @@ final class AgentWindowController {
         agent.dismissResult()
         restoreFrame = WindowRestore.frame(current: w.frame, saved: restoreFrame, presenting: presenting)
         w.orderOut(nil)
+        giveFocusBack()
         ListeningHUD.shared.refresh()
     }
 
@@ -48,9 +59,9 @@ final class AgentWindowController {
         let original = WindowRestore.frame(current: w.frame, saved: restoreFrame, presenting: presenting)
         restoreFrame = original
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.35
+            ctx.duration = 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            w.animator().setFrame(self.iconRect(for: w), display: true)
+            if !Self.calm { w.animator().setFrame(self.iconRect(for: w), display: true) }
             w.animator().alphaValue = 0
         }, completionHandler: {
             Task { @MainActor in
@@ -58,9 +69,13 @@ final class AgentWindowController {
                 w.setFrame(original, display: false)
                 w.alphaValue = 1
                 self.animating = false
+                if self.reopen { self.reopen = false; self.present(w) } else { self.giveFocusBack() }
             }
         })
     }
+
+    /// Reduce Motion in System Settings: fade, don't fly.
+    private static var calm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Open: grow the window out of the menu-bar mascot to where it was.
     private func present(_ w: NSWindow) {
@@ -72,13 +87,14 @@ final class AgentWindowController {
         let target = restoreFrame ?? w.frame
         restoreFrame = target
         presenting = true
-        w.setFrame(iconRect(for: w), display: false)
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { before = front }
+        w.setFrame(Self.calm ? target : iconRect(for: w), display: false)
         w.alphaValue = 0
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.4
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.1, 0.4, 1)
+            ctx.duration = 0.32
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 1.05, 0.4, 1)
             w.animator().setFrame(target, display: true)
             w.animator().alphaValue = 1
         }, completionHandler: {
@@ -137,7 +153,8 @@ final class AgentWindowController {
     var isOnScreen: Bool { window?.isVisible == true }
 
     func toggle() {
-        if let w = window, w.isVisible { hideToBar() } else { show() }
+        let move = IconClick.move(visible: window?.isVisible == true, here: window?.isOnActiveSpace == true, shrinking: animating)
+        if move == .tuck { hideToBar() } else { show() }
     }
 
     private var pendingMessage: (MessageRequest, Date)?
@@ -273,6 +290,7 @@ final class AgentWindowController {
         GazeTracker.shared.follow(voice.$awake)
         AgendaControl.shared.start()
         WellbeingControl.shared.start()
+        DayAheadControl.shared.start()
         TutorialGuide.shared.follow = { [weak self] question in await self?.agent.follow(question) }
         voice.onCommand = { [weak self] raw in
             guard let self else { return }
@@ -487,6 +505,11 @@ final class AgentWindowController {
                 self.say("Okay.")
                 return
             }
+            if DayAheadControl.shared.isShowing, Agenda.acknowledgement(text) != nil {
+                DayAheadControl.shared.close()
+                return
+            }
+            if DayAhead.isRequest(WakeWord.strip(text)) { DayAheadControl.shared.show(); return }
             // Calendar and reminders stay on the Mac: no key, no AI.
             // The answer to "What should I remind you about?".
             var request = Agenda.parse(text)
@@ -562,15 +585,17 @@ final class AgentWindowController {
 
     func show() {
         if let window = window {
-            if window.isVisible {
+            if animating {
+                reopen = true
+            } else if window.isVisible {
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
-            } else if !animating {
+            } else {
                 present(window)
             }
             return
         }
-        let hosting = NSHostingController(rootView: AgentPanelView(agent: agent))
+        let hosting = NSHostingController(rootView: AgentPanelView(agent: agent).modifier(PausedUnseen(sight: sight)))
         hosting.sizingOptions = []   // let us shrink the window freely for the hide animation
         let newWindow = NSWindow(contentViewController: hosting)
         newWindow.title = "OpenClick"
@@ -583,11 +608,13 @@ final class AgentWindowController {
         newWindow.appearance = NSAppearance(named: .darkAqua)
         newWindow.setContentSize(NSSize(width: 440, height: 640))
         newWindow.level = .floating
-        newWindow.sharingType = .none   // stays out of the screenshots sent to the AI
+        newWindow.collectionBehavior.insert(.moveToActiveSpace)   // comes to you, not you to it
+        OwnWindows.hideFromAI(newWindow)
         newWindow.isReleasedWhenClosed = false
         newWindow.center()
         newWindow.contentMinSize = NSSize(width: 320, height: 420)
         window = newWindow
+        sight.follow(newWindow)
         if let mini = newWindow.standardWindowButton(.miniaturizeButton) {
             mini.target = hideHelper
             mini.action = #selector(HideHelper.hide(_:))
@@ -595,6 +622,16 @@ final class AgentWindowController {
         if let close = newWindow.standardWindowButton(.closeButton) {
             close.target = hideHelper
             close.action = #selector(HideHelper.close(_:))
+        }
+        // A menu-bar app has no menus to carry these.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak newWindow] event in
+            guard let self, let newWindow, event.window === newWindow,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return event }
+            switch event.charactersIgnoringModifiers {
+            case "m": self.hideToBar(); return nil
+            case "w": self.closeCompletely(); return nil
+            default: return event
+            }
         }
         restoreFrame = newWindow.frame
         present(newWindow)
@@ -821,8 +858,10 @@ struct AgentPanelView: View {
             }
             .glassCard()
             .overlay(alignment: .topTrailing) {
-                Button { HistoryWindow.open() } label: { Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)).padding(8) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Past conversations")
+                if !agent.log.isEmpty {   // before that, the list has its own link
+                    Button { HistoryWindow.open() } label: { Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)).padding(8) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Past conversations")
+                }
             }
             .onChange(of: agent.log.count) { count in
                 if count > 0 { withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) } }
@@ -970,6 +1009,9 @@ struct SettingsView: View {
     @State private var agendaNote = ""
     @AppStorage(AppLog.key) private var keepLog = false
     @AppStorage(BarMode.key) private var barMode = BarMode.always.rawValue
+    @AppStorage(HUDStyle.key) private var hudStyle = HUDStyle.aura.rawValue
+    @AppStorage(HUDPart.bigKey) private var hudBig = false
+    @AppStorage(HUDPart.key) private var hudHidden = ""
     @AppStorage(EmailSettings.providerKey) private var emailApp = "mail"
     @AppStorage(EmailSettings.accountsKey) private var emailAccounts = ""
     @AppStorage(SafetyRules.countdownKey) private var countdown = 10
@@ -978,6 +1020,7 @@ struct SettingsView: View {
     @AppStorage(ActionSpeed.key) private var actionSpeed = ActionSpeed.balanced.rawValue
     @AppStorage(PrivacyRules.appsKey) private var privateApps = PrivacyRules.usual
     @AppStorage(PrivacyRules.titlesKey) private var privateTitles = ""
+    @AppStorage(PrivacyRules.unsharedKey) private var unshared = false
     @State private var voices: [CloudVoice] = []
     @State private var voiceStatus = ""
 
@@ -1127,10 +1170,15 @@ struct SettingsView: View {
             Text("Private windows, by words in their title").font(.system(size: 12))
             TextField("For example the name of your bank", text: $privateTitles).textFieldStyle(.roundedBorder).font(.system(size: 12))
             note("These are blacked out in every screenshot, and the AI may not click or type in them. A website counts only while its tab is the one showing. Screenshots come from the screen you are working on, whichever it is.")
+            Toggle("Hide OpenClick from screen sharing", isOn: $unshared)
+                .toggleStyle(.switch).font(.system(size: 12))
+                .onChange(of: unshared) { _ in OwnWindows.settingChanged() }
+            note("Off, OpenClick shows in your screenshots, recordings and shared screens, with your conversation and reminders. On, it is left out of all of them. The AI never sees it either way.")
         }
     }
 
     @AppStorage(AgendaControl.secondsKey) private var reminderSeconds = 20
+    @AppStorage(DayAheadControl.enabledKey) private var dayAhead = true
 
     private var eyeSection: some View {
         card("Eye tracking", icon: "eye") { GazeFields() }
@@ -1151,6 +1199,10 @@ struct SettingsView: View {
             .toggleStyle(.checkbox).font(.system(size: 12))
             note("Events 10 minutes before, reminders when due. Includes accounts added in System Settings, such as Google. A cloud voice, if chosen, receives the titles it reads out.")
             if !agendaNote.isEmpty { note(agendaNote) }
+            Toggle("Show my day ahead when I first use the Mac each day", isOn: $dayAhead)
+                .toggleStyle(.checkbox).font(.system(size: 12))
+                .onChange(of: dayAhead) { _ in DayAheadControl.shared.start() }
+            HStack { Button("Show it now") { DayAheadControl.shared.show() }; note("Or say “what's my day like”.") }
             Picker("Reminder stays for", selection: $reminderSeconds) {
                 ForEach([10, 20, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) }
             }
@@ -1183,11 +1235,37 @@ struct SettingsView: View {
     }
 
     private var barCard: some View {
-        card("Floating bar", icon: "capsule") {
-            Picker("Floating bar", selection: $barMode) {
+        card("HUD", icon: "sparkles.rectangle.stack") {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(HUDStyle.allCases, id: \.self) { style in
+                    let on = HUDStyle.from(hudStyle) == style
+                    Button { hudStyle = style.rawValue } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: style.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(PanelStyle.gradient).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(style.title).font(.system(size: 12, weight: .bold))
+                                Text(style.about).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(9).frame(maxWidth: .infinity, minHeight: 48).glassCard(radius: 12, highlight: on).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            Picker("Size", selection: $hudBig) { Text("Small").tag(false); Text("Big").tag(true) }.pickerStyle(.segmented)
+            DisclosureGroup("Show in the big size") {
+                ForEach(HUDPart.allCases, id: \.self) { part in
+                    Toggle(part.title, isOn: Binding(get: { !HUDPart.hidden(hudHidden).contains(part) }, set: { _ in hudHidden = HUDPart.toggled(part, in: hudHidden) }))
+                        .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.system(size: 12))
+            Picker("When to show the HUD", selection: $barMode) {
                 ForEach(BarMode.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
             }
             .pickerStyle(.segmented).labelsHidden()
+            note("Click the small HUD to make it big. Right-click it to change the style or hide a part. Drag Orbit and Buddy anywhere.")
             note("Auto-hide shows it only while I'm listening to you, working or speaking. Or say “hide the bar” and “show the bar”.")
         }
     }

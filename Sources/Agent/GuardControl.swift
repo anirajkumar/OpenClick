@@ -97,6 +97,7 @@ final class GuardControl: ObservableObject {
         self.camera = camera
         camera.start()
         watching = true
+        DayAheadControl.shared.close()   // private
         presence = Presence()
         wasAway = false
         lastPrompt = .distantPast

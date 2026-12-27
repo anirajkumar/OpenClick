@@ -20,6 +20,13 @@ final class FloatingMascot {
         if on { show() } else { hide() }
     }
 
+    /// Out of sight while an app fills the screen, unless it is telling you something.
+    func stepAside(_ aside: Bool) {
+        guard let panel else { return }
+        let hidden = aside && bubble == nil
+        if hidden, panel.isVisible { panel.orderOut(nil) } else if !hidden, !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
     func startIfEnabled() { if enabled { show() } }
 
     /// Says it in a bubble above the mascot, bringing the mascot out just for this if it's switched off.
@@ -54,7 +61,7 @@ final class FloatingMascot {
         bubble.level = .floating
         bubble.isOpaque = false
         bubble.backgroundColor = .clear
-        bubble.sharingType = .none
+        OwnWindows.hideFromAI(bubble)
         bubble.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let content = NSView(frame: host.frame)
         let click = DragHandle(frame: host.frame)
@@ -92,7 +99,7 @@ final class FloatingMascot {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.sharingType = .none   // stays out of the screenshots sent to Claude
+        OwnWindows.hideFromAI(panel)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
         let content = NSView(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))

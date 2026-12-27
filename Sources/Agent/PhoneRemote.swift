@@ -218,7 +218,7 @@ final class PhoneRemote: ObservableObject {
         if let refusal = RemoteScreen.refusal(enabled: UserDefaults.standard.bool(forKey: Self.screenKey), secure: secure) {
             return send(connection, "503 Service Unavailable", "text/plain", refusal)
         }
-        guard CGPreflightScreenCaptureAccess(), let image = CGDisplayCreateImage(CGMainDisplayID()),
+        guard CGPreflightScreenCaptureAccess(), let image = OwnWindows.picture(of: CGMainDisplayID()),
               let windows = PrivateApps.windows(), let jpeg = Self.jpeg(image, maxWidth: 1600, hiding: windows) else {
             return send(connection, "503 Service Unavailable", "text/plain", "Allow Screen Recording for OpenClick on the Mac first.")
         }

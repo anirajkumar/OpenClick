@@ -25,7 +25,7 @@ final class ScreenDrawings {
             panel.hasShadow = false
             panel.ignoresMouseEvents = true
             panel.level = .statusBar
-            panel.sharingType = .none
+            OwnWindows.hideFromAI(panel)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.isReleasedWhenClosed = false
             panel.contentView = NSHostingView(rootView: DrawingsView(drawings: here))
@@ -147,7 +147,7 @@ enum PauseCard {
         new.title = "OpenClick"
         new.level = .statusBar
         new.isReleasedWhenClosed = false
-        new.sharingType = .none
+        OwnWindows.hideFromAI(new)
         new.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         new.contentViewController = NSHostingController(rootView: card)
         // Top right, out of the way of what you paused it to do.

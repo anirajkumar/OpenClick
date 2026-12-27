@@ -42,6 +42,32 @@ enum Displays {
     }
 }
 
+/// OpenClick's own windows: left out of the pictures sent to the AI and the phone, but not out of your own screenshots.
+enum OwnWindows {
+    @MainActor static let hidden = NSHashTable<NSWindow>.weakObjects()
+
+    /// Call before the window is first shown.
+    @MainActor static func hideFromAI(_ window: NSWindow) {
+        hidden.add(window)
+        window.sharingType = sharing
+    }
+
+    @MainActor static func settingChanged() { for window in hidden.allObjects { window.sharingType = sharing } }
+
+    /// Read-only means anyone may capture it; none hides it from screenshots, recordings and calls alike.
+    private static var sharing: NSWindow.SharingType { UserDefaults.standard.bool(forKey: PrivacyRules.unsharedKey) ? .none : .readOnly }
+
+    /// The only way to take a picture of a screen. Nil when the list of windows can't be read.
+    static func picture(of display: CGDirectDisplayID) -> CGImage? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        // Read after the list, so a window opened in between is either not listed or known to be hidden.
+        let own = ComputerActionExecutor.onMain { Set(hidden.allObjects.map(\.windowNumber)) }
+        var ids = PrivacyRules.pictured(list.compactMap { $0[kCGWindowNumber as String] as? Int }, without: own).map { UnsafeRawPointer(bitPattern: $0) }
+        guard !ids.isEmpty, let windows = CFArrayCreate(nil, &ids, ids.count, nil) else { return nil }
+        return CGImage(windowListFromArrayScreenBounds: CGDisplayBounds(display), windowArray: windows, imageOption: .bestResolution)
+    }
+}
+
 /// Keeps the apps you chose out of screenshots, and the AI out of those apps.
 enum PrivateApps {
     static var apps: [String] { PrivacyRules.list(UserDefaults.standard.string(forKey: PrivacyRules.appsKey) ?? PrivacyRules.usual) }

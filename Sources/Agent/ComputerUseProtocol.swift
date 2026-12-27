@@ -815,9 +815,10 @@ enum FastCommandParser {
             if let url = url(for: rest) { return .system(.openURL(url, app: nil)) }
             // App names are short; a long target is a task for the model, not an app.
             // "The first one" is something on the screen.
-            if rest.split(separator: " ").count > 3
+            let name = rest.hasSuffix(" app") ? AppMatch.bare(rest) : rest
+            if name.split(separator: " ").count > 3
                 || rest.range(of: "^(the )?(first|second|third|last|top) (one|1|result|link|video|item|email)$", options: .regularExpression) != nil { return nil }
-            return .system(.openApp(stripApp(rest)))
+            return .system(.openApp(stripApp(name)))
         }
         if let rest = capture(t, "^(?:quit|exit|kill|close|stop) (.+)$") {
             let name = stripApp(rest)

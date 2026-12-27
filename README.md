@@ -51,6 +51,16 @@ Say "explain this", "walk me through this page" or "show me where …": OpenClic
 
 The last 20 drawn models are kept on your Mac, so asking for the same thing again (or "show the T-Rex again") opens it at once with no AI request. Say "draw a new one …" to redraw. "Forget everything" deletes them.
 
+## The HUD
+
+When the window is tucked away, a small HUD shows what OpenClick is doing, and your words as it hears them. Pick one of four styles in Settings or by right-clicking it: **Aura** (a glow along the top edge, the default), **Island**, **Orbit** or **Buddy**. Drag Orbit and Buddy anywhere.
+
+While Aura or Island only waits, it folds up to a thin line so you can use what is under it; rest the pointer on the line to open it. Clicks beside the HUD go through to the app below.
+
+Click it to make it big: what you said, progress, buttons for the moment, your next event, timer and nudges. Right-click any part to hide it. It leaves the screen while an app is full screen, such as a film, and comes back when you say "Hey Click" or it has something to tell you. "Hide the bar" and "show the bar" work by voice. It isn't in the screenshots sent to the AI.
+
+Click the menu-bar mascot to open the window, and again to tuck it away. Command-M tucks it into the HUD and gives the keyboard back to the app you were in; Command-W closes it and turns listening off.
+
 ## Voice modes
 
 Pick Silent, Normal or Talkative in the window, or say "silent mode", "normal mode" or "talkative mode". Silent says and plays nothing. Normal gives short replies. Talkative says when it starts, confirms quick actions and answers at more length.
@@ -71,14 +81,14 @@ Ask "how much have I spent today", "tokens used this week", "usage report for th
 
 OpenClick shows a card before it clicks something named like Send, Delete, Pay, Confirm, Allow, Install or Reset, presses a sending shortcut, runs a command in a terminal, submits a page that has a payment button, drops something on the Trash, opens an address that passes information to a site you didn't name, or types into a password field. Choose Now, or it is not done when the countdown ends. It goes by what a button is called, so one without a name isn't caught. Settings, under Safety, sets the countdown, turns mouse and keyboard control off, and sets how far the pointer may move before a task pauses. Esc twice always stops.
 
-Passwords, 1Password, Bitwarden, Keychain Access, LastPass and Dashlane are private from the start: blacked out in every screenshot (the phone remote's too), and the AI may not click or type in them. Change the list in Settings, under Safety, and add words from window titles, such as your bank's name, to cover websites. That works by the title of the window, so only while that tab is the one showing. If OpenClick can't read the list of windows, it takes no screenshot. OpenClick's own window, floating bar and mascot are left out of the screenshots it sends to the AI (and most other screenshots and recordings), and the AI's clicks go through them.
+Passwords, 1Password, Bitwarden, Keychain Access, LastPass and Dashlane are private from the start: blacked out in every screenshot (the phone remote's too), and the AI may not click or type in them. Change the list in Settings, under Safety, and add words from window titles, such as your bank's name, to cover websites. That works by the title of the window, so only while that tab is the one showing. If OpenClick can't read the list of windows, it takes no screenshot. OpenClick's own window, floating bar and mascot are left out of the screenshots it sends to the AI and the phone remote, and the AI's clicks go through them. They do show in your own screenshots, recordings and shared screens; to keep them out of those too, turn on "Hide OpenClick from screen sharing" in Settings, under Safety.
 
 ## While it works
 
 - Change the task: say or type "keep the bar chart, but put the legend on the right". It drops what it was about to do and goes on from there. In a conversation you needn't say "Hey Click" again.
 - Pause: say "wait" or "pause", or move the mouse. Nothing is clicked, typed or sent until you say "continue", press Continue, or tell it something new. After ten minutes it stops; "resume" still works.
 - A card is declined by saying "no". A yes has to be pressed.
-- Say "circle the total", "point an arrow at the settings button" or "put a note there saying check this". It draws on top of any app; nothing in the app changes and screenshots leave it out. Say "clear the drawings" or press Esc; they go by themselves after two minutes.
+- Say "circle the total", "point an arrow at the settings button" or "put a note there saying check this". It draws on top of any app; nothing in the app changes, and the screenshots sent to the AI leave it out. Say "clear the drawings" or press Esc; they go by themselves after two minutes.
 - "Open Notes and write…" opens Notes while you are still talking (English speech recognised on your Mac). Opening an app is the only thing done early.
 - "Open Notes and click New Note" runs on your Mac with no AI when it knows every part; otherwise the AI carries on from there.
 - With several screens it looks at the one you are working on, and the AI can ask to see another. This means any of your screens may be sent to your AI provider during a task, not only the main one.
@@ -102,6 +112,8 @@ Settings, "My voice", "Learn my voice": read three sentences, say "Hey Click" th
 
 If it can't tell whether it was you, it asks you to say it again. If your recording can't be used, "Hey Click" answers nobody until you learn your voice again or untick "Answer only to my voice". Say "no, I meant …" to fix the last request instead of repeating it.
 
+**Talking over it.** In a conversation, just start talking while OpenClick speaks: after about three words it stops and takes what you said. At other times say "Hey Click" or "stop". It compares what the microphone hears with what it is saying, so its own voice from the speakers doesn't stop it. A single "yes" doesn't count, and a reply in another language stops only for "Hey Click" or "stop".
+
 **Eye tracking (off by default).** Turn it on in Settings and look at nine dots once. Then say "Hey Click, open this" or "click this" while looking at something on your main screen. A ring shows what it picked. The camera is on from "Hey Click" until OpenClick goes back to sleep; pictures are turned into numbers on your Mac and are never saved or sent. A webcam is not precise, so it picks the nearest clickable thing and works best on larger ones. Send, Delete and Pay buttons still ask first.
 
 OpenClick also pauses while another app is using the microphone, such as during a call (macOS 14.2 or later).
@@ -112,9 +124,11 @@ The voice model is `wespeaker_v2`: WeSpeaker's VoxCeleb ResNet34-LM, via [pyanno
 
 Say "remind me to call Sam at 5 pm", "add lunch tomorrow at 1 to my calendar", "what's on my calendar today" or "show my reminders". These stay on your Mac. Tick "Remind me about events and reminders" in Settings to have OpenClick speak up 10 minutes before an event and when a reminder is due, while it is running. Google or Outlook calendars work once added in System Settings, under Internet Accounts.
 
+**Your day ahead.** The first time you use the Mac each day (from 5 am), a small card shows today's events, reminders, pinned notes and anything overdue, and the mascot reads them to you. In Silent mode it only shows them. Say "got it" to close it, or "what's my day like" to see it again. Turn it off in Settings, under Calendar and reminders. It waits while the screen is locked, during calls and in Guard mode, and it isn't in the screenshots sent to the AI.
+
 ## Wellbeing
 
-Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings) and "stop reminding me". Nudges count only time you are at the computer. For set days, say "remind me to call mom every Monday at 6 pm" (or "every weekday at 9:30", "every day at 22:30"), or add them in Settings; these fire while OpenClick is running. Tick "Track my computer use" to ask "how long have I been on the computer today" and to be warned after more than 5 videos a day. It reads the front browser page's address to spot videos; today's app time and a video count (addresses only as fingerprints) stay on your Mac. Videos in phone apps, desktop apps or autoplaying feeds are not counted, and it does not read Apple's Screen Time.
+Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings) and "stop reminding me". Nudges count only time you are at the computer, and start again when you open the laptop or come back after half an hour (after five minutes for resting your eyes, standing up and other breaks). For set days, say "remind me to call mom every Monday at 6 pm" (or "every weekday at 9:30", "every day at 22:30"), or add them in Settings; these fire while OpenClick is running. Tick "Track my computer use" to ask "how long have I been on the computer today" and to be warned after more than 5 videos a day. It reads the front browser page's address to spot videos; today's app time and a video count (addresses only as fingerprints) stay on your Mac. Videos in phone apps, desktop apps or autoplaying feeds are not counted, and it does not read Apple's Screen Time.
 
 ## Guard mode
 

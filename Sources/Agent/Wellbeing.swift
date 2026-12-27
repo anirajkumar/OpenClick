@@ -142,6 +142,27 @@ enum Wellbeing: Equatable {
         return id.map { "\(host.replacingOccurrences(of: "www.", with: ""))/\($0)" }
     }
 
+    /// Counts working time towards each nudge (title -> minutes) and returns those now due.
+    /// `idle` is the time since the last touch; `gap` the time since the last count, which is long
+    /// only when the Mac slept (idle time doesn't include sleep).
+    static func due(_ nudges: [String: Int], waited: inout [String: Int], tick: Int, idle: Double, gap: Double, watching: Bool = false) -> [String] {
+        waited = waited.filter { nudges[$0.key] != nil }   // switched off: starts afresh next time
+        let away = watching ? 0 : idle
+        // Opening the laptop, or coming back after half an hour, starts every count again.
+        if gap >= 300 || away >= 1800 { waited = [:] }
+        guard away < 300 else {
+            // Five minutes away is already a rest for eyes and legs.
+            for title in nudges.keys where title.range(of: #"\b(eyes?|stand|break|stretch|rest|walk)"#, options: [.regularExpression, .caseInsensitive]) != nil { waited[title] = 0 }
+            return []
+        }
+        return nudges.keys.sorted().filter { title in
+            waited[title, default: 0] += tick
+            guard waited[title, default: 0] >= nudges[title, default: 0] * 60 else { return false }
+            waited[title] = 0
+            return true
+        }
+    }
+
     /// What was used on one day. Video addresses are kept only as fingerprints.
     struct Day: Codable, Equatable {
         var day = ""

@@ -51,7 +51,7 @@ final class OfflineOverlay {
         panel.backgroundColor = .clear
         panel.isReleasedWhenClosed = false
         panel.ignoresMouseEvents = true
-        panel.sharingType = .none
+        OwnWindows.hideFromAI(panel)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: OfflineView(online: online))
         panel.orderFrontRegardless()

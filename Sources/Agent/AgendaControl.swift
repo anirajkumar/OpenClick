@@ -241,6 +241,43 @@ final class AgendaControl: ObservableObject {
         }
     }
 
+    /// Whether macOS already lets it read either one. Never asks.
+    static var canRead: Bool {
+        EKEventStore.authorizationStatus(for: .event).rawValue == 3 || EKEventStore.authorizationStatus(for: .reminder).rawValue == 3
+    }
+
+    /// From a button that says so. Doesn't switch the alerts on.
+    func askToRead() async {
+        _ = await access(.event)
+        _ = await access(.reminder)
+    }
+
+    /// What is left of today, with whatever macOS already allows.
+    func dayAhead() async -> DayAhead {
+        let calendar = Calendar.current, now = Date(), start = calendar.startOfDay(for: now)
+        let end = calendar.date(byAdding: .day, value: 1, to: start) ?? now
+        var items: [DayAhead.Item] = []
+        if EKEventStore.authorizationStatus(for: .event).rawValue == 3 {
+            items += events(now, end).filter { $0.status != .canceled }.map {
+                .init(title: $0.title ?? "Untitled", time: $0.isAllDay || $0.startDate < start ? nil : $0.startDate, kind: .event)
+            }
+        }
+        if EKEventStore.authorizationStatus(for: .reminder).rawValue == 3 {
+            items += await openReminders(dueBy: end).compactMap { reminder in
+                guard let parts = reminder.dueDateComponents, let due = calendar.date(from: parts), due < end else { return nil }
+                let late = due < (parts.hour == nil ? start : now)
+                return .init(title: reminder.title ?? "Untitled", time: parts.hour == nil && !late ? nil : due, kind: late ? .overdue : .reminder)
+            }
+        }
+        items += stickies.filter { $0.due < end }.map { .init(title: $0.title, time: $0.due > now ? $0.due : nil, kind: .pinned) }
+        for (title, stored) in WellbeingControl.shared.schedules {
+            guard let set = Wellbeing.Schedule(stored: stored), set.days.contains(calendar.component(.weekday, from: now)),
+                  let time = calendar.date(bySettingHour: set.hour, minute: set.minute, second: 0, of: now), time > now else { continue }
+            items.append(.init(title: title, time: time, kind: .reminder))
+        }
+        return DayAhead(items: items, habits: Array(WellbeingControl.shared.nudges.keys))
+    }
+
     // MARK: - Alerts
 
     /// The Settings checkbox. False when macOS didn't allow either one.

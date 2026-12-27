@@ -55,8 +55,9 @@ enum VoiceID {
             return .cantCheck
         }
         let (score, limit) = VoiceMatch.Profile(prints).judge(heard, speechCount: speech.count)
-        let lenient = waking || (following && speech.count < VoiceMatch.rate * 3 / 2)
-        let verdict = lenient ? (VoiceMatch.wakes(score: score, limit: limit) ? .you : .someoneElse) : VoiceMatch.verdict(score: score, limit: limit)
+        let lenient = waking || (following && speech.count < VoiceMatch.brief)
+        let verdict = waking ? VoiceMatch.wakeVerdict(score: score, limit: limit, speechCount: speech.count)
+            : lenient ? (VoiceMatch.wakes(score: score, limit: limit) ? .you : .someoneElse) : VoiceMatch.verdict(score: score, limit: limit)
         AppLog.write("did", String(format: "Voice check\(waking ? " (wake)" : lenient ? " (follow-up)" : ""): \(verdict), score %.2f, needed %.2f, %.1f s", score, limit,
                                    Double(speech.count) / Double(VoiceMatch.rate)))
         return verdict

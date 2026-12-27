@@ -113,6 +113,8 @@ final class VoiceCommandController: ObservableObject {
     }
     /// Phrases the recognizer should expect, so "guard" isn't written down as "got".
     nonisolated private static let hints = ["Hey Click", "guard my laptop", "watch my laptop", "guard mode", "silent guard", "I'm back"]
+    /// The names of your own apps too, read when the microphone opens.
+    private var expected = VoiceCommandController.hints
 
     private var lastActivity = Date()
     private var idleTimer: Timer?
@@ -325,9 +327,14 @@ final class VoiceCommandController: ObservableObject {
     private func speechTick() {
         guard handsFreeActive else { return }
         if Speaker.shared.isSpeaking {
+            // You cut in and are still talking: whatever it wanted to say next can wait.
+            if over != nil, !command.isEmpty || Date().timeIntervalSince(cutAt) < 0.6 { Speaker.shared.stop(); return }
             quietSince = Date()
-            guard !muted else { return }
+            if muted { noteReply(); return }
             muted = true
+            reply = []; replyComparable = true
+            noteReply()
+            overlap.clear()
             gate.isClosed = true
             level = 0
             resetCommand(keepAwake: awake)
@@ -338,6 +345,63 @@ final class VoiceCommandController: ObservableObject {
             beginTask()   // a fresh transcript with none of our own words in it
             gate.isClosed = false
         }
+    }
+
+    // MARK: - Talking over a reply
+
+    /// What it was saying when you cut in; nil otherwise. Until recognition starts afresh, its words are in the transcript with yours.
+    private var over: String?
+    private var cutAt = Date.distantPast
+    private var cutTimer: Timer?
+    private var heardOver = ""
+    /// Everything said since the microphone was muted: a new sentence can start before the last one's echo is written down.
+    private var reply: [String] = []
+    private var replyComparable = false
+    private let overlap = AudioRing()   // you and the reply together, for the voice check only
+
+    private func noteReply() {
+        guard Speaker.shared.isSpeaking else { return }
+        if reply.last != Speaker.shared.lastSpoken { reply.append(Speaker.shared.lastSpoken) }
+        replyComparable = replyComparable && Speaker.shared.comparable
+    }
+
+    /// Heard while it speaks: its own voice from the speakers, or you?
+    private func heardOverReply(_ text: String) {
+        noteReply()
+        heardOver = text
+        let said = reply.joined(separator: " "), talking = awake && replyComparable && !SystemControl.isWaiting   // a yes is never guessed
+        switch BargeIn.cut(heard: text, over: said, talking: talking) {
+        case nil: cutTimer?.invalidate(); cutTimer = nil
+        case .stop: cutTimer?.invalidate(); cutTimer = nil; Speaker.shared.stop()
+        case .listen:
+            // The newest words are often rewritten a moment later, so they have to last.
+            guard cutTimer == nil else { return }
+            cutTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.cutIn() }
+            }
+        }
+    }
+
+    /// Stops talking and carries on listening in the same transcript, so the words that interrupted are the request.
+    private func cutIn() {
+        guard cutTimer != nil else { return }
+        cutTimer?.invalidate(); cutTimer = nil
+        guard handsFreeActive, muted || Speaker.shared.isSpeaking else { return }
+        AppLog.write("did", "Stopped talking: you cut in")
+        over = reply.joined(separator: " ")
+        cutAt = Date()
+        Speaker.shared.stop()
+        ring.clear()   // what you said before the reply doesn't vouch for whoever is talking now
+        muted = false
+        gate.isClosed = false
+        ignoreUntil = .distantPast
+        noteActivity()
+        if !awake {
+            awake = true
+            NSSound(named: "Pop")?.play()
+            if cloudSpeech != nil { startCapturing() }
+        }
+        handleContinuous(heardOver, final: false)
     }
 
     private final class LevelMeter: @unchecked Sendable {
@@ -361,7 +425,14 @@ final class VoiceCommandController: ObservableObject {
     }
     private lazy var meter: LevelMeter = {
         let m = LevelMeter()
-        m.onLevel = { [weak self] l in Task { @MainActor in self?.level = l } }
+        // Only for waves someone can see: every change redraws the window and the HUD.
+        m.onLevel = { [weak self] l in
+            Task { @MainActor in
+                guard let self else { return }
+                let shown = self.awake || self.listening || AgentWindowController.shared.windowVisible ? l : 0
+                if self.level != shown { self.level = shown }
+            }
+        }
         return m
     }()
     @Published private(set) var handsFreeActive = false
@@ -493,6 +564,18 @@ final class VoiceCommandController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.deliverPTT() }
     }
 
+    /// Push-to-talk given up: nothing said is sent.
+    func dropTalk() {
+        guard listening else { return }
+        tapWatch?.invalidate()
+        listening = false
+        delivered = true
+        _ = recorder.stop()
+        stopSession()
+        heard = ""
+        if handsFree { startContinuous() }
+    }
+
     private func deliverPTT() {
         guard !delivered, !listening, cloudSpeech == nil else { return }
         delivered = true
@@ -546,7 +629,13 @@ final class VoiceCommandController: ObservableObject {
 
     /// Acts only on your voice; when it can't tell, asks instead of guessing.
     private func ownerSpoke() -> Bool {
-        switch voice() {
+        var who = voice()
+        // You cut in: some of your words are only on tape together with the reply. That may show it was you,
+        // but not that it wasn't, so then it asks.
+        if over != nil, who == .unsure || who == .someoneElse, VoiceMatch.utterance(ring.recent(), pause: 4).count < VoiceMatch.brief {
+            who = VoiceID.check(overlap.recent().suffix(VoiceMatch.rate * 3) + ring.recent(), following: recognised) == .you ? .you : .unsure
+        }
+        switch who {
         case .you: recognised = true; return true
         case .unsure: notice = "I wasn't sure that was you. Say it again."; Speaker.shared.say("Sorry, say that again?")
         case .someoneElse: ambient = "Not your voice"; notice = "That didn't sound like you, so I left it."
@@ -599,6 +688,7 @@ final class VoiceCommandController: ObservableObject {
         }
         guard let format = microphoneFormat() else { return }
         problem = nil
+        expected = Self.hints + SystemActionExecutor.spokenNames()
         continuousRecognizer = recognizer
 
         let input = engine.inputNode
@@ -608,9 +698,10 @@ final class VoiceCommandController: ObservableObject {
         let recorder = self.recorder
         let gate = self.gate
         let ring = self.ring
+        let overlap = self.overlap
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             box.append(buffer)
-            if gate.isClosed { return }
+            if gate.isClosed { overlap.append(buffer); return }
             ring.append(buffer)
             recorder.append(buffer)
             meter.process(buffer)
@@ -664,11 +755,13 @@ final class VoiceCommandController: ObservableObject {
         guard handsFreeActive, let recognizer = continuousRecognizer else { return }
         taskGeneration += 1
         let generation = taskGeneration
+        over = nil
+        cutTimer?.invalidate(); cutTimer = nil
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true
-        req.contextualStrings = Self.hints
+        req.contextualStrings = expected
         box.set(req)
         task?.cancel()
         taskStarted = Date()
@@ -695,6 +788,7 @@ final class VoiceCommandController: ObservableObject {
     /// The recognizer stopped by itself (silence, or its time limit). Keep the mic open and start
     /// a fresh task, backing off if it keeps ending immediately.
     private func taskEnded() {
+        if cutTimer != nil { cutIn() }   // no more words are coming to wait for
         if awake, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             sendHandsFree()
             return
@@ -720,9 +814,15 @@ final class VoiceCommandController: ObservableObject {
     }
 
     private func handleContinuous(_ text: String, final: Bool) {
-        if muted || Speaker.shared.isSpeaking {
-            if Phrasing.isInterrupt(heard: text, speaking: Speaker.shared.lastSpoken) { Speaker.shared.stop() }
+        if over == nil, muted || Speaker.shared.isSpeaking {
+            heardOverReply(text)
+            if final { taskEnded() }
             return
+        }
+        var text = text
+        if let over {
+            guard let yours = BargeIn.yours(text, over: over) else { if final { taskEnded() }; return }
+            text = yours
         }
         // Compare without punctuation, so "Hey, Click." still matches. Same length as `text`.
         let flat = String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " })
@@ -860,12 +960,13 @@ final class VoiceCommandController: ObservableObject {
         }
         guard let format = microphoneFormat() else { return false }
         problem = nil
+        expected = Self.hints + SystemActionExecutor.spokenNames()
         heard = ""
         delivered = false
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        req.contextualStrings = Self.hints
+        req.contextualStrings = expected
         if #available(macOS 13.0, *) { req.addsPunctuation = dictating }
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
         request = req
@@ -906,6 +1007,8 @@ final class VoiceCommandController: ObservableObject {
         sessionTimer?.invalidate(); sessionTimer = nil
         taskGeneration += 1
         level = 0
+        over = nil
+        cutTimer?.invalidate(); cutTimer = nil
         task?.cancel(); task = nil
         box.set(nil)
         request?.endAudio(); request = nil

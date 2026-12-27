@@ -82,7 +82,7 @@ final class ComputerActionExecutor {
         return pixels
     }
 
-    func signatureNow() -> [UInt8] { CGDisplayCreateImage(display()).map(Self.signature) ?? [] }
+    func signatureNow() -> [UInt8] { OwnWindows.picture(of: display()).map(Self.signature) ?? [] }
 
     /// What the next screenshot will measure, so the controls can be read while it is taken.
     func scalingNow() -> ScreenScaling {
@@ -94,7 +94,7 @@ final class ComputerActionExecutor {
     func captureScreen() throws -> Capture {
         let id = display(), bounds = CGDisplayBounds(id)
         // Before and after, in case a window moves in between.
-        guard let windows = PrivateApps.windows(), let image = CGDisplayCreateImage(id), let after = PrivateApps.windows() else {
+        guard let windows = PrivateApps.windows(), let image = OwnWindows.picture(of: id), let after = PrivateApps.windows() else {
             throw ExecutorError.captureFailed
         }
         let pointSize = bounds.size
@@ -200,9 +200,9 @@ final class ComputerActionExecutor {
     /// The AI can't see OpenClick's bar and window, so its clicks go through them to what it does see.
     /// Only for the moment of the click: Stop has to keep working the rest of the time.
     @MainActor private static var asideCount = 0
+    @MainActor static var isAside: Bool { asideCount > 0 }
     @MainActor private static func stepAside() -> Bool {
-        let windows = NSApp.windows.filter { $0.isVisible && $0.sharingType == .none && (!$0.ignoresMouseEvents || steppedAside.contains($0)) }
-        guard !windows.isEmpty else { return false }
+        let windows = NSApp.windows.filter { $0.isVisible && OwnWindows.hidden.contains($0) && (!$0.ignoresMouseEvents || steppedAside.contains($0)) }
         asideCount += 1
         steppedAside.formUnion(windows)
         for window in windows { window.ignoresMouseEvents = true }
@@ -217,7 +217,7 @@ final class ComputerActionExecutor {
         steppedAside = []
     }
 
-    private static func onMain<T>(_ work: @MainActor () -> T) -> T {
+    static func onMain<T>(_ work: @MainActor () -> T) -> T {
         Thread.isMainThread ? MainActor.assumeIsolated(work) : DispatchQueue.main.sync { MainActor.assumeIsolated(work) }
     }
 

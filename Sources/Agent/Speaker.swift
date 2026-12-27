@@ -35,6 +35,7 @@ final class Speaker {
         lastSpoken = line
         AppLog.write("said", line)
         stop()
+        comparable = language(of: line) == nil && Locale.current.language.languageCode?.identifier == "en"
         if !visitors, let (voice, language) = offline(for: line) {
             speakOffline(line, voice, language)
             return
@@ -189,6 +190,7 @@ final class Speaker {
                 .max { $0.quality.rawValue < $1.quality.rawValue }
         } ?? Self.bestVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        cut = false
         synth.speak(utterance)
     }
 
@@ -221,14 +223,24 @@ final class Speaker {
     }
 
     /// True while speaking, or while a cloud voice is still being fetched (so the mic ignores the gap).
-    var isSpeaking: Bool { synth.isSpeaking || (player?.isPlaying ?? false) || fetching || reading != nil }
+    var isSpeaking: Bool { (synth.isSpeaking && !cut) || (player?.isPlaying ?? false) || fetching || reading != nil }
     /// While the offline voice reads: the share of the line already said, and that of the sentence playing.
     private var reading: (done: Double, share: Double)?
     private var fetching = false
+    /// Told to stop; the system voice may report itself as speaking a moment longer.
+    private var cut = false
+    /// `lastSpoken` is what is being said, in the language the microphone is listened to in, so an echo can be told from you.
+    private(set) var comparable = false
     /// The last thing said, for "repeat that". Kept in memory only.
     private(set) var lastSpoken = ""
 
+    /// Goes up whenever speech is cut off, so a longer reading knows to end.
+    private(set) var stops = 0
+
     func stop() {
+        stops += 1
+        cut = true
+        comparable = false
         fetchTask?.cancel(); fetchTask = nil; fetching = false; reading = nil
         player?.stop(); player = nil
         synth.stopSpeaking(at: .immediate)

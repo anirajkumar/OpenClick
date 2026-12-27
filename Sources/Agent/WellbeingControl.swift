@@ -12,6 +12,7 @@ final class WellbeingControl {
 
     private var timer: Timer?
     private var waited: [String: Int] = [:]   // nudge -> active seconds since it last spoke
+    private var lastCheck = Date()
     private var lastVideo: String?
     private var spoke: [String: String] = [:]   // schedule -> the day it last spoke
 
@@ -40,6 +41,11 @@ final class WellbeingControl {
         timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(Self.tick), repeats: true) { [weak self] _ in
             Task { @MainActor in self?.check() }
         }
+    }
+
+    /// The nudge that comes first, and in how many working minutes.
+    var nextNudge: (title: String, minutes: Int)? {
+        nudges.map { ($0.key, max(1, ($0.value * 60 - waited[$0.key, default: 0] + 59) / 60)) }.min { $0.1 < $1.1 }
     }
 
     func clear() {
@@ -92,18 +98,10 @@ final class WellbeingControl {
         // Watching counts as being there, even without touching anything.
         let present = idle < 300 || video != nil
 
-        var due: [String] = []
-        for (title, minutes) in nudges {
-            if !present {   // a real break already counts as standing up
-                if title.contains("stand") || title.contains("break") || title.contains("stretch") { waited[title] = 0 }
-                continue
-            }
-            waited[title, default: 0] += Self.tick
-            if waited[title, default: 0] >= minutes * 60 {
-                waited[title] = 0
-                due.append("Time to \(title).")
-            }
-        }
+        let now = Date()
+        var due = Wellbeing.due(nudges, waited: &waited, tick: Self.tick, idle: idle, gap: now.timeIntervalSince(lastCheck), watching: video != nil)
+            .map { "Time to \($0)." }
+        lastCheck = now
 
         // Set times fire whether or not you are touching the Mac.
         let day = UsageLog.day(Date())
