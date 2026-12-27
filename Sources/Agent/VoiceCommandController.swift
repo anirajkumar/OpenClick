@@ -746,6 +746,7 @@ final class VoiceCommandController: ObservableObject {
         if !keepAwake { awake = false; recognised = false; stopCapturing() }
         notice = ""
         command = ""
+        kept = ""; piece = ""
         heard = ""
         ambient = ""
         startedEarly = false
@@ -757,6 +758,8 @@ final class VoiceCommandController: ObservableObject {
         let generation = taskGeneration
         over = nil
         cutTimer?.invalidate(); cutTimer = nil
+        if awake { kept = Transcript.joined(kept, piece) }
+        piece = ""
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
@@ -789,12 +792,14 @@ final class VoiceCommandController: ObservableObject {
     /// a fresh task, backing off if it keeps ending immediately.
     private func taskEnded() {
         if cutTimer != nil { cutIn() }   // no more words are coming to wait for
-        if awake, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // A message being dictated only had a breath in it: the pause decides when it is over.
+        let typing = awake && DictationCommand.begins(command)
+        if awake, !typing, !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             sendHandsFree()
             return
         }
         if !awake { resetCommand() }
-        let delay: TimeInterval = Date().timeIntervalSince(taskStarted) < 1.5 ? 2.0 : 0.2
+        let delay: TimeInterval = Date().timeIntervalSince(taskStarted) < 1.5 ? (typing ? 0.5 : 2.0) : (typing ? 0 : 0.2)
         let generation = taskGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, generation == self.taskGeneration else { return }
@@ -828,7 +833,8 @@ final class VoiceCommandController: ObservableObject {
         let flat = String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " })
         let best = wake(in: flat)
         // Works during a task too, but only said to it: after "Hey Click", or while it is listening to you.
-        if best != nil || awake, let order = ListenOrder.parse(best.map { String(flat[$0.upperBound...]) } ?? flat) {
+        let typing = best == nil && awake && DictationCommand.begins(Transcript.joined(kept, piece))   // your message, not orders
+        if !typing, best != nil || awake, let order = ListenOrder.parse(best.map { String(flat[$0.upperBound...]) } ?? flat) {
             silenceTimer?.invalidate(); silenceTimer = nil
             command = ""
             // A moment, in case it goes on: "turn off the mic … in Zoom".
@@ -850,7 +856,7 @@ final class VoiceCommandController: ObservableObject {
             return
         }
         // Said in English and heard on the Mac, whatever the active language is.
-        if awake || flat.contains("click"),
+        if !typing, awake || flat.contains("click"),
            let code = CloudSpeech.switchRequest(in: flat, among: spokenLanguages), code != spokenLanguages.first,
            awake || voice() == .you {
             activate(code)
@@ -882,6 +888,9 @@ final class VoiceCommandController: ObservableObject {
             awake = true
             let offset = flat.distance(from: flat.startIndex, to: r.upperBound)
             let tail = String(text.dropFirst(offset)).trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            // A new "Hey Click" starts again; the same one seen again after a breath doesn't.
+            kept = ""
+            piece = tail
             command = tail
             heard = tail
             notice = ""
@@ -889,13 +898,17 @@ final class VoiceCommandController: ObservableObject {
             armSilenceTimer(tail.isEmpty)
             startEarly(tail) { self.voice() == .you }
             if !wasAwake { NSSound(named: "Pop")?.play() }
+            if final { taskEnded() }
         } else if awake {
             // Already woken (possibly in an earlier recognition task): everything now is the command.
-            let t = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            let now = text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            if Transcript.startedOver(now, after: piece, typing: typing) { kept = Transcript.joined(kept, piece) }
+            piece = now
+            let t = Transcript.joined(kept, now)
             command = t
             heard = t
             if !t.isEmpty { notice = "" }
-            armSilenceTimer(t.isEmpty)
+            armSilenceTimer(t.isEmpty || now.isEmpty && DictationCommand.isBare(t))
             startEarly(t) { self.voice() == .you }
             if final { taskEnded() }
         } else {
@@ -903,6 +916,9 @@ final class VoiceCommandController: ObservableObject {
             if final { taskEnded() }
         }
     }
+
+    /// The request so far: what the recogniser has let go of, and what it has now.
+    private var kept = "", piece = ""
 
     private var armedCommand = ""
     private var armedAt = Date()
@@ -939,6 +955,13 @@ final class VoiceCommandController: ObservableObject {
     private func sendHandsFree() {
         let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
         resetCommand(keepAwake: awake)
+        // "OK type" and a pause for thought: the words come next, so wait for them instead of asking the AI what it means.
+        if awake, DictationCommand.isBare(text) {
+            if handsFreeActive { beginTask() }
+            kept = "type"
+            notice = "Go ahead, I'll type it."
+            return
+        }
         if !text.isEmpty && (mayHalt(text) || ownerSpoke()) {
             ignoreUntil = Date().addingTimeInterval(0.3)
             onCommand?(text)

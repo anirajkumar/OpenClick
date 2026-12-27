@@ -338,6 +338,23 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testDictation() {
+        // "OK type", then a long message with breaths, and words in it that sound like requests.
+        for bare in ["OK type", "Type.", "please type", "okay, type this", "type the following"] { TestSupport.expect(DictationCommand.isBare(bare), bare) }
+        TestSupport.expect(!DictationCommand.isBare("type that") && !DictationCommand.isBare("OK type dear Sam") && !DictationCommand.isBare("open Notes"), "has its words")
+        let long = "the garden is watered every hour and I typed it all up yesterday, so remind me to open the gate and then we can type that list again"
+        TestSupport.expectEqual(DictationCommand.text(from: "OK type " + long, previous: "x"), long)
+        TestSupport.expectEqual(DictationCommand.text(from: "type this in my view was the best walk we have had all year long"), "this in my view was the best walk we have had all year long")
+        TestSupport.expect(DictationCommand.begins("ok type hello") && !DictationCommand.begins("what type is it") && !DictationCommand.begins("open Notes and type hello"), "begins")
+        TestSupport.expect(SpeechPause.beforeSending("OK type dear Sam") == 3 && SpeechPause.beforeSending("ok type " + long) == 3, "room for a breath")
+        // The recogniser starts afresh after a breath.
+        TestSupport.expect(Transcript.startedOver("so", after: "type dear Sam thank you"), "afresh")
+        TestSupport.expect(Transcript.startedOver("", after: "type dear Sam thank you"), "ended with nothing")
+        TestSupport.expect(Transcript.startedOver("see you", after: "type dear Sam") && Transcript.startedOver("on", after: "see you", typing: true), "even after a few words")
+        TestSupport.expect(!Transcript.startedOver("opener", after: "open no") && !Transcript.startedOver("see you on", after: "see you", typing: true), "growing or corrected")
+        TestSupport.expect(!Transcript.startedOver("type dear Sam thanks", after: "type dear Sam thank you"), "only rewritten")
+        TestSupport.expectEqual(Transcript.joined("type dear Sam", "see you"), "type dear Sam see you")
+        TestSupport.expectEqual(Transcript.joined("type dear Sam", ""), "type dear Sam")
+
         TestSupport.expectEqual(DictationCommand.text(from: "Type, Hello World. How are you?"), "Hello World. How are you?")
         TestSupport.expect(DictationCommand.text(from: "type") == nil, "nothing to type")
         TestSupport.expect(DictationCommand.text(from: "typescript docs") == nil, "whole word only")

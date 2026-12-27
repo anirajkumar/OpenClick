@@ -303,6 +303,13 @@ final class AgentWindowController {
                 GuardControl.shared.start(silent: silent)
                 return
             }
+            // "OK type …" goes into the text box as it is, before anything in it can be taken for a request.
+            if !self.agent.isRunning, self.pendingMessage == nil, !SystemControl.isWaiting, DictationCommand.begins(WakeWord.strip(raw)),
+               let words = DictationCommand.text(from: WakeWord.strip(raw), previous: self.lastSpoken) {
+                // After "OK type" and a change of mind.
+                if !["cancel", "never mind", "nevermind", "forget it"].contains(words.lowercased().trimmingCharacters(in: .punctuationCharacters)) { self.dictate(words) }
+                return
+            }
             if self.agent.isRunning {
                 let said = WakeWord.strip(text)
                 if Safety.isAsking, let yes = SystemCommand.answer(said) {

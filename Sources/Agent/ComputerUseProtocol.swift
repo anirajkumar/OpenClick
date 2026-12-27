@@ -1215,14 +1215,30 @@ enum SpeechPause {
     static func beforeSending(_ command: String) -> TimeInterval {
         let last = command.lowercased().split(separator: " ").last.map(String.init) ?? ""
         if unfinished.contains(last) { return 4.5 }          // clearly mid-sentence
+        if DictationCommand.begins(command) {
+            // An address is complete; a message has breaths and thoughts in it.
+            let words = (DictationCommand.text(from: command) ?? "").split(separator: " ")
+            return words.count == 1 && words[0].dropLast().contains(".") ? 0.8 : 3
+        }
         if TaskControl.parse(command) != nil { return 0.5 }  // "stop", "wait", "continue"
         // A search has no clear end: leave room for "… and pick the cheapest".
         if command.range(of: #"^\W*(hey click\W+)?(search|google)\b"#, options: [.regularExpression, .caseInsensitive]) != nil { return 1.3 }
         if FastCommandParser.isFast(command) || RepeatRequest.matches(command) || LocalCommand.parse(command) != nil || GazeCommand.parse(command) != nil
             || ClickCommand.target(command) != nil || TrendingCommand.destination(command, onX: true) != nil { return 0.6 }  // short, complete command
-        if let words = DictationCommand.text(from: command), words.split(separator: " ").count <= 2 { return 0.8 }
         return 1.8   // shorter cut sentences in two at a breath
     }
+}
+
+/// After a breath the recogniser may start its text afresh, or end with none at all. What it had before still counts.
+enum Transcript {
+    /// `typing`: a message being dictated, where losing words is worse than having one twice.
+    static func startedOver(_ new: String, after old: String, typing: Bool = false) -> Bool {
+        if DictationCommand.begins(old) { return !DictationCommand.begins(new) }
+        let new = new.split(separator: " ").count, old = old.split(separator: " ").count
+        return old >= (typing ? 2 : 4) && new * 2 <= old   // it rewrites the last few words, never half of them
+    }
+
+    static func joined(_ kept: String, _ now: String) -> String { kept.isEmpty ? now : now.isEmpty ? kept : kept + " " + now }
 }
 
 /// Turns a spoken sum ("open calculator, multiply 245 by 38, then add 1200") into keystrokes for
@@ -1284,6 +1300,22 @@ enum DictationCommand {
     /// These need more than typing: going somewhere first, or a different job altogether.
     private static let elsewhere = #"^\s*(?:(?:please|now|and|can you|could you)\s+)*(?:open|go to|launch|switch|search|remind|set|show me|teach me|how (?:do|to|can))\b"#
 
+    private static func starts(_ raw: String, _ rest: String) -> Bool {
+        raw.range(of: #"^\s*"# + leadIn + #"*type\b"# + rest, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// "OK type this in my view was …" and "OK type yes, I typed it, …" are messages, not "type that".
+    private static func isOwnWords(_ raw: String, from back: Range<String.Index>) -> Bool {
+        guard let verb = raw.range(of: #"^\s*"# + leadIn + #"*(?=type\b)"#, options: [.regularExpression, .caseInsensitive]) else { return false }
+        return back.lowerBound > verb.upperBound || raw[back.upperBound...].split(separator: " ").count > 10
+    }
+
+    /// "OK type …": everything after it is yours, whatever it sounds like.
+    static func begins(_ raw: String) -> Bool { starts(raw, "") }
+
+    /// Only "OK type" or "type this" so far: the words are still to come.
+    static func isBare(_ raw: String) -> Bool { starts(raw, #"(\s+(this|the following|a message|this message))?\W*$"#) }
+
     static func text(from raw: String, previous: String? = nil) -> String? {
         func find(_ pattern: String, in text: String) -> Range<String.Index>? {
             text.range(of: pattern, options: [.regularExpression, .caseInsensitive])
@@ -1299,7 +1331,7 @@ enum DictationCommand {
             if find(#"\btype[ds]?\b"#, in: verbs) == nil { return nil }
         }
         // "type that": the words are the ones before it, or the ones you said a moment ago.
-        if let back = find(#"\btyped?\s+(?:that|this|it|the same|what i (?:just )?(?:said|dictated))(?:\s+(?:message|sentence|question|text))?(?=\s*$|\s*[.,?!]|\s+(?:here|there|in|into|inside|on|which|please|now|for me)\b)"#, in: raw) {
+        if let back = find(#"\btyped?\s+(?:that|this|it|the same|what i (?:just )?(?:said|dictated))(?:\s+(?:message|sentence|question|text))?(?=\s*$|\s*[.,?!]|\s+(?:here|there|in|into|inside|on|which|please|now|for me)\b)"#, in: raw), !isOwnWords(raw, from: back) {
             var before = String(raw[..<back.lowerBound])
             if let tail = find(#"\b"# + leadIn + #"+$"#, in: before) { before.removeSubrange(tail) }
             return tidy(before[...]) ?? previous
