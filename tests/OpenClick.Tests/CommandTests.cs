@@ -281,4 +281,30 @@ public class QuitAndTickerTests
         Assert.Null(LocalVoiceRules.Wav(new float[500], 1000));
         Assert.NotNull(LocalVoiceRules.Wav([float.NaN, 0.5f], 1000));
     }
+
+    [Fact]
+    public void NudgesCountWorkingTimeFromWhenThePcWasOpened()
+    {
+        var nudges = new Dictionary<string, int> { ["rest your eyes"] = 20, ["drink water"] = 45 };
+        var waited = new Dictionary<string, int>();
+        List<string> Work(int minutes) { var due = new List<string>(); for (var i = 0; i < minutes * 6; i++) due.AddRange(Wellbeing.Due(nudges, waited, 10, 5, 10)); return due; }
+        Assert.Empty(Work(19));
+        Assert.Empty(Wellbeing.Due(nudges, waited, 10, 5, 8 * 3600));   // slept: every count starts again
+        Assert.Empty(Work(19));
+        Assert.Equal(["rest your eyes"], Work(1));
+        Assert.Empty(Work(19));
+        Assert.Empty(Wellbeing.Due(nudges, waited, 10, 301, 10));       // a short break: eyes start again, water only pauses
+        Assert.Empty(Work(5));
+        Assert.Equal(["drink water"], Work(1));                          // 45 minutes of work, the break left out
+        Assert.Equal(["rest your eyes"], Work(14));
+        Assert.Empty(Wellbeing.Due(nudges, waited, 10, 1800, 10));      // a long one
+        Assert.False(waited.ContainsKey("drink water"));
+        Wellbeing.Due(new Dictionary<string, int>(), waited, 10, 5, 10);
+        Assert.Empty(waited);                                            // switched off
+        // watching a video counts as being there
+        var video = new Dictionary<string, int> { ["rest your eyes"] = 1 };
+        var seen = new Dictionary<string, int>();
+        var all = new List<string>(); for (var i = 0; i < 6; i++) all.AddRange(Wellbeing.Due(video, seen, 10, 900, 10, watching: true));
+        Assert.Equal(["rest your eyes"], all);
+    }
 }

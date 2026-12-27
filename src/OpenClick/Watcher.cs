@@ -15,6 +15,7 @@ namespace OpenClick;
 internal sealed class Watcher
 {
     private const int Tick = 10;
+    private DateTime lastCheck = DateTime.UtcNow;
     private readonly Action<string> alert;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(Tick) };
     private readonly Dictionary<string, int> waited = [];   // nudge -> active seconds since it last spoke
@@ -115,19 +116,10 @@ internal sealed class Watcher
             // Watching counts as being there, even without touching anything.
             var present = !locked && (idle < 300 || video != null);
 
-            var due = new List<string>();
-            foreach (var (title, minutes) in Care.Nudges)
-            {
-                if (!present)   // a real break already counts as standing up
-                {
-                    if (title.Contains("stand") || title.Contains("break") || title.Contains("stretch")) waited[title] = 0;
-                    continue;
-                }
-                waited[title] = waited.GetValueOrDefault(title) + Tick;
-                if (waited[title] < minutes * 60) continue;
-                waited[title] = 0;
-                due.Add($"Time to {title}.");
-            }
+            var now = DateTime.UtcNow;
+            // A long wall-clock gap means the PC slept, which idle time does not show.
+            var due = OpenClick.Core.Wellbeing.Due(Care.Nudges, waited, Tick, locked ? Math.Max(idle, 300) : idle, (now - lastCheck).TotalSeconds, video != null).Select(t => $"Time to {t}.").ToList();
+            lastCheck = now;
 
             // Set times fire whether or not you are touching the PC.
             var date = UsageLog.Day(DateTime.Now);

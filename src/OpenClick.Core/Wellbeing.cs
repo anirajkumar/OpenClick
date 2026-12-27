@@ -99,6 +99,31 @@ public record Wellbeing(WellbeingKind Kind, string? Title = null, int Minutes = 
         return new(WellbeingKind.Weekly, title.Length == 0 ? "check your reminder" : title, Schedule: new([.. days.Order()], hour, minute));
     }
 
+    /// Counts working time towards each nudge (title -> minutes) and returns those now due. 'idle' is the time since the last
+    /// touch; 'gap' the wall-clock time since the last count, which is long only when the PC slept.
+    public static List<string> Due(IReadOnlyDictionary<string, int> nudges, Dictionary<string, int> waited, int tick, double idle, double gap, bool watching = false)
+    {
+        foreach (var gone in waited.Keys.Where(k => !nudges.ContainsKey(k)).ToList()) waited.Remove(gone);   // switched off: starts afresh next time
+        var away = watching ? 0 : idle;   // watching a video counts as being there
+        // Opening the laptop, or coming back after half an hour, starts every count again.
+        if (gap >= 300 || away >= 1800) waited.Clear();
+        if (away >= 300)
+        {
+            // Five minutes away is already a rest for eyes and legs.
+            foreach (var title in nudges.Keys.Where(t => Regex.IsMatch(t, @"\b(eyes?|stand|break|stretch|rest|walk)", RegexOptions.IgnoreCase))) waited[title] = 0;
+            return [];
+        }
+        var due = new List<string>();
+        foreach (var title in nudges.Keys.Order())
+        {
+            waited[title] = waited.GetValueOrDefault(title) + tick;
+            if (waited[title] < nudges[title] * 60) continue;
+            waited[title] = 0;
+            due.Add(title);
+        }
+        return due;
+    }
+
     /// The video a page address shows, or null. Feeds and search pages aren't videos.
     public static string? VideoId(string address)
     {
