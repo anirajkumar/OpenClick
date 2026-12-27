@@ -17,7 +17,9 @@ final class VoiceCommandController: ObservableObject {
     }
     /// After "stop listening": the mic still waits for "Hey Click", but the bar stays out of sight.
     @Published private(set) var hushed = false
+    private(set) var hushedAt = Date.distantPast
     func hush() {
+        hushedAt = Date()
         hushed = true
         if handsFreeActive { resetCommand(); beginTask() }
     }
@@ -668,7 +670,7 @@ final class VoiceCommandController: ObservableObject {
         guard handsFreeActive, voice() != .someoneElse else { return }
         switch order {
         case .micOff: pause(); Speaker.shared.say("Okay, microphone off.")
-        case .quiet: hush(); Speaker.shared.say("Okay, going quiet.")
+        case .quiet: hush(); Speaker.shared.say(HUDContent.goodbye)
         }
     }
     private var continuousRecognizer: SFSpeechRecognizer?

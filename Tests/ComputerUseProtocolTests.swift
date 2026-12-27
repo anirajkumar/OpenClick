@@ -1100,6 +1100,10 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(HUDPart.toggled(.next, in: two), "hint")
         TestSupport.expectEqual(HUDPart.hidden("nonsense,hint"), [.hint])
 
+        // Told to stop listening: it says goodbye, and never flashes "Say Hey Click" on its way out.
+        TestSupport.expectEqual(HUDContent(HUDContent.Input(quiet: true, micOpen: true)).line, HUDContent.goodbye)
+        TestSupport.expectEqual(HUDContent(HUDContent.Input(quiet: true, micOpen: true, awake: true)).state, .listening)
+
         // The small one shows your words as they are heard.
         var now = HUDContent.Input()
         now.micOpen = true

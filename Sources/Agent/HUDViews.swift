@@ -22,6 +22,7 @@ struct HUDView: View {
         var now = HUDContent.Input()
         now.running = agent.isRunning
         now.paused = agent.isPaused
+        now.quiet = voice.hushed
         now.canPause = agent.steerable
         now.step = agent.stepCount
         now.micOpen = voice.micOpen

@@ -80,6 +80,8 @@ struct HUDContent: Equatable {
     struct Input {
         enum Result { case done, stopped(String), failed(String) }
         var running = false, paused = false, canPause = false, step = 0
+        /// Told to stop listening: the HUD is on its way out.
+        var quiet = false
         var micOpen = false, handsFree = false, awake = false, speaking = false
         var heard = "", notice = "", activity = "", ask = "", reply = "", spoken = ""
         var result: Result?
@@ -94,6 +96,8 @@ struct HUDContent: Equatable {
     var stage: Int?
     var buttons: [Button] = []
 
+    /// Said and shown when you tell it to stop listening.
+    static let goodbye = "Okay, going quiet."
     static let stages = ["Heard", "Thinking", "Doing", "Done"]
 
     init(_ now: Input) {
@@ -129,6 +133,9 @@ struct HUDContent: Equatable {
             }
             said = now.ask
             if buttons.isEmpty { buttons = [window, Button(title: "Close", symbol: "xmark", action: .dismiss)] }
+        } else if now.quiet {
+            state = .idle
+            title = Self.goodbye
         } else if !now.micOpen {
             state = .off
             title = now.handsFree ? "Paused" : "Microphone off"

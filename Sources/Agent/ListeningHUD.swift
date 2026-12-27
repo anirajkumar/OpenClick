@@ -200,7 +200,9 @@ final class ListeningHUD: ObservableObject {
             return
         }
         if voice.micOpen || agent.isRunning { dismissed = false }
-        if aside || dismissed || BarMode.current == .hidden || (voice.hushed && !voice.awake && !voice.listening && !agent.isRunning) || (BarMode.current == .auto && idle && agent.phase == .idle) {
+        // "Okay, going quiet." stays long enough to read, and until it has been said.
+        let leaving = voice.hushed && shown && (Speaker.shared.isSpeaking || Date().timeIntervalSince(voice.hushedAt) < 1.5)
+        if aside || dismissed || BarMode.current == .hidden || (voice.hushed && !leaving && !voice.awake && !voice.listening && !agent.isRunning) || (BarMode.current == .auto && idle && agent.phase == .idle) {
             hideTimer?.invalidate(); hideTimer = nil
             hide()
             return
@@ -217,7 +219,7 @@ final class ListeningHUD: ObservableObject {
             return
         }
         followPointer()
-        let fold = HUDFold.next(folded: folded, waiting: style.folds && idle && agent.phase == .idle && !UserDefaults.standard.bool(forKey: HUDPart.bigKey),
+        let fold = HUDFold.next(folded: folded, waiting: style.folds && idle && !voice.hushed && agent.phase == .idle && !UserDefaults.standard.bool(forKey: HUDPart.bigKey),
                                 on: onSince.map { Date().timeIntervalSince($0) }, off: offSince.map { Date().timeIntervalSince($0) }, shown: Date().timeIntervalSince(shownAt))
         if fold != folded { folded = fold }
         // The icon it hangs from may have moved.
