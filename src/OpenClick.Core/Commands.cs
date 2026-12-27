@@ -255,6 +255,22 @@ public static class Dictation
     /// These need more than typing: going somewhere first, or a different job altogether.
     private const string Elsewhere = @"^\s*(?:(?:please|now|and|can you|could you)\s+)*(?:open|go to|launch|switch|search|remind|set|show me|teach me|how (?:do|to|can))\b";
 
+    private static bool Starts(string raw, string rest) =>
+        Regex.IsMatch(raw, @"^\s*" + LeadIn + @"*type\b" + rest, RegexOptions.IgnoreCase);
+
+    /// "OK type …": everything after it is yours, whatever it sounds like.
+    public static bool Begins(string raw) => Starts(raw, "");
+
+    /// Only "OK type" or "type this" so far: the words are still to come.
+    public static bool IsBare(string raw) => Starts(raw, @"(\s+(this|the following|a message|this message))?\W*$");
+
+    /// "OK type this in my view was …" and "OK type yes, I typed it, …" are messages, not "type that".
+    private static bool IsOwnWords(string raw, Match back)
+    {
+        var verb = Regex.Match(raw, @"^\s*" + LeadIn + @"*(?=type\b)", RegexOptions.IgnoreCase);
+        return verb.Success && (back.Index > verb.Length || raw[(back.Index + back.Length)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > 10);
+    }
+
     /// What to type for a sentence with "type" in it; previous is what was said just before.
     public static string? Text(string raw, string? previous = null)
     {
@@ -266,7 +282,7 @@ public static class Dictation
             && !Find(@"\btype[ds]?\b", Regex.Replace(raw, @"\b(?:(?:what|which|blood)\s+types?|types?\s+of)\b", " ", RegexOptions.IgnoreCase)).Success) return null;
         // "type that": the words are the ones before it, or the ones you said a moment ago.
         var back = Find(@"\btyped?\s+(?:that|this|it|the same|what i (?:just )?(?:said|dictated))(?:\s+(?:message|sentence|question|text))?(?=\s*$|\s*[.,?!]|\s+(?:here|there|in|into|inside|on|which|please|now|for me)\b)", raw);
-        if (back.Success) return Tidy(Regex.Replace(raw[..back.Index], @"\b" + LeadIn + "+$", "", RegexOptions.IgnoreCase)) ?? previous;
+        if (back.Success && !IsOwnWords(raw, back)) return Tidy(Regex.Replace(raw[..back.Index], @"\b" + LeadIn + "+$", "", RegexOptions.IgnoreCase)) ?? previous;
         // "type …": what follows, without the "in this text box" that says where.
         var start = Find(@"^\s*" + LeadIn + @"*type\b[\s,:.]*", raw);
         if (start.Success)

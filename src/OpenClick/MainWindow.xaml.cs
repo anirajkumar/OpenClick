@@ -120,7 +120,7 @@ public partial class MainWindow : Window
             // Like the Mac's tap to talk: a pause after you speak sends it.
             quiet.Stop();
             // A visitor's message keeps the longer wait.
-            quiet.Interval = TimeSpan.FromSeconds(guarding ? 2 : SpeechPause.BeforeSending(text));
+            quiet.Interval = TimeSpan.FromSeconds(guarding ? 2 : SpeechPause.BeforeSending(KeptType() + text));
             quiet.Start();
         });
         quiet.Tick += (_, _) => _ = TalkEnd(true);
@@ -644,6 +644,14 @@ public partial class MainWindow : Window
 
     private async Task Run(string task)
     {
+        // "OK type …" goes in as it is, before anything in it can be taken for a request ("remind me", "every hour").
+        if (!guarding && running == null && pending == null && messages.Checking == null && wrongChat == null && !power.IsWaiting(DateTime.Now)
+            && Dictation.Begins(WakeWord.Strip(task)) && Dictation.Text(WakeWord.Strip(task), lastSaid) is { } typed)
+        {
+            Own(task);
+            if (!new[] { "cancel", "never mind", "nevermind", "forget it" }.Contains(typed.ToLowerInvariant().Trim(' ', '.', ',', '!', '?'))) await TypeSaid(typed);
+            return;
+        }
         task = FastCommand.SplitGlued(task);   // every spoken, typed or phone command enters here
         if (!guarding && ScreenDrawing.IsClear(task)) { Drawings.Clear(); hud.Say("Cleared.", 2); return; }
         if (!guarding && running is { IsCancellationRequested: false }) { Steer(task); return; }
@@ -1445,7 +1453,7 @@ public partial class MainWindow : Window
         if (!conversing) tucked = false;
         if (!conversing) tour.Close();   // a conversation must not close what you are looking at
         talkStart = DateTime.Now;
-        hud.Say("Listening…");
+        hud.Say(KeptType().Length > 0 ? "Go ahead, I'll type it." : "Listening…");
         speech.Language = settings.SpeechLanguage;
         speech.Cloud = Transcriber();
         listening = speech.Start();
@@ -1486,6 +1494,10 @@ public partial class MainWindow : Window
                 if (Conversation.IsStop(text)) { Hush(); Answer("Okay, going quiet."); return; }
                 text = Conversation.Command(text);
                 if (text.Length == 0) return;
+                // "OK type" and a pause for thought: the words come next, so wait for them instead of asking the AI what "type" means.
+                text = KeptType() + text;
+                typeKept = null;
+                if (Dictation.IsBare(text)) { typeKept = ("type", DateTime.UtcNow); Hint.Text = "Go ahead, I'll type it."; return; }
             }
             if (text.Length == 0)
             {

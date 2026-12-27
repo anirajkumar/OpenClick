@@ -34,6 +34,8 @@ public partial class MainWindow
         await Task.Delay(300);
     }
 
+    private (string Words, DateTime At)? typeKept;   // "type" heard alone: the message follows, within the quiet minute
+    private string KeptType() => typeKept is { } k && DateTime.UtcNow - k.At < TimeSpan.FromSeconds(70) ? k.Words + " " : "";
     private string? lastSaid;   // for "type that"; never saved
 
     /// Plain typing into whatever has the focus: no Enter, and nothing goes to the model.

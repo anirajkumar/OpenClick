@@ -145,7 +145,8 @@
 128. [ ] While a reply is read (hands-free on), say "stop": it stops. Say something new over it: it stops and takes your words as the request. It should not cut itself off with its own voice from the speakers. (Needs online speech recognition.)
 129. [ ] Take a screenshot with OpenClick on screen (Win+Shift+S): the bar and window show in it. Ask OpenClick to look at the screen: its pictures (and the phone remote's) never show OpenClick's own windows. Turn on "Hide OpenClick from screen sharing": now Win+Shift+S hides them too.
 130. [ ] Minimise OpenClick and watch Task Manager for a minute: it should sit near 0% CPU.
-131. [ ] Uninstall from Settings > Apps removes it.
+131. [ ] Hands-free: say "Hey Click", then "OK type", and pause. The bar says "Go ahead, I'll type it." Then say a long message with breaths (and words like "remind me" or "every hour"): after about 3 quiet seconds all of it is typed into the focused box, none lost. "OK type … never mind" types nothing. "Type that" still types your previous words.
+132. [ ] Uninstall from Settings > Apps removes it.
 
 The floating bar shows in your own screenshots unless you turn on "Hide OpenClick from screen sharing"; it is never in the pictures sent to the AI.
 Do not send screenshots that show private information, and never send your API key.

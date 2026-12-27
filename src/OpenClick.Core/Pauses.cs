@@ -15,12 +15,17 @@ public static class SpeechPause
         var command = Conversation.Command(said).Trim().TrimEnd('.', '!', '?');
         var last = command.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
         if (Unfinished.Contains(last)) return 4.5;           // clearly mid-sentence
+        if (Dictation.Begins(command))
+        {
+            // An address is complete; a message has breaths and thoughts in it.
+            var words = (Dictation.Text(command) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return words.Length == 1 && words[0][..^1].Contains('.') ? 0.8 : 3;
+        }
         if (GazePhrase.Parse(command) != null) return 0.6;
         if (Steering.Parse(command) != null) return 0.5;     // "stop", "wait", "continue"
         // A plain search is held a little longer: the words after "search for" often come late.
         if (Regex.IsMatch(command, @"^(hey click[, ]+)?(search|google)\b", RegexOptions.IgnoreCase) && FastCommand.Sequence(command) != null) return 1.3;
         if (FastCommand.Sequence(command) != null || WindowStep.Parse(command) != null || InstantPlan.ClickTarget(command) != null) return 0.6;
-        if (Dictation.Text(command) is { } words && words.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 2) return 0.8;
         return 1.8;   // shorter cut sentences in two at a breath
     }
 }

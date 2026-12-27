@@ -35,6 +35,22 @@ public class CommandTests
     }
 
     [Fact]
+    public void OkTypeKeepsTheWholeMessage()
+    {
+        foreach (var bare in new[] { "OK type", "Type.", "please type", "okay, type this", "type the following" }) Assert.True(Dictation.IsBare(bare), bare);
+        Assert.False(Dictation.IsBare("type that") || Dictation.IsBare("OK type dear Sam") || Dictation.IsBare("open Notes"));
+        var long_ = "the garden is watered every hour and I typed it all up yesterday, so remind me to open the gate and then we can type that list again";
+        Assert.Equal(long_, Dictation.Text("OK type " + long_, "x"));
+        Assert.Equal("this in my view was the best walk we have had all year long", Dictation.Text("type this in my view was the best walk we have had all year long"));
+        Assert.Equal("every hour stop listening", Dictation.Text("OK type every hour stop listening"));
+        Assert.Equal("See you at five", Dictation.Text("ok type that", "See you at five"));   // still the previous words
+        Assert.True(Dictation.Begins("ok type hello") && !Dictation.Begins("what type is it") && !Dictation.Begins("open Notes and type hello"));
+        Assert.Equal(3, SpeechPause.BeforeSending("OK type dear Sam"));
+        Assert.Equal(3, SpeechPause.BeforeSending("ok type " + long_));
+        Assert.Equal(0.8, SpeechPause.BeforeSending("ok type example.com"));
+    }
+
+    [Fact]
     public void DictationKeepsTheWords()
     {
         Assert.Equal("Hello, World", Dictation.Text("Please type: Hello, World"));
