@@ -51,6 +51,12 @@ internal sealed class Mascot3D : UserControl
 
         clock.Tick += (_, _) => Step();
         IsVisibleChanged += (_, _) => clock.IsEnabled = IsVisible;
+        // A minimised window is "visible" to WPF but nobody sees it: it cost a third of a core when it kept animating.
+        Loaded += (_, _) =>
+        {
+            if (Window.GetWindow(this) is not { } w) return;
+            w.StateChanged += (_, _) => clock.IsEnabled = IsVisible && w.WindowState != WindowState.Minimized;
+        };
     }
 
     private void Step()

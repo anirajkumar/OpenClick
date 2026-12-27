@@ -27,6 +27,26 @@ internal sealed class WakeListener : IDisposable
         catch (Exception) when (recognizer != next) { }
     }
 
+    /// While a reply is spoken: free speech, so you can talk over it. What it hears includes its own voice from the speakers;
+    /// BargeIn tells the two apart. Words are passed on as they are heard, not only when you stop.
+    public async Task StartDictation(Action<string> heard)
+    {
+        Dispose();
+        Ended = false;
+        var next = recognizer = new SpeechRecognizer(SpeechRecognizer.SystemSpeechLanguage);
+        try
+        {
+            next.Constraints.Add(new SpeechRecognitionTopicConstraint(SpeechRecognitionScenario.Dictation, "dictation"));
+            if ((await next.CompileConstraintsAsync()).Status != SpeechRecognitionResultStatus.Success) { Ended = true; return; }
+            next.ContinuousRecognitionSession.AutoStopSilenceTimeout = TimeSpan.FromHours(1);
+            next.ContinuousRecognitionSession.ResultGenerated += (_, e) => { if (e.Result.Text.Length > 0) heard(e.Result.Text); };
+            next.HypothesisGenerated += (_, e) => { if (e.Hypothesis.Text.Length > 0) heard(e.Hypothesis.Text); };
+            next.ContinuousRecognitionSession.Completed += (_, _) => Ended = true;
+            if (recognizer == next) await next.ContinuousRecognitionSession.StartAsync();
+        }
+        catch (Exception) { Ended = true; }   // no online speech recognition: it simply can't be talked over
+    }
+
     private async Task Listen(SpeechRecognizer next, Action<string> heard, string[] also)
     {
         next.Constraints.Add(new SpeechRecognitionListConstraint(Conversation.WakePhrases.Concat(also)));

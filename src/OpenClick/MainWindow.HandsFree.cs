@@ -97,6 +97,12 @@ public partial class MainWindow
             talk.Touch(DateTime.UtcNow);
             // Never hear itself.
             if (conversing) await TalkEnd(false);
+            if (steering == null && running == null && voice.Speaking && settings.HandsFree && !guarding)
+            {
+                // Talk over a reply: it stops and listens.
+                if (talkStart == default && !ending && (!waking || wake.Ended)) { waking = true; _ = wake.StartDictation(heard => Later(() => Barge(heard))); }
+                return;
+            }
             if (steering == null || voice.Speaking) { StopWake(); return; }
             // While a task runs: "stop", "wait", "continue", "no", or "Hey Click" and then a change.
             if (talkStart == default && !ending && (!waking || wake.Ended))
@@ -142,6 +148,22 @@ public partial class MainWindow
         SystemSounds.Asterisk.Play();
         byButton = speech.AutoStop = true;
         TalkStart();
+    }
+
+    /// Something was heard while a reply is spoken: its own voice, or yours.
+    private void Barge(string heard)
+    {
+        if (!waking || voice.Saying is not { } reply) return;
+        var cut = BargeIn.Decide(heard, reply, talk.Awake);
+        if (cut == null) return;
+        var words = BargeIn.Yours(heard, reply);
+        StopWake();
+        voice.Stop();
+        if (cut == BargeIn.Cut.Stop) return;
+        // A yes to "shut down?" is never guessed from what it heard over its own voice: it is asked again.
+        if (power.IsWaiting(DateTime.Now)) return;
+        if (!string.IsNullOrWhiteSpace(words)) { Trace("heard", words); _ = Run(words); }
+        else { tucked = false; SystemSounds.Asterisk.Play(); talk.Wake(DateTime.UtcNow); }
     }
 
     private void Woken(string heard)

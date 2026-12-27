@@ -138,7 +138,14 @@
 121. [ ] "remind me to stretch every night" (21:00), "set a timer for an hour and a half" (1 h 30 min), "remember to call Sam in 10 minutes" (a reminder). Put the PC to sleep and wake it: "Hey Click" still works.
 122. [ ] Settings → "Open at login": tick it, sign out and in: OpenClick starts in the tray without its window. Turn it off in Windows Settings > Apps > Startup: the switch shows off and ticking it opens that page. Uninstall removes the entry.
 123. [ ] Settings → Offline voice: tick "I agree", Download the voices (129 MB), choose Female, then ask a question: the reply is read by the offline voice, sentence after sentence with short gaps. Press Esc while it speaks: the sound stops at once. Choose Male. Say something medical ("what dose of ibuprofen?") and a Guard-mode warning: both use the system voice. Delete the voices.
-124. [ ] Uninstall from Settings > Apps removes it.
+124. [ ] Settings → Floating bar: try Aura, Island, Orbit, Buddy, small and Big. Right-click the bar for style, size and which parts of the big one show. Orbit and Buddy can be dragged and stay where you leave them after a restart. Aura and Island fold to a thin line after about 4 s of only waiting and open when the pointer rests on them. While a film or a slideshow fills the screen the bar goes away while it only waits. It never covers the taskbar. Clicks beside the card reach the app underneath.
+125. [ ] Click the tray icon: the window opens; click again (even quickly twice): it tucks into the bar and the app you were in gets the keyboard back.
+126. [ ] First time you touch the PC each day after 5 am a small day-ahead card appears with the mascot reading today's reminders, pinned notes and late items; buttons Stop reading, Read again, Got it. Say "what's my day like" to open it again. In Silent mode it shows but does not read. It waits while the PC is locked, during a call and in Guard mode.
+127. [ ] Say "open lamp post" for an app called "LampPost": it opens. Say a near miss ("garden branch" for "GardenBench"): it asks "Did you mean Garden Bench?" aloud even in Normal mode; "yes" opens it.
+128. [ ] While a reply is read (hands-free on), say "stop": it stops. Say something new over it: it stops and takes your words as the request. It should not cut itself off with its own voice from the speakers. (Needs online speech recognition.)
+129. [ ] Take a screenshot with OpenClick on screen (Win+Shift+S): the bar and window show in it. Ask OpenClick to look at the screen: its pictures (and the phone remote's) never show OpenClick's own windows. Turn on "Hide OpenClick from screen sharing": now Win+Shift+S hides them too.
+130. [ ] Minimise OpenClick and watch Task Manager for a minute: it should sit near 0% CPU.
+131. [ ] Uninstall from Settings > Apps removes it.
 
-The small status bar at the top is left out of screenshots on purpose; photograph it with a phone if needed.
+The floating bar shows in your own screenshots unless you turn on "Hide OpenClick from screen sharing"; it is never in the pictures sent to the AI.
 Do not send screenshots that show private information, and never send your API key.

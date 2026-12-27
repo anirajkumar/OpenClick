@@ -71,6 +71,28 @@ internal sealed class Desktop : IDesktop
         return ProcessName(pid).Equals(process, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// Ours: UI Automation on our own windows from a worker thread waits for the UI thread, so it is never asked.
+    public static bool IsOwn(IntPtr window)
+    {
+        Native.GetWindowThreadProcessId(window, out var pid);
+        return pid == Environment.ProcessId;
+    }
+
+    /// Is another app filling the whole screen (a film, a presentation)? The taskbar, the desktop and we ourselves never count.
+    public static bool FullScreenApp()
+    {
+        var window = Native.GetForegroundWindow();
+        if (window == IntPtr.Zero || IsOwn(window)) return false;
+        var name = new StringBuilder(64);
+        Native.GetClassName(window, name, 64);
+        if (name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        if (!Native.GetWindowRect(window, out var r)) return false;
+        var b = Screen.FromHandle(window).Bounds;
+        return FullScreen.Fills(new HudRect(b.X, b.Y, b.Width, b.Height), [new(new HudRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top), false)]);
+    }
+
+    public static bool IsOwnAt(double x, double y) => IsOwn(Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = (int)x, Y = (int)y }), 2));
+
     private static bool Private(IntPtr window)
     {
         Native.GetWindowThreadProcessId(window, out var pid);
@@ -98,7 +120,9 @@ internal sealed class Desktop : IDesktop
         return found;
     }
 
-    private Shot Grab(Screen screen)
+    private Shot Grab(Screen screen) => Overlay.ForAI(() => GrabNow(screen));
+
+    private Shot GrabNow(Screen screen)
     {
         var bounds = screen.Bounds;
         var scaling = Scaling.For(bounds.Width, bounds.Height) with { OriginX = bounds.X, OriginY = bounds.Y };
@@ -147,7 +171,7 @@ internal sealed class Desktop : IDesktop
         try
         {
             using var full = new Bitmap(seen.Width, seen.Height);
-            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(seen.Location, System.Drawing.Point.Empty, seen.Size);
+            using (var g = Graphics.FromImage(full)) Overlay.ForAI(() => { g.CopyFromScreen(seen.Location, System.Drawing.Point.Empty, seen.Size); return 0; });
             using var small = new Bitmap(full, 64, 36);
             var bytes = new byte[64 * 36];
             for (var i = 0; i < bytes.Length; i++) bytes[i] = (byte)(small.GetPixel(i % 64, i / 64).GetBrightness() * 255);
@@ -392,7 +416,7 @@ internal sealed class Desktop : IDesktop
     public static bool ClickNamed(string name)
     {
         var window = Native.GetForegroundWindow();
-        if (window == IntPtr.Zero || Private(window) || SafetyRules.IsConsequential(name)) return false;
+        if (window == IntPtr.Zero || IsOwn(window) || Private(window) || SafetyRules.IsConsequential(name)) return false;
         try
         {
             var found = System.Windows.Automation.AutomationElement.FromHandle(window).FindAll(System.Windows.Automation.TreeScope.Descendants,
@@ -418,6 +442,14 @@ internal sealed class Desktop : IDesktop
         var apps = InstalledApps();
         var match = apps.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (match.Path == null) match = apps.Where(a => a.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).OrderBy(a => a.Name.Length).FirstOrDefault();
+        if (match.Path == null && AppMatch.Find(name, apps.Select(a => a.Name).ToList()) is { } near)
+        {
+            // Said run together, spelled out or misheard. A private app is never confirmed or opened by a guess.
+            var hit = apps[near.Index];
+            if (PrivacyRules.IsPrivate(hit.Name, "", HideApps, HideTitles)) throw new ToolException($"No app named {name} was found.");
+            if (!near.Sure) throw new AppQuestion(AppMatch.Question(name, hit.Name));
+            match = hit;
+        }
         if (match.Path == null) throw new ToolException($"No app named {name} was found.");
         Process.Start("explorer.exe", $"\"shell:AppsFolder\\{match.Path}\"");
         return ($"Opened {match.Name}.", match.Name);
@@ -483,3 +515,6 @@ internal sealed class Desktop : IDesktop
         return $"Opened {url}.";
     }
 }
+
+/// Close enough to ask about, not to open.
+internal sealed class AppQuestion(string message) : ToolException(message);

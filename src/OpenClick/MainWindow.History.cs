@@ -33,7 +33,8 @@ public partial class MainWindow
             item.Click += (_, _) => SetBar(mode);
             menu.Items.Add(item);
         }
-        menu.Opened += (_, _) => { foreach (System.Windows.Controls.MenuItem item in menu.Items) item.IsChecked = (BarMode)item.Tag == BarShows; };
+        menu.Opened += (_, _) => { foreach (var item in menu.Items.OfType<System.Windows.Controls.MenuItem>().Where(i => i.Tag is BarMode)) item.IsChecked = (BarMode)item.Tag == BarShows; };
+        AddHudItems(menu);
         return menu;
     }
 

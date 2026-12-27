@@ -49,6 +49,16 @@ internal sealed class Settings
     public bool AskFirst { get; set; } = true;
     public bool EyeTracking { get; set; }
     public static string GazeFile => InFolder("gaze.json");
+    /// The floating bar: its look, size, hidden parts and (for the two that float freely) where you put it.
+    public string HudStyle { get; set; } = "aura";
+    public bool HudBig { get; set; }
+    public string HudHidden { get; set; } = "";
+    public double? HudX { get; set; }
+    public double? HudY { get; set; }
+    /// Off: OpenClick shows in your own screenshots and recordings.
+    public bool HideFromSharing { get; set; }
+    /// The day the day-ahead card was last shown.
+    public string DayShown { get; set; } = "";
     public static string VoiceFolder => InFolder("supertonic-3");
     /// "", "female" or "male": the system voice unless one is chosen.
     public string OfflineVoice { get; set; } = "";

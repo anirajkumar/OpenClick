@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     private readonly Messages messages = new();
     private (DirectMessage Message, DateTime At)? wrongChat;   // waiting for the full name
     private string lastReply = "";
+    private string lastAnswered = "";
     private (DateTime? When, DateTime At, bool Sticky)? pendingReminder;   // waiting for what to remind about
     private (MessageRequest Request, DateTime At)? pending;   // waiting for the words of a message
 
@@ -70,10 +71,12 @@ public partial class MainWindow : Window
         look.Tick += (_, _) => Look();
         look.Start();
         hud.Tapped += Tap;
+        hud.Moved += HudMoved;
+        StartDay();
         hud.ContextMenu = BarMenu();
         Loaded += (_, _) => Render();
         IsVisibleChanged += (_, _) => Later(Render);
-        StateChanged += (_, _) => Later(Render);
+        StateChanged += (_, _) => { Later(Render); GiveFocusBack(); };
         Face.Use(settings.Mascot3D);
         ShowMode();
         tour = new(voice);
@@ -126,6 +129,7 @@ public partial class MainWindow : Window
         SetUpGuard();
         ApplyVoices();
         ApplyOffline();
+        ApplyHud();
         StartRemote();
         if (settings.HandsFree) SetHandsFree(true);
         if (!hooks.Ready) Note("Windows would not let OpenClick watch for Esc and the mouse, so it will not run tasks.");
@@ -271,6 +275,7 @@ public partial class MainWindow : Window
         EyeBox.IsChecked = settings.EyeTracking;
         SyncLogin();
         SyncOffline();
+        SyncHud();
         (settings.Mascot3D ? Mascot3DChoice : Mascot2DChoice).IsChecked = true;
         FloatingBox.IsChecked = settings.Floating;
         BarChoice.ItemsSource = Enum.GetValues<BarMode>().Select(b => b.Title()).ToArray();
@@ -533,15 +538,23 @@ public partial class MainWindow : Window
             : listens ? ("Listening", Color.FromRgb(0xFF, 0x59, 0x80))
             : waking ? ("Listening for “Hey Click”", Colors.MediumPurple)
             : phase == "Finished" ? (phase, Colors.LimeGreen) : phase == "Stopped" ? (phase, Colors.Gold) : (phase, Colors.Gray);
-        Status.Text = text;
-        Dot.Fill = new SolidColorBrush(colour);
         var mood = due != null ? "happy" : busy ? "working" : listens ? "listening" : phase == "Finished" ? "happy" : phase == "Stopped" ? "sad" : "idle";
-        Face.Mood = mood;
-        mascot?.Update(mood, listens, busy);
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            Status.Text = text;
+            Dot.Fill = new SolidColorBrush(colour);
+            Face.Mood = mood;
+            mascot?.Update(mood, listens, busy);
+        }
         var away = !guarding && (!IsVisible || WindowState == WindowState.Minimized);
         var bar = settings.BarShows();
         var idle = bar == BarMode.Auto && !listens && !talk.Awake ? null : listens ? "Listening…" : waking ? "Say “Hey Click”…" : settings.HandsFree ? "Paused · tap to resume" : "Tap to start listening";
-        hud.Update(away && bar != BarMode.Hidden && !tucked, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar);
+        var showing = IsVisible && WindowState != WindowState.Minimized;
+        hud.Update(away && bar != BarMode.Hidden && !tucked, idle, listens ? Color.FromRgb(0xFF, 0x59, 0x80) : busy ? Colors.Orange : Color.FromRgb(0xFF, 0x8C, 0x33), listens, busy, voice.Speaking, voice.SoFar,
+            busy ? 1 : listens ? 0 : phase == "Finished" ? 3 : null, busy || phase == "Finished" ? hudAsk : null, FullScreenNow());
+        if (settings.HideFromSharing && Environment.TickCount64 - sharedAt > 2000) { sharedAt = Environment.TickCount64; Overlay.Reapply(); }
+        // Hidden or minimised: nothing here is seen, so none of it is animated.
+        if (!showing) return;
         var t = Environment.TickCount64 / 1000.0;
         foreach (var (ring, offset) in new[] { (Ring1, 0.0), (Ring2, 0.5) })
         {
@@ -638,6 +651,11 @@ public partial class MainWindow : Window
         for (var i = 0; i < 30 && running is { IsCancellationRequested: true }; i++) await System.Threading.Tasks.Task.Delay(100);
         if (running != null) return;
         task = WakeWord.Strip(task);
+        // "Yes" to "Did you mean Garden Bench?" opens it.
+        if (AppMatch.Accepted(task, lastAnswered) is { } opening) { task = opening; lastAnswered = ""; }
+        // "What's my day like": the card again.
+        if (!guarding && DayAhead.IsRequest(task)) { ShowDay(); return; }
+        hudAsk = task;
         if (task.Length == 0) return;
         if (settings.EyeTracking && GazePhrase.Parse(task) is { } gaze) { Own(task); _ = LookAndAct(gaze); return; }
         // While guarding, nothing but "unlock" is obeyed.
@@ -1236,6 +1254,7 @@ public partial class MainWindow : Window
     private void Answer(string reply, bool speak = true)
     {
         Note(reply);
+        lastAnswered = reply;
         hud.Say(reply, 8);
         if (speak) _ = Speak(reply, settings.Talk);
         asked = reply.TrimEnd().EndsWith('?');

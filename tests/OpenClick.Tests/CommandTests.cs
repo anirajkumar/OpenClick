@@ -307,4 +307,131 @@ public class QuitAndTickerTests
         var all = new List<string>(); for (var i = 0; i < 6; i++) all.AddRange(Wellbeing.Due(video, seen, 10, 900, 10, watching: true));
         Assert.Equal(["rest your eyes"], all);
     }
+
+    [Fact]
+    public void AppNamesAreMatchedByEarAndAsked()
+    {
+        var question = AppMatch.Question("garden punch", "GardenBench");
+        Assert.EndsWith("Did you mean Garden Bench?", question);
+        Assert.Equal("open Garden Bench", AppMatch.Accepted("Yes.", question));
+        Assert.Null(AppMatch.Accepted("no", question));
+        Assert.Null(AppMatch.Accepted("yes", "Shall I send it?"));
+        string[] apps = ["Phone", "Notes", "LampPost", "Google Chrome", "GardenBench", "Motion"];
+        foreach (var said in new[] { "lamp post", "Lamppost", "lamp-post", "LampPost.exe", "my recently developed lamp post app", "the lamp post application" })
+            Assert.Equal(new AppFound(2, true), AppMatch.Find(said, apps));
+        Assert.Equal(new AppFound(4, true), AppMatch.Find("garden bunch", apps));
+        Assert.Equal(new AppFound(4, true), AppMatch.Find("garden bunches BNCH", apps));
+        Assert.Equal(new AppFound(4, false), AppMatch.Find("garden branch", apps));
+        Assert.Equal(new AppFound(3, true), AppMatch.Find("chrome", apps));
+        foreach (var said in new[] { "notion", "google chrome canary", "phone garden", "last pdf file", "my app" }) Assert.Null(AppMatch.Find(said, apps));
+        Assert.Equal(new AppFound(1, true), AppMatch.Find("tree purchase prch", ["Tree", "TreePerch"]));
+        Assert.Equal(new AppFound(1, false), AppMatch.Find("tree purchase", ["Tree", "TreePerch"]));
+        Assert.Null(AppMatch.Find("tree purchase prch", ["Tree", "Notes"]));
+        Assert.Equal("Lamp Post", AppMatch.Spoken("LampPost"));
+    }
+
+    [Fact]
+    public void TalkingOverAReply()
+    {
+        const string reply = "You have two meetings today. The first is with Priyanka Raghunathan at 3:30 PM, and then a call about the garden budget.";
+        BargeIn.Cut? Cut(string heard, bool talking = true) => BargeIn.Decide(heard, reply, talking);
+        foreach (var echo in new[] { "you have", "You have two meetings today the first is with", "you have two meetings today the first is with Prianca Ragu Nathan at 330 PM",
+            "first is with pre anchor at three thirty pm and then a call about the garden budget", "the garden budge it", "" })
+            Assert.Null(Cut(echo));
+        Assert.Equal(BargeIn.Cut.Listen, Cut("you have two meetings today move the dentist to Friday"));
+        Assert.Equal(BargeIn.Cut.Listen, Cut("what is the weather like"));
+        Assert.Null(Cut("what is the weather like", false));
+        Assert.Null(Cut("you have two yes"));
+        Assert.Equal(BargeIn.Cut.Listen, Cut("you have two meetings hey click", false));
+        Assert.Null(BargeIn.Decide("say hey click to begin", "Say Hey Click to begin.", true));
+        Assert.Equal(BargeIn.Cut.Stop, Cut("you have two meetings stop", false));
+        Assert.Equal(BargeIn.Cut.Stop, Cut("two meetings today hold on"));
+        Assert.Equal("move the dentist to Friday", BargeIn.Yours("You have two meetings today move the dentist to Friday", reply));
+        Assert.Equal("open the calendar", BargeIn.Yours("you have two hey click open the calendar", reply));
+        Assert.Equal("", BargeIn.Yours("you have hey click two meetings today", reply));
+        Assert.Null(BargeIn.Yours("you have two meetings", reply));
+        Assert.NotNull(WakeWord.Last("ok so hey click open notes"));
+        Assert.Null(WakeWord.Last("when they click"));
+    }
+
+    [Fact]
+    public void TheDayAhead()
+    {
+        var midnight = new DateTime(2027, 1, 15);
+        DateTime At(double h) => midnight.AddHours(h);
+        string Clock(DateTime d) => $"{d.Hour}:00";
+        var day = new DayAhead([new("pay rent", At(17), DayAhead.Kind.Reminder), new("Call with Sam", At(11), DayAhead.Kind.Event), new("Holiday", null, DayAhead.Kind.Event), new("send invoice", At(-20), DayAhead.Kind.Overdue)],
+            ["rest your eyes", "drink water"]);
+        Assert.Equal(["send invoice", "Holiday", "Call with Sam", "pay rent"], day.Items.Select(i => i.Title));
+        var script = day.Script(DayAhead.Greeting(At(9), "Alex"), Clock);
+        Assert.Equal(["Good morning, Alex! There are 4 things for today.", "Still waiting from before: send invoice.", "All day: Holiday.", "At 11:00, Call with Sam.",
+            "Remember, at 17:00: pay rent.", "I'll also nudge you to drink water and rest your eyes. Have a good day!"], script.Select(l => l.Text));
+        Assert.Equal([null, 0, 1, 2, 3, null], script.Select(l => l.Row));
+        Assert.Equal(["Good evening! Nothing is planned for today.", "Have a good day!"], new DayAhead([]).Script("Good evening", Clock).Select(l => l.Text));
+        Assert.Contains("Let me see your calendar", new DayAhead([]).Script("Hi", Clock, canRead: false)[0].Text);
+        var full = new DayAhead(Enumerable.Range(1, 30).Select(n => new DayAhead.Item($"old {n}", At(-n), DayAhead.Kind.Overdue)).Concat(Enumerable.Range(9, 5).Select(n => new DayAhead.Item($"today {n}", At(n), DayAhead.Kind.Event))));
+        Assert.Equal(DayAhead.Most, full.Items.Count);
+        Assert.Equal(27, full.Hidden);
+        Assert.Equal(5, full.Items.Count(i => i.Kind == DayAhead.Kind.Event));
+        var shown = DayAhead.Day(At(9));
+        Assert.True(DayAhead.IsTime(At(9), null, 2, true));
+        Assert.False(DayAhead.IsTime(At(9), null, 2, false));
+        Assert.False(DayAhead.IsTime(At(9), null, 60, true));
+        Assert.False(DayAhead.IsTime(At(14), shown, 2, true));
+        Assert.False(DayAhead.IsTime(At(25), shown, 2, true));
+        Assert.True(DayAhead.IsTime(At(30), shown, 2, true));
+        foreach (var said in new[] { "What's my day like?", "show me my day ahead", "how does my day look today", "brief me", "tell me about my day" }) Assert.True(DayAhead.IsRequest(said), said);
+        foreach (var said in new[] { "show my calendar", "what day is it", "what's the day today", "play day by day", "show my reminders" }) Assert.False(DayAhead.IsRequest(said), said);
+    }
+
+    [Fact]
+    public void TheHudRules()
+    {
+        bool Fold(bool folded, bool waiting = true, double? on = null, double? off = null, double shown = 60) => HudFold.Next(folded, waiting, on, off, shown);
+        Assert.True(Fold(false, off: 1) && Fold(true, off: 9) && Fold(true, on: 0.1));
+        Assert.True(!Fold(true, on: 0.3) && !Fold(false, on: 5) && !Fold(false, off: 0.3));
+        Assert.False(Fold(false, off: 3, shown: 3));
+        Assert.False(Fold(true, false, off: 9));
+        var room = new HudRect(0, 0, 1680, 1000);
+        Assert.Equal(new HudRect(590, 0, 478, 68), HudStyles.Frame(478, 68, 829, 68, room));
+        Assert.Equal(1680, HudStyles.Frame(478, 68, 1670, 68, room).Right);
+        Assert.Equal(HudStyle.Aura, HudStyles.From(null));
+        Assert.Equal(HudStyle.Orbit, HudStyles.From("orbit"));
+        Assert.True(HudStyle.Buddy.Movable() && HudStyle.Island.Folds() && !HudStyle.Orbit.Folds());
+        var two = HudParts.Toggled(HudPart.Hint, HudParts.Toggled(HudPart.Next, ""));
+        Assert.Equal([HudPart.Next, HudPart.Hint], HudParts.Hidden(two).Order());
+        Assert.Equal("hint", HudParts.Toggled(HudPart.Next, two));
+        Assert.Equal([HudPart.Hint], HudParts.Hidden("nonsense,hint"));
+
+        var screen = new HudRect(0, 0, 1920, 1080);
+        bool Fills(params (HudRect, bool)[] w) => FullScreen.Fills(screen, w.Select(x => new FullScreen.Window(x.Item1, x.Item2)));
+        Assert.True(Fills((screen, false)));
+        Assert.False(Fills((new HudRect(0, 0, 1920, 1040), false)));          // maximised: the taskbar still shows
+        Assert.False(Fills((screen, true)) || Fills());                         // the desktop or our own
+        Assert.False(Fills((new HudRect(1920, 0, 1920, 1080), false)));        // on the other screen
+
+        var now = new HudContent.Input { MicOpen = true };
+        Assert.Equal(HudContent.State.Idle, new HudContent(now).Now);
+        now.Awake = true;
+        Assert.Equal("Listening…", new HudContent(now).Line);
+        now.Heard = "open my notes";
+        Assert.True(new HudContent(now).Line == "“open my notes”" && new HudContent(now).ShowsEnd);
+        now = new HudContent.Input { Running = true, Step = 3, Activity = "Clicking…", Ask = "open my notes" };
+        var work = new HudContent(now);
+        Assert.True(work.Stage == 2 && work.Detail == "Step 3" && work.Said == "open my notes");
+        Assert.Equal([HudContent.Action.Stop, HudContent.Action.Window], work.Buttons.Select(b => b.Action));
+        now.CanPause = true;
+        Assert.Equal([HudContent.Action.Stop, HudContent.Action.Pause], new HudContent(now).Buttons.Select(b => b.Action));
+        now.Paused = true;
+        Assert.Equal([HudContent.Action.Stop, HudContent.Action.CarryOn], new HudContent(now).Buttons.Select(b => b.Action));
+        var done = new HudContent(new HudContent.Input { MicOpen = true, Reply = "Opened Notes.", Result = "done" });
+        Assert.True(done.Line == "Opened Notes." && done.Stage == 3);
+        Assert.Equal("No connection.", new HudContent(new HudContent.Input { Result = "failed:No connection." }).Line);
+        Assert.Equal(HudContent.Action.Start, new HudContent(new HudContent.Input()).Buttons[0].Action);
+
+        Assert.Equal(IconClick.Move.Tuck, IconClick.Decide(true, true, false));
+        Assert.Equal(IconClick.Move.Show, IconClick.Decide(true, false, false));
+        Assert.Equal(IconClick.Move.Show, IconClick.Decide(true, true, true));
+        Assert.Equal(IconClick.Move.Show, IconClick.Decide(false, false, false));
+    }
 }

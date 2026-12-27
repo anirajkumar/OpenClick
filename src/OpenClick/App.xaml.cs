@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Threading;
 using System.Windows;
@@ -38,6 +39,13 @@ public partial class App : Application
             bars.DropDownItems.Add(new Forms.ToolStripMenuItem(mode.Title(), null, (_, _) => window.SetBar(mode)) { Tag = mode });
         menu.Items.Add(bars);
         menu.Opening += (_, _) => { foreach (Forms.ToolStripMenuItem item in bars.DropDownItems) item.Checked = (BarMode)item.Tag! == window.BarShows; };
+        var looks = new Forms.ToolStripMenuItem("Bar style");
+        foreach (var style in Enum.GetValues<HudStyle>())
+            looks.DropDownItems.Add(new Forms.ToolStripMenuItem(style.Title(), null, (_, _) => window.SetHudStyle(style)) { Tag = style });
+        var bigBar = new Forms.ToolStripMenuItem("Big bar", null, (_, _) => window.SetHudBig(!window.HudIsBig));
+        looks.DropDownItems.Add(bigBar);
+        menu.Items.Add(looks);
+        menu.Opening += (_, _) => { foreach (var item in looks.DropDownItems.OfType<Forms.ToolStripMenuItem>().Where(i => i.Tag is HudStyle)) item.Checked = (HudStyle)item.Tag! == window.HudNow; bigBar.Checked = window.HudIsBig; };
         var quiet = menu.Items.Add("Stop listening", null, (_, _) => window.Hush());
         var micOff = menu.Items.Add("Turn microphone off", null, (_, _) => window.MicOff());
         menu.Opening += (_, _) => { quiet.Available = window.Lively; micOff.Available = window.MicOn; };
@@ -61,7 +69,7 @@ public partial class App : Application
             Icon = colour,
             Text = "OpenClick", ContextMenuStrip = menu, Visible = true,
         };
-        tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) window.ShowHome(); };
+        tray.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) window.ToggleHome(); };
         window.Show();
         // Started at sign-in, after setup: stay in the tray.
         if (Login.StaysInTray(e.Args, window.IsSetUp)) window.Hide();

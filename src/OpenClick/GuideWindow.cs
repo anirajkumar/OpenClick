@@ -73,7 +73,7 @@ internal sealed class GuideWindow(Func<string, CancellationToken, Task<Progress?
             var handle = new WindowInteropHelper(made).Handle;
             // Never takes the keyboard from the app being followed, and stays out of the screenshots.
             Native.SetWindowLongPtr(handle, -20, Native.GetWindowLongPtr(handle, -20) | 0x08000000);
-            Native.SetWindowDisplayAffinity(handle, 0x11);
+            Native.SetWindowDisplayAffinity(handle, Overlay.SharingAffinity);
         };
         Overlay.DarkTitleBar(made);
         made.Closed += (_, _) => { if (window == made) { window = null; Stop(); hush(); } };

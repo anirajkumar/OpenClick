@@ -76,6 +76,7 @@ public partial class MainWindow
             Answer(said.Count > 0 ? string.Join(" ", said) : "Done.", speak: said.Count > 0);
             return true;
         }
+        catch (AppQuestion q) { Answer(q.Message, speak: false); _ = Speak(q.Message, TalkMode.Normal); return true; }
         // No such app and the like: the model may still know what was meant.
         catch (Exception e) when (e is ToolException or System.ComponentModel.Win32Exception) { Note(e.Message); return false; }
     }

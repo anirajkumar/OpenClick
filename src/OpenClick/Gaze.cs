@@ -47,7 +47,7 @@ internal static class Gaze
         foreach (var (x, y) in points)
         {
             if (DateTime.UtcNow > until) break;
-            if (Desktop.HidesPoint((int)x, (int)y)) continue;   // private windows are never worked
+            if (Desktop.HidesPoint((int)x, (int)y) || Desktop.IsOwnAt(x, y)) continue;   // private windows are never worked
             try
             {
                 var element = AutomationElement.FromPoint(new System.Windows.Point(x, y));

@@ -36,14 +36,3 @@ public static class SpokenReply
         return string.Join("\n\n", kept.Count > 0 ? kept : parts.TakeLast(1));
     }
 }
-
-public static class AppMatch
-{
-    /// Is this window the named app's? Edge puts an invisible character inside its own name, so only letters and digits count.
-    public static bool IsWindowOf(string app, string process, string title)
-    {
-        static string Plain(string s) => Regex.Replace(s.ToLowerInvariant(), @"[^\p{L}\p{N}]", "");
-        var name = Plain(app);
-        return name.Length > 0 && (Plain(process) == name || Plain(title).EndsWith(name));
-    }
-}

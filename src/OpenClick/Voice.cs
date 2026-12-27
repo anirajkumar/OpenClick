@@ -24,6 +24,9 @@ internal sealed class Voice
     public LocalVoiceEngine? Engine { get; set; }
     public Func<(int Sid, string? Chosen)?>? OfflineChoice { get; set; }
 
+    /// The whole line being spoken, to tell its own voice from yours when you talk over it.
+    public string? Saying => Speaking ? saying : null;
+
     /// The words said so far, following the playback; null when nothing is being spoken.
     public string? SoFar
     {

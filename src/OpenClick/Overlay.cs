@@ -16,13 +16,56 @@ namespace OpenClick;
 
 internal static class Overlay
 {
+    /// "Hide OpenClick from screen sharing": off, our windows show in your own screenshots and recordings.
+    public static bool HideFromSharing { get; set; }
+
+    public static uint SharingAffinity => Shown;
+    private static uint Shown => HideFromSharing ? 0x11u : 0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr state);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    private delegate bool EnumProc(IntPtr window, IntPtr state);
+    private static readonly object picture = new();
+
+    private static List<IntPtr> OwnWindows()
+    {
+        var found = new List<IntPtr>();
+        EnumWindows((window, _) =>
+        {
+            Native.GetWindowThreadProcessId(window, out var pid);
+            if (pid == Environment.ProcessId && IsWindowVisible(window)) found.Add(window);
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// Our windows follow the setting; called when it changes, and again now and then while it is on.
+    public static void Reapply()
+    {
+        foreach (var window in OwnWindows()) Native.SetWindowDisplayAffinity(window, Shown);
+    }
+
+    /// A picture for the AI or the phone: our windows are left out of it, for the moment it takes, so the AI sees the app
+    /// under them. In your own screenshots they stay. (Windows can only hide a window from every capture at once.)
+    public static T ForAI<T>(Func<T> grab)
+    {
+        lock (picture)
+        {
+            var own = HideFromSharing ? [] : OwnWindows();
+            foreach (var window in own) Native.SetWindowDisplayAffinity(window, 0x11);
+            if (own.Count > 0) Thread.Sleep(60);   // the desktop compositor takes a frame to notice
+            try { return grab(); }
+            finally { foreach (var window in own) Native.SetWindowDisplayAffinity(window, 0); }
+        }
+    }
+
     /// Clicks pass through, it never takes focus, and it is left out of screenshots.
     public static void ClickThrough(Window window) => window.SourceInitialized += (_, _) =>
     {
         var handle = new WindowInteropHelper(window).Handle;
         const int extendedStyle = -20;
         Native.SetWindowLongPtr(handle, extendedStyle, Native.GetWindowLongPtr(handle, extendedStyle) | 0x20 | 0x08000000 | 0x80);
-        Native.SetWindowDisplayAffinity(handle, 0x11);
+        Native.SetWindowDisplayAffinity(handle, Shown);
     };
 
     /// A window you can click that never takes the keyboard and is left out of screenshots; pass: clicks go through it too.
@@ -54,7 +97,7 @@ internal static class Overlay
         const int extendedStyle = -20;
         var style = (long)Native.GetWindowLongPtr(handle, extendedStyle) | 0x08000000 | 0x80;
         Native.SetWindowLongPtr(handle, extendedStyle, (nint)(pass ? style | 0x20 : style & ~0x20L));
-        Native.SetWindowDisplayAffinity(handle, 0x11);
+        Native.SetWindowDisplayAffinity(handle, Shown);
     }
 
     public static void DarkTitleBar(Window window) => window.SourceInitialized += (_, _) =>

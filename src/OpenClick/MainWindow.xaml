@@ -178,6 +178,11 @@
           <Button Content="Run setup again" HorizontalAlignment="Left" Margin="0,10,0,0" Click="RunSetupClicked"/>
           <CheckBox x:Name="LoginBox" Content="Open at login" Foreground="White" Margin="0,12,0,0" Click="LoginClicked"/>
           <TextBlock x:Name="LoginNote" Style="{StaticResource Note}" Text="Starts in the tray when you sign in to Windows. Off by default."/>
+          <TextBlock Text="Floating bar" FontWeight="SemiBold" Margin="0,16,0,4"/>
+          <ComboBox x:Name="HudStyleBox" AutomationProperties.Name="Floating bar style" SelectionChanged="HudStyleChanged"/>
+          <CheckBox x:Name="HudBigBox" Content="Big (what you said, progress, Esc notice; right-click it to hide parts)" Foreground="White" Margin="0,6,0,0" Click="HudBigClicked"/>
+          <CheckBox x:Name="ShareBox" Content="Hide OpenClick from screen sharing" Foreground="White" Margin="0,6,0,0" Click="ShareClicked"/>
+          <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Text="Off: OpenClick shows in your own screenshots and recordings. It is never in the pictures sent to the AI or your phone, whatever this says. On: Windows hides it from every capture, including yours."/>
           <TextBlock Text="Offline voice" FontWeight="SemiBold" Margin="0,16,0,4"/>
           <ComboBox x:Name="OfflineBox" AutomationProperties.Name="Offline voice" SelectionChanged="OfflineChanged">
             <ComboBoxItem Content="System voice"/>

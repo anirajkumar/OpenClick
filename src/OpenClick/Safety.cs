@@ -46,6 +46,7 @@ internal static class Safety
     /// UI Automation can hang on a busy app, and elements vanish while being read.
     private static T Read<T>(Func<T> get, T otherwise, int wait = 1500)
     {
+        if (Desktop.IsOwn(Native.GetForegroundWindow())) return otherwise;
         var task = Task.Run(() => { try { return get(); } catch (Exception) { return otherwise; } });
         return task.Wait(wait) ? task.Result : otherwise;
     }
@@ -55,6 +56,7 @@ internal static class Safety
         System.Windows.Point at;
         if (action.At is { } p) { var (x, y) = scaling.ToScreen(p.X, p.Y); at = new(x, y); }
         else { Native.GetCursorPos(out var c); at = new(c.X, c.Y); }
+        if (Desktop.IsOwnAt(at.X, at.Y)) return "";
         var element = AutomationElement.FromPoint(at);
         // The click often lands on the text or icon inside a button.
         // and a price or icon inside "Pay ..." is that button, so the button around it is read too.
