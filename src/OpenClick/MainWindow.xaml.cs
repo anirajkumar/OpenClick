@@ -652,6 +652,16 @@ public partial class MainWindow : Window
             if (!new[] { "cancel", "never mind", "nevermind", "forget it" }.Contains(typed.ToLowerInvariant().Trim(' ', '.', ',', '!', '?'))) await TypeSaid(typed);
             return;
         }
+        // Its own window, also while it works.
+        if (!guarding && OwnWindowOrder.Parse(task) is { } order)
+        {
+            Own(task);
+            var visible = IsVisible && WindowState != WindowState.Minimized;
+            if (order == OwnWindow.Show) ShowHome();
+            else if (visible) { var front = Native.GetForegroundWindow(); if (front != IntPtr.Zero && !Desktop.IsOwn(front)) previousFront = front; WindowState = WindowState.Minimized; }
+            else Answer("I'm already tucked away.");
+            return;
+        }
         task = FastCommand.SplitGlued(task);   // every spoken, typed or phone command enters here
         if (!guarding && ScreenDrawing.IsClear(task)) { Drawings.Clear(); hud.Say("Cleared.", 2); return; }
         if (!guarding && running is { IsCancellationRequested: false }) { Steer(task); return; }

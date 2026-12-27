@@ -25,7 +25,7 @@ public static class SpeechPause
         if (Steering.Parse(command) != null) return 0.5;     // "stop", "wait", "continue"
         // A plain search is held a little longer: the words after "search for" often come late.
         if (Regex.IsMatch(command, @"^(hey click[, ]+)?(search|google)\b", RegexOptions.IgnoreCase) && FastCommand.Sequence(command) != null) return 1.3;
-        if (FastCommand.Sequence(command) != null || WindowStep.Parse(command) != null || InstantPlan.ClickTarget(command) != null) return 0.6;
+        if (OwnWindowOrder.Parse(command) != null || FastCommand.Sequence(command) != null || WindowStep.Parse(command) != null || InstantPlan.ClickTarget(command) != null) return 0.6;
         return 1.8;   // shorter cut sentences in two at a breath
     }
 }

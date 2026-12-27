@@ -366,6 +366,22 @@ public static class BarModes
     }
 }
 
+public enum OwnWindow { Tuck, Show }
+
+/// "Minimize yourself": OpenClick's own window. Never for the AI, which can't see that window and would minimise yours.
+public static class OwnWindowOrder
+{
+    public static OwnWindow? Parse(string raw)
+    {
+        var text = string.Join(' ', new string(raw.ToLowerInvariant().Where(c => char.IsLetter(c) || c == ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        const string me = "(yourself|your self|your (own )?window|(the )?(openclick|open click|clicky)s?( s)?( app| window)?)";
+        bool Says(string verbs) => System.Text.RegularExpressions.Regex.IsMatch(text,
+            $"^((hey|ok|okay|click|please|now|and|can you|could you|would you|will you|just) )*({verbs}) {me}( away| down| back| up)?( (to|into|in) (the |your )?(bar|menu bar|hud|corner))?( (please|now|for me))*$");
+        if (Says("minimi[sz]e|hide|tuck|shrink")) return OwnWindow.Tuck;
+        return Says("show|show me|bring back|bring up|restore|unminimi[sz]e|un minimi[sz]e") ? OwnWindow.Show : null;
+    }
+}
+
 public static class Ticker
 {
     /// A reply as words to read: no markdown marks, one line.

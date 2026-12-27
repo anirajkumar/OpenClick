@@ -51,6 +51,18 @@ public class CommandTests
     }
 
     [Fact]
+    public void MinimizeYourselfIsOpenClicksOwnWindow()
+    {
+        foreach (var said in new[] { "Click minimize yourself", "Hey Click, minimise yourself.", "can you hide your window please", "minimize OpenClick", "tuck yourself away", "minimize yourself to the menu bar" })
+            Assert.Equal(OwnWindow.Tuck, OwnWindowOrder.Parse(said));
+        foreach (var said in new[] { "show yourself", "bring back your window", "restore Open Click" }) Assert.Equal(OwnWindow.Show, OwnWindowOrder.Parse(said));
+        foreach (var said in new[] { "minimize", "minimize this window", "minimize Safari", "hide the bar", "minimize yourself and open Notes", "show me how to do it yourself" })
+            Assert.Null(OwnWindowOrder.Parse(said));
+        Assert.Equal(0.6, SpeechPause.BeforeSending("minimize yourself"));
+        Assert.Contains("minimize yourself", Protocol.SystemPrompt);
+    }
+
+    [Fact]
     public void DictationKeepsTheWords()
     {
         Assert.Equal("Hello, World", Dictation.Text("Please type: Hello, World"));
