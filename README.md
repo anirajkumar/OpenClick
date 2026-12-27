@@ -59,7 +59,7 @@ While Aura or Island only waits, it folds up to a thin line so you can use what 
 
 Click it to make it big: what you said, progress, buttons for the moment, your next event, timer and nudges. Right-click any part to hide it. It leaves the screen while an app is full screen, such as a film, and comes back when you say "Hey Click" or it has something to tell you. "Hide the bar" and "show the bar" work by voice. It isn't in the screenshots sent to the AI.
 
-Click the menu-bar mascot to open the window, and again to tuck it away. Command-M tucks it into the HUD and gives the keyboard back to the app you were in; Command-W closes it and turns listening off.
+Click the menu-bar mascot to open the window, and again to tuck it away. Command-M tucks it into the HUD and gives the keyboard back to the app you were in; Command-W closes it and turns listening off. "Minimize yourself" and "show yourself" work by voice.
 
 ## Voice modes
 

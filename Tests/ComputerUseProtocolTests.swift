@@ -1066,6 +1066,15 @@ enum ComputerUseProtocolTests {
     }
 
     private static func testHUD() {
+        // Its own window, never the one you are working in.
+        for said in ["Click minimize yourself", "Hey Click, minimise yourself.", "can you hide your window please", "minimize OpenClick", "tuck yourself away", "minimize yourself to the menu bar"] {
+            TestSupport.expectEqual(OwnWindowOrder.parse(said), .tuck)
+        }
+        for said in ["show yourself", "bring back your window", "restore Open Click"] { TestSupport.expectEqual(OwnWindowOrder.parse(said), .show) }
+        for said in ["minimize", "minimize this window", "minimize Safari", "hide the bar", "minimize yourself and open Notes", "show me how to do it yourself"] {
+            TestSupport.expect(OwnWindowOrder.parse(said) == nil, said)
+        }
+
         // A thin line while it waits, so the tabs under it can be pressed.
         func fold(_ folded: Bool, _ waiting: Bool = true, on: Double? = nil, off: Double? = nil, shown: Double = 60) -> Bool {
             HUDFold.next(folded: folded, waiting: waiting, on: on, off: off, shown: shown)

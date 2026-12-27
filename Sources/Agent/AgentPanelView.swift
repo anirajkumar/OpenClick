@@ -310,6 +310,14 @@ final class AgentWindowController {
                 if !["cancel", "never mind", "nevermind", "forget it"].contains(words.lowercased().trimmingCharacters(in: .punctuationCharacters)) { self.dictate(words) }
                 return
             }
+            // Its own window, also while it works.
+            if let order = OwnWindowOrder.parse(text) {
+                switch order {
+                case .tuck: if self.windowVisible { self.hideToBar() } else { self.say("I'm already tucked away.") }
+                case .show: self.show()
+                }
+                return
+            }
             if self.agent.isRunning {
                 let said = WakeWord.strip(text)
                 if Safety.isAsking, let yes = SystemCommand.answer(said) {
