@@ -21,6 +21,7 @@ TEST_PRODUCTION_SOURCES = \
 	Sources/Agent/Steering.swift \
 	Sources/Agent/AppMatch.swift \
 	Sources/Agent/BargeIn.swift \
+	Sources/Agent/ClipboardPaste.swift \
 	Sources/Agent/Gaze.swift \
 	Sources/Agent/DiagramLibrary.swift \
 	Sources/Agent/CameraRequest.swift \

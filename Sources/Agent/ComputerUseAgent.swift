@@ -118,7 +118,7 @@ final class ComputerUseAgent: ObservableObject {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTask.isEmpty else { return }
         // "Remember …" and "forget …" are handled here: no model, nothing sent.
-        if TalkMode.isAcknowledgment(trimmedTask) {
+        if TalkMode.isAcknowledgment(trimmedTask), !(isAsking && FollowUp.agrees(trimmedTask)) {
             speakFinal = false
             finalReply = ""
             return
@@ -352,6 +352,11 @@ final class ComputerUseAgent: ObservableObject {
                         (capture, controls) = try await look()
                         messages.append(ComputerUseProtocol.userTextMessage(Steering.note(changes: changes, tookOver: false) + "\n" + controls, imageBase64: capture.base64JPEG))
                         changes = []
+                        continue
+                    }
+                    if nudges < 2, turn.stopReason == "max_tokens" {
+                        nudges += 1
+                        messages.append(ComputerUseProtocol.userTextMessage("Your reply hit the length limit and was cut off; an unfinished tool call was not run. Carry on from there in smaller pieces."))
                         continue
                     }
                     if nudges < 2, UnfinishedReply.matches(turn.text) {
@@ -1061,8 +1066,8 @@ final class ComputerUseAgent: ObservableObject {
             // In the toolset the action is the tool's name.
             var input = ComputerUseProtocol.decodeInput(toolUse.inputJSON)
             input["action"] = toolUse.name
-            let action = try ComputerActionParser.parse(input)
-            append("Step \(stepCount): \(Self.describe(action))")
+            let action = try ComputerActionParser.parse(input), held = try ComputerActionParser.modifiers(input)
+            append("Step \(stepCount): \(Self.describe(action))" + (held.isEmpty ? "" : " holding \(held.joined(separator: "+"))"))
             if PrivateApps.refuses(action, scaling: scaling) { return errorBlock(PrivateApps.refusal) }
 
             var asked = false
@@ -1084,12 +1089,12 @@ final class ComputerUseAgent: ObservableObject {
             Self.showCursorEffect(before: action)
             if let goal = ComputerActionExecutor.start(of: action).map(scaling.screenPoint(fromImage:)), Safety.controlAllowed,
                try await !executor.glide(to: goal, tolerance: Safety.tolerance) { throw TookOver() }
-            var text = try executor.perform(action, scaling: scaling)
+            var text = try executor.perform(action, scaling: scaling, held: held)
             if case .wait(let seconds) = action { try await wait(seconds) }
             for _ in 1..<min(max(input["repeat"] as? Int ?? 1, 1), 100) {
                 try await Task.sleep(nanoseconds: 40_000_000)
                 if userTookOver() { throw TookOver() }
-                text = try executor.perform(action, scaling: scaling)
+                text = try executor.perform(action, scaling: scaling, held: held)
             }
             // Your hand is still on the mouse right after answering a card.
             if !asked { executor.holdCursor() }

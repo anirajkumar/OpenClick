@@ -247,7 +247,7 @@ final class AgentWindowController {
             return
         }
         agent.showReply(reply)
-        Speaker.shared.say(reply, force: true)
+        Speaker.shared.say(reply)
     }
 
     private static func batteryReply() -> String {
@@ -291,6 +291,7 @@ final class AgentWindowController {
         AgendaControl.shared.start()
         WellbeingControl.shared.start()
         DayAheadControl.shared.start()
+        GuardControl.keepPhotosTidy()
         TutorialGuide.shared.follow = { [weak self] question in await self?.agent.follow(question) }
         voice.onCommand = { [weak self] raw in
             guard let self else { return }
@@ -547,7 +548,7 @@ final class AgentWindowController {
                 return
             }
             // "Yes" to what the AI just asked, such as whether to go ahead with a hotel.
-            if SystemCommand.answer(text) == true, self.agent.isAsking { self.startTask(text); return }
+            if self.agent.isAsking, FollowUp.agrees(text) { self.startTask(text); return }
             if let local = LocalCommand.parse(text) { self.run(local); return }
             // A bare "yes go ahead" with nothing asked: no screenshot, no AI.
             if SystemCommand.answer(text) == true {
@@ -1125,6 +1126,13 @@ struct SettingsView: View {
         }
         .padding(.top, 2)
         .onExitCommand { save(); close() }
+        // Voice keys save themselves too, not only with Done.
+        .task(id: Typed(keys: keys, voices: voiceIDs)) {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { save() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in save() }
+        .onChange(of: apiKey) { connected = !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !AIProvider.current.needsKey }
         .task(id: "\(provider)|\(selected.map { keys[$0] ?? "" } ?? "")") {
             try? await Task.sleep(nanoseconds: 600_000_000)   // wait for typing or pasting to finish
             if !Task.isCancelled { await loadVoices() }
@@ -1429,6 +1437,9 @@ struct SettingsView: View {
             if let problem = remote.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
         }
     }
+
+    /// What saves itself while you type; the AI key does so in ProviderFields.
+    private struct Typed: Equatable { var keys: [TTSProvider: String]; var voices: [TTSProvider: String] }
 
     private func save() {
         let claude = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)

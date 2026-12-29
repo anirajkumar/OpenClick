@@ -3,7 +3,7 @@ import Network
 import SwiftUI
 
 /// A card with a worried mascot while there is no network, and a happy one when it returns.
-/// It never takes focus or clicks.
+/// It never takes focus; the ✕ closes it.
 @MainActor
 final class OfflineOverlay {
     static let shared = OfflineOverlay()
@@ -28,6 +28,7 @@ final class OfflineOverlay {
             guard !Task.isCancelled else { return }
             // Also runs once at launch: keep the offline phrases ready while there's a network.
             if online { Speaker.shared.saveOfflineClips() }
+            PhoneRemote.shared.networkChanged()
             guard notice.isNews(online: online) else { return }
             show(online: online)
             guard online, let shown = panel else { return }
@@ -50,10 +51,12 @@ final class OfflineOverlay {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.isReleasedWhenClosed = false
-        panel.ignoresMouseEvents = true
         OwnWindows.hideFromAI(panel)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: OfflineView(online: online))
+        panel.contentView = NSHostingView(rootView: OfflineView(online: online) { [weak self, weak panel] in
+            panel?.close()
+            if self?.panel === panel { self?.panel = nil }
+        })
         panel.orderFrontRegardless()
         self.panel = panel
         Speaker.shared.say(online ? "We're back online." : "We're offline.")
@@ -62,6 +65,7 @@ final class OfflineOverlay {
 
 struct OfflineView: View {
     let online: Bool
+    var close: () -> Void
     @State private var pulse = false
 
     var body: some View {
@@ -98,6 +102,13 @@ struct OfflineView: View {
         .frame(width: 300, height: 230)
         .background(RoundedRectangle(cornerRadius: 24).fill(Color(red: 0.08, green: 0.07, blue: 0.13).opacity(0.95)))
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(PanelStyle.gradient, lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 24, height: 24).background(Circle().fill(Color.white.opacity(0.14))).contentShape(Circle())
+            }
+            .buttonStyle(.plain).padding(10).accessibilityLabel("Close")
+        }
         .padding(10)
         .onAppear { pulse = true }
     }

@@ -6,6 +6,8 @@ struct ProviderFields: View {
     @AppStorage(AIProvider.defaultsKey) private var chosen = AIProvider.claude.rawValue
     @State private var model = AIProvider.current.model
     @AppStorage(AIProvider.customURLKey) private var address = ""
+    /// Whose key is in the field: the menu may already say another.
+    @State private var shown = AIProvider.current
 
     private var provider: AIProvider { AIProvider(rawValue: chosen) ?? .claude }
 
@@ -37,10 +39,25 @@ struct ProviderFields: View {
             }
             Text(hint).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        // The key saves itself, so closing the window, quitting or choosing another provider can't lose it.
+        .task(id: apiKey) {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { store() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store() }
+        .onDisappear(perform: store)
         .onChange(of: chosen) { _ in
+            store()
+            shown = provider
             apiKey = AppSettingsStorage.load(account: provider.keyAccount) ?? ""
             model = provider.model
         }
+    }
+
+    private func store() {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard key != "local", key != AppSettingsStorage.load(account: shown.keyAccount) ?? "" else { return }
+        AppSettingsStorage.save(key, account: shown.keyAccount)
     }
 
     private var keyPage: URL? {

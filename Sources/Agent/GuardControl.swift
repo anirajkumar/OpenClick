@@ -37,6 +37,8 @@ final class GuardControl: ObservableObject {
     private var pointerTravel: CGFloat = 0
     private var lastAlert = Date.distantPast
     private var lastTouch = Date.distantPast
+    private var lastCancel = Date.distantPast
+    private var quietUntil = Date.distantPast
     private var onPower = false
     private var wasAway = false
     private var lastPrompt = Date.distantPast
@@ -103,9 +105,11 @@ final class GuardControl: ObservableObject {
         lastPrompt = .distantPast
         pointerTravel = 0
         lastAlert = .distantPast
+        lastCancel = .distantPast
+        quietUntil = .distantPast
         onPower = Self.isOnPower()
         line = GuardText.greeting(owner: owner)
-        Self.clearOldPhotos()
+        GuardPhotos.clearOld(in: Self.folder)
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Guard mode")
         cover()
         // A display plugged in later must be covered too.
@@ -163,7 +167,7 @@ final class GuardControl: ObservableObject {
     }
 
     private func input(_ event: NSEvent) {
-        guard !unlocking else { return }
+        guard !unlocking, Date() > quietUntil else { return }
         if event.type == .mouseMoved {
             pointerTravel += abs(event.deltaX) + abs(event.deltaY)
             guard pointerTravel > 400 else { return }
@@ -294,12 +298,21 @@ final class GuardControl: ObservableObject {
         windows.forEach { $0.level = .floating }   // the password box must be on top
         // A password box left open must not blind the guard.
         Task { try? await Task.sleep(nanoseconds: 30_000_000_000); context.invalidate() }
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "stop guarding your Mac") { [weak self] ok, _ in
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "stop guarding your Mac") { [weak self] ok, error in
+            let cancelled = [LAError.userCancel, .systemCancel].contains((error as? LAError)?.code)
             Task { @MainActor in
                 guard let self else { return }
                 self.unlocking = false
                 if ok { self.welcome(); return }
                 self.windows.forEach { $0.level = .screenSaver; $0.makeKeyAndOrderFront(nil) }
+                let since = Date().timeIntervalSince(self.lastCancel)
+                if cancelled { self.lastCancel = Date() }
+                guard UnlockFailure.isAlarming(cancelled: cancelled, ownerInView: self.camera?.isOwner == true, sinceLastCancel: since) else {
+                    // Still guarding. A photo is kept in case it wasn't you, but nothing is said or sent.
+                    if self.camera?.isOwner != true { _ = self.camera?.save(in: Self.folder) }
+                    self.quietUntil = Date().addingTimeInterval(UnlockFailure.grace)
+                    return
+                }
                 self.lastTouch = .distantPast
                 self.touched()
             }
@@ -350,14 +363,10 @@ final class GuardControl: ObservableObject {
         return (IOPSGetProvidingPowerSourceType(info).takeUnretainedValue() as String) == kIOPSACPowerValue
     }
 
-    /// Photos are kept three days.
-    static func clearOldPhotos() {
-        let files = FileManager.default
-        for url in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
-        where url.lastPathComponent.hasPrefix("guard-") {
-            let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
-            if Date().timeIntervalSince(made) > 3 * 86_400 { try? files.removeItem(at: url) }
-        }
+    /// At launch and every hour, not only when the next guard starts.
+    static func keepPhotosTidy() {
+        GuardPhotos.clearOld(in: folder)
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in Task { @MainActor in GuardPhotos.clearOld(in: folder) } }
     }
 
     private static let messageScript = """

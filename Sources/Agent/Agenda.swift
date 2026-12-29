@@ -1,5 +1,19 @@
 import Foundation
 
+/// A timer by the clock on the wall, so it survives sleep and a restart.
+struct CountdownTimer: Codable, Equatable {
+    var end: Date
+    var length: String
+
+    /// What to say once it is over; empty when it ended too long ago to matter.
+    func message(now: Date = Date()) -> String? {
+        let late = now.timeIntervalSince(end)
+        if late < 0 { return nil }
+        if late < 60 { return "Time's up! Your \(length) timer is done." }
+        return late > 86_400 ? "" : "Your \(length) timer ended at \(end.formatted(date: .omitted, time: .shortened))."
+    }
+}
+
 /// "Remind me to…", "add … to my calendar", "what's on my calendar". Parsed on the Mac, no AI. Pure.
 enum Agenda: Equatable {
     case remind(title: String, when: Date?)

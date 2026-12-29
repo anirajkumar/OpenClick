@@ -143,15 +143,18 @@ final class VoiceCommandController: ObservableObject {
         if handsFree { startListeningWithTone() } else { handsFree = true }
     }
 
+    /// Silent mode plays nothing.
+    private static func chime(_ name: String) { if TalkMode.current() != .silent { NSSound(named: name)?.play() } }
+
     // About a second each; rising for on, low for off. Only for hands-free on/off, not push-to-talk.
     private func startListeningWithTone() {
         let was = handsFreeActive
         startContinuous()
-        if !was && handsFreeActive { NSSound(named: "Hero")?.play() }
+        if !was && handsFreeActive { Self.chime("Hero") }
     }
 
     private func stopListeningWithTone() {
-        if handsFreeActive { NSSound(named: "Submarine")?.play() }
+        if handsFreeActive { Self.chime("Submarine") }
         stopSession()
     }
 
@@ -178,8 +181,9 @@ final class VoiceCommandController: ObservableObject {
     /// Hold Right Command: the words go straight into the focused text field.
     var onDictation: ((String) -> Void)?
     private var dictating = false
-    private var dictationStart: DispatchWorkItem?
-    private static let rightCommandKeyCode: UInt16 = 54
+    private var holdStart: DispatchWorkItem?
+    /// The key being held to talk; nil when tapped or hands-free.
+    private var heldKey: UInt16?
 
     /// True whenever the microphone is open, for any reason.
     var micOpen: Bool { listening || handsFreeActive }
@@ -400,7 +404,7 @@ final class VoiceCommandController: ObservableObject {
         noteActivity()
         if !awake {
             awake = true
-            NSSound(named: "Pop")?.play()
+            Self.chime("Pop")
             if cloudSpeech != nil { startCapturing() }
         }
         handleContinuous(heardOver, final: false)
@@ -439,7 +443,6 @@ final class VoiceCommandController: ObservableObject {
     }()
     @Published private(set) var handsFreeActive = false
 
-    private static let rightOptionKeyCode: UInt16 = 61
     private static let sessionLength: TimeInterval = 50   // recognizer caps near a minute
 
     private var engine = AVAudioEngine()
@@ -462,23 +465,20 @@ final class VoiceCommandController: ObservableObject {
             AVCaptureDevice.requestAccess(for: .audio) { _ in }
         }
         let handler: (NSEvent) -> Void = { [weak self] event in
-            if event.keyCode == Self.rightCommandKeyCode {
-                let down = event.modifierFlags.contains(.command)
-                Task { @MainActor in self?.dictationKey(down: down) }
-                return
-            }
-            guard event.keyCode == Self.rightOptionKeyCode else { return }
-            let down = event.modifierFlags.contains(.option)
+            guard let down = HoldKey.isDown(key: event.keyCode, flags: event.modifierFlags.rawValue) else { return }
+            let key = event.keyCode
+            Task { @MainActor in self?.holdKey(key, down: down) }
+        }
+        // Used for a shortcut or a special character (another key pressed), it is not for talking.
+        let typed: (NSEvent) -> Void = { [weak self] event in
+            guard event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else { return }   // not its own typing
             Task { @MainActor in
-                if down { self?.dictating = false; self?.begin() } else { self?.end() }
+                self?.holdStart?.cancel()
+                if self?.heldKey != nil { self?.dropTalk() }
             }
         }
-        // Right Command used for a shortcut (another key pressed) is not dictation.
-        if let keys = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] _ in
-            Task { @MainActor in self?.dictationStart?.cancel() }
-        }) {
-            monitors.append(keys)
-        }
+        monitors += [NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: typed),
+                     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { typed($0); return $0 }].compactMap { $0 }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: handler) {
             monitors.append(global)
         }
@@ -493,21 +493,35 @@ final class VoiceCommandController: ObservableObject {
     // MARK: - Push to talk
 
     /// Listens only once the key has been held a moment, so ordinary shortcuts don't open the mic.
-    private func dictationKey(down: Bool) {
-        dictationStart?.cancel(); dictationStart = nil
+    private func holdKey(_ key: UInt16, down: Bool) {
+        holdStart?.cancel(); holdStart = nil
         guard down else {
-            if dictating { end() }
+            if heldKey == key { end() }
             return
         }
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
                 guard let self, !self.listening else { return }
-                self.dictating = true
+                self.dictating = key == HoldKey.command
                 self.begin()
+                if self.listening { self.heldKey = key; self.watchHeldKey(key) }
             }
         }
-        dictationStart = work
+        holdStart = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    /// Should its release go unheard, the microphone must not stay open.
+    private func watchHeldKey(_ key: UInt16) {
+        var misses = 0   // three looks in a row, so a key OpenClick presses itself can't cut you off
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self, self.heldKey == key else { timer.invalidate(); return }
+                let flags = UInt(CGEventSource.flagsState(.hidSystemState).rawValue)
+                misses = HoldKey.isDown(key: key, flags: flags) == true ? 0 : misses + 1
+                if misses >= 3 { timer.invalidate(); self.end() }
+            }
+        }
     }
 
     private func deliver(_ text: String, dictation: Bool) {
@@ -535,6 +549,7 @@ final class VoiceCommandController: ObservableObject {
 
     private func begin() {
         guard !listening else { return }
+        Speaker.shared.stop()   // or its own voice ends up in what you say
         stopSession()   // hands-free yields the mic
         guard openSession(onDevice: false, partial: { [weak self] text, final in
             self?.heard = text
@@ -545,10 +560,11 @@ final class VoiceCommandController: ObservableObject {
         ComputerUseAgent.warmUp()   // connect while you are still talking
         startedEarly = false
         listening = true
-        NSSound(named: "Pop")?.play()
+        Self.chime("Pop")
     }
 
     private func end() {
+        heldKey = nil
         guard listening else { return }
         listening = false
         engine.stop()
@@ -568,6 +584,7 @@ final class VoiceCommandController: ObservableObject {
 
     /// Push-to-talk given up: nothing said is sent.
     func dropTalk() {
+        heldKey = nil
         guard listening else { return }
         tapWatch?.invalidate()
         listening = false
@@ -876,7 +893,7 @@ final class VoiceCommandController: ObservableObject {
             // The on-device recogniser only listens for the wake phrase; the words after it are recorded.
             if best != nil && !awake {
                 awake = true
-                NSSound(named: "Pop")?.play()
+                Self.chime("Pop")
                 ignoreUntil = Date().addingTimeInterval(0.3)
                 startCapturing()
             } else if !awake {
@@ -899,7 +916,7 @@ final class VoiceCommandController: ObservableObject {
             silenceTimer?.invalidate()
             armSilenceTimer(tail.isEmpty)
             startEarly(tail) { self.voice() == .you }
-            if !wasAwake { NSSound(named: "Pop")?.play() }
+            if !wasAwake { Self.chime("Pop") }
             if final { taskEnded() }
         } else if awake {
             // Already woken (possibly in an earlier recognition task): everything now is the command.

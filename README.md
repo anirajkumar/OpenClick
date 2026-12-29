@@ -132,7 +132,7 @@ Say "remind me to drink water every 45 minutes" (or tick the nudges in Settings)
 
 ## Guard mode
 
-Say "guard my laptop" or "keep an eye on my laptop", and after ten seconds OpenClick covers the screen and watches through the camera. It greets whoever turns up, offers to take a message, and warns anyone who touches the keyboard or trackpad or unplugs the charger. "Silent guard" keeps the screen black, says nothing and takes photos. Say "Hey Click, I'm back" (or press "Owner: unlock"), then confirm with Touch ID or your Mac password.
+Say "guard my laptop" or "keep an eye on my laptop", and after ten seconds OpenClick covers the screen and watches through the camera. It greets whoever turns up, offers to take a message, and warns anyone who touches the keyboard or trackpad or unplugs the charger. "Silent guard" keeps the screen black, says nothing and takes photos. Say "Hey Click, I'm back" (or press "Owner: unlock"), then confirm with Touch ID or your Mac password. If you press Cancel instead, it goes on guarding without raising the alarm; a photo is kept in case it wasn't you, and doing it again within five minutes does raise it.
 
 Faces are detected on your Mac. "Learn my face" in Settings lets it greet you by name and go straight to Touch ID; this is a convenience, not security, and only numbers describing your face are stored, encrypted on this Mac with a key kept in your Keychain. If the AuraFace v1 model (Apache-2.0, about 125 MB) is in OpenClick's Application Support folder as `auraface_v1.mlmodelc`, faces are matched with it, on your Mac; without it they are compared as pictures, which light and background can fool. Learn your face again after adding it. Photos are kept for three days in Pictures › OpenClick Guard. Add your number or Apple ID under Settings › Guard mode to receive them by iMessage, and press "Send test alert" once. It is a watchman, not theft protection: keep the lid open, and note that Force Quit still works: OpenClick then turns the display off and sends the alert. Have macOS ask for your password as soon as the display turns off (System Settings › Lock Screen). Secretly photographing people is restricted in some places.
 
@@ -168,7 +168,7 @@ When a reminder or event you added by voice is due, a tone plays and the OpenCli
 
 The popup closes itself after 20 seconds (change it in Settings, "Reminder stays for"). Say "sticky reminder to pay rent" for one that stays until you tap it or say "got it"; "close all reminders" clears them. Sticky reminders are kept by OpenClick on this Mac and are not added to Apple Reminders.
 
-Say "set a timer for 2 minutes" for a countdown to the millisecond under the mascot (in its speech bubble when the window is minimised). It jumps and tells you when time's up; "cancel the timer" stops it. A timer is lost if OpenClick restarts.
+Say "set a timer for 2 minutes" for a countdown to the millisecond under the mascot (in its speech bubble when the window is minimised). It jumps and tells you when time's up; "cancel the timer" stops it. It goes by the clock, so it also survives sleep and a restart of OpenClick.
 
 ## Camera
 
@@ -182,7 +182,7 @@ Say "remember …" to save a fact, "forget that" or "forget everything" to remov
 
 - Esc twice, saying "stop", tapping the status bar or the Stop button all stop the agent. Moving the mouse pauses it.
 - It asks before the actions listed above, and the AI is told to ask before anything else that can't be undone. This is a safety net, not a guarantee: keep an eye on it when money or accounts are involved.
-- Hold Right Command to dictate straight into the focused text field; hold Right Option to give a command.
+- Hold Right Command to dictate straight into the focused text field; hold Right Option to give a command. Wait for the pop, then speak; pressing another key meanwhile, as for a special character, cancels it.
 - Or say "type …": any sentence with "type" in it goes into the focused field ("see you at five, type that here"; "type that" repeats what you just said). Nothing is sent. Sentences that start with "open", "search", "remind", "set", "show me" or "how do I" are handled as usual, and so are questions such as "what type of car is this?".
 - Phone remote (off by default, Settings): your iPhone's browser sends commands over your Wi-Fi.
   It uses HTTPS with a certificate made on your Mac, which you install once on the iPhone, and a secret link. You can turn HTTPS off, but then anyone on the same Wi-Fi could copy the link.

@@ -65,3 +65,21 @@ enum BargeIn {
         }
     }
 }
+
+/// Right Option (commands) and Right Command (dictation), told apart from the keys on the left.
+enum HoldKey {
+    static let command: UInt16 = 54, option: UInt16 = 61
+
+    /// Whether that key went down or up; nil for every other key. The usual flags say only "an Option key",
+    /// so with the left one also held a release would look like a press.
+    static func isDown(key: UInt16, flags: UInt) -> Bool? {
+        let (either, left, right): (UInt, UInt, UInt)
+        switch key {
+        case command: (either, left, right) = (0x10_0000, 0x08, 0x10)
+        case option: (either, left, right) = (0x08_0000, 0x20, 0x40)
+        default: return nil
+        }
+        // Some keyboards and tools don't say which side it was.
+        return flags & right != 0 || (flags & either != 0 && flags & left == 0)
+    }
+}

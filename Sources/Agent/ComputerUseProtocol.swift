@@ -14,7 +14,7 @@ enum ComputerUseConfig {
     /// Chat questions need no screen or tools.
     static let chatModel = "claude-haiku-5-5"
     static let maxSteps = 40
-    static let maxTokens = 2048
+    static let maxTokens = 8192   // room for a long email; only what is used is paid for
 }
 
 /// Maps between the (downscaled) screenshot Claude sees and real screen points.
@@ -153,6 +153,18 @@ enum ComputerActionParser {
         default:
             throw ComputerActionParseError.unsupportedAction(name)
         }
+    }
+
+    /// Keys to hold during a click, drag or scroll, such as "shift" or "cmd+shift".
+    static func modifiers(_ input: [String: Any]) throws -> [String] {
+        guard let name = input["action"] as? String, name.hasSuffix("_click") || name == "left_click_drag" || name == "scroll",
+              let text = input["text"] as? String, !text.isEmpty else { return [] }
+        let keys = text.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        // A click without the key it needs would do something else.
+        guard keys.allSatisfy(["shift", "ctrl", "control", "alt", "option", "opt", "super", "cmd", "command", "meta"].contains) else {
+            throw ComputerActionParseError.missingArgument("text")
+        }
+        return keys
     }
 
     private static func number(_ value: Any) -> Double? {
@@ -538,6 +550,8 @@ struct StreamAssembler {
     private var root: [String: Any] = [:]
     private var blocks: [[String: Any]] = []
     private var partialInput: [Int: String] = [:]
+    /// A tool call that ended half-written. Fine only as the last thing before the length limit.
+    private var cut: Int?
     private(set) var isComplete = false
 
     mutating func feed(_ line: String) throws -> Event? {
@@ -549,7 +563,7 @@ struct StreamAssembler {
         case "message_start":
             root = event["message"] as? [String: Any] ?? [:]
         case "content_block_start":
-            guard index == blocks.count, let block = event["content_block"] as? [String: Any] else {
+            guard cut == nil, index == blocks.count, let block = event["content_block"] as? [String: Any] else {
                 throw ComputerUseProtocolError.invalidResponse
             }
             blocks.append(block)
@@ -569,7 +583,8 @@ struct StreamAssembler {
             if let json = partialInput[index], !json.isEmpty {
                 // A cut-off input must never become an action with missing values.
                 guard let input = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
-                    throw ComputerUseProtocolError.invalidResponse
+                    cut = index
+                    return nil
                 }
                 blocks[index]["input"] = input
             }
@@ -599,12 +614,13 @@ struct StreamAssembler {
 
     /// The finished message. Thinking and tool calls from before a model switch must not be sent back.
     func message() throws -> Data {
-        guard isComplete else { throw ComputerUseProtocolError.invalidResponse }
+        guard isComplete, cut == nil || root["stop_reason"] as? String == "max_tokens" else { throw ComputerUseProtocolError.invalidResponse }
         let boundary = blocks.lastIndex { $0["type"] as? String == "fallback" } ?? 0
         var message = root
-        message["content"] = blocks.enumerated().filter { index, block in
-            index >= boundary || !["thinking", "redacted_thinking", "tool_use"].contains(block["type"] as? String ?? "")
+        let content = blocks.enumerated().filter { index, block in
+            index != cut && (index >= boundary || !["thinking", "redacted_thinking", "tool_use"].contains(block["type"] as? String ?? ""))
         }.map(\.element)
+        message["content"] = content.isEmpty && cut != nil ? [["type": "text", "text": "…"]] : content   // an empty turn can't be sent back
         return try JSONSerialization.data(withJSONObject: message)
     }
 }
@@ -1539,7 +1555,8 @@ enum WindowPlan {
         if matches("|it|this|this (window|tab|folder|one|app)|the (window|current window)") {
             return slot != nil || clause.hasSuffix("folder") ? Step(target: .current, slot: slot) : nil
         }
-        if let folder = folders.first(where: { matches("(the |my )?\($0)( folder)?") }), !verb.isEmpty || slot != nil {
+        // "Music" alone is the app.
+        if let folder = folders.first(where: { matches($0 == "music" ? "(the |my )?music folder" : "(the |my )?\($0)( folder)?") }), !verb.isEmpty || slot != nil {
             return Step(target: .folder(folder), slot: slot)
         }
         if let url = FastCommandParser.url(for: clause) ?? FastCommandParser.site(for: clause)
@@ -2331,6 +2348,12 @@ enum FollowUp {
                 + "(look at the screen again and give the result) instead of asking what they mean."
         }
         return text
+    }
+
+    /// "Yes", "okay", "alright": an answer, but only when something was asked.
+    static func agrees(_ said: String) -> Bool {
+        SystemCommand.answer(said) == true
+            || ["alright", "all right", "sounds good", "go for it"].contains(said.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)))
     }
 
     /// Did the last answer ask something that a plain "yes" replies to?

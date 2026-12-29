@@ -146,6 +146,28 @@ struct Presence {
     }
 }
 
+/// When closing the unlock box counts as an intruder. A wrong password or finger always does, and so does a box
+/// left open. Pressing Cancel yourself doesn't, but a stranger can't use it over and over to stay quiet.
+enum UnlockFailure {
+    static let grace: TimeInterval = 10   // to take your hand off the mouse after Cancel
+
+    static func isAlarming(cancelled: Bool, ownerInView: Bool, sinceLastCancel: TimeInterval) -> Bool {
+        !cancelled || (!ownerInView && sinceLastCancel < 300)
+    }
+}
+
+/// Photos are kept three days, whether or not you guard again.
+enum GuardPhotos {
+    static func clearOld(in folder: URL, now: Date = Date()) {
+        let files = FileManager.default
+        for url in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        where url.lastPathComponent.hasPrefix("guard-") {
+            let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? now
+            if now.timeIntervalSince(made) > 3 * 86_400 { try? files.removeItem(at: url) }
+        }
+    }
+}
+
 enum GuardText {
     /// "A Niraj Kumar" is Niraj, not A.
     static func firstName(_ full: String) -> String {

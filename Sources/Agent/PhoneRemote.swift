@@ -16,6 +16,7 @@ final class PhoneRemote: ObservableObject {
     private static let tokenAccount = "phone_remote_token"
     private var name: LocalName?
     private var host = ""
+    private var address: String?
     private var secure = false
     static var certificateFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -67,12 +68,25 @@ final class PhoneRemote: ObservableObject {
             problem = "Connect this Mac to Wi-Fi first."
             return
         }
-        // ponytail: the address is read once; switch the remote off and on after changing networks.
+        self.address = address
         host = RemoteName.host(UserDefaults.standard.string(forKey: Self.nameKey) ?? "")
         name = LocalName(host, address: address)
         // On unless you turned it off: over plain HTTP the secret in the link can be read off the Wi-Fi.
         secure = UserDefaults.standard.object(forKey: Self.secureKey) as? Bool ?? true
         listen(portIndex: 0)
+    }
+
+    /// Another Wi-Fi, or back after none: the name must lead to this Mac's new address. The listener takes
+    /// connections on every address, so it keeps running, with the same port and link.
+    func networkChanged() {
+        guard UserDefaults.standard.bool(forKey: Self.enabledKey), let new = Self.localAddress() else { return }
+        guard listener != nil else { startIfEnabled(); return }
+        guard new != address else { return }
+        address = new
+        name = nil   // the old record goes first
+        name = LocalName(host, address: new)
+        problem = nil
+        if link != nil { publishLink() }
     }
 
     /// Apply a changed name or HTTPS switch.
@@ -115,10 +129,12 @@ final class PhoneRemote: ObservableObject {
                 case .ready:
                     self.port = candidate
                     self.publishLink()
-                case .failed, .waiting:   // the port is taken
+                case .waiting where self.link != nil: break   // it was working: the network is only away
+                case .failed, .waiting:   // the port is taken, or it broke after working
                     new.cancel()
+                    let worked = self.link != nil
                     self.link = nil
-                    self.listen(portIndex: portIndex + 1)
+                    self.listen(portIndex: worked ? portIndex : portIndex + 1)
                 default:
                     break
                 }

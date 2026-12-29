@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import CoreGraphics
 import Foundation
@@ -36,6 +37,7 @@ enum ComputerUseProtocolTests {
         testVoice()
         testListeningWake()
         testBargeIn()
+        testKnownBugs()
         testAppNames()
         testWellbeing()
         testDayAhead()
@@ -597,7 +599,18 @@ enum ComputerUseProtocolTests {
         var cut = StreamAssembler()
         _ = try? cut.feed(#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"type","input":{}}}"#)
         _ = try? cut.feed(#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"text\":\"ab"}}"#)
-        TestSupport.expect(throwsError { _ = try cut.feed(#"data: {"type":"content_block_stop","index":0}"#) }, "cut-off input is refused")
+        let half = (try? cut.feed(#"data: {"type":"content_block_stop","index":0}"#)) ?? nil
+        TestSupport.expect(half == nil, "a cut-off input never becomes an action")
+        TestSupport.expect(throwsError { _ = try cut.feed(#"data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#) }, "nothing may follow it")
+        var broken = cut
+        _ = try? broken.feed(#"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#)
+        _ = try? broken.feed(#"data: {"type":"message_stop"}"#)
+        TestSupport.expect(throwsError { _ = try broken.message() }, "cut-off input is refused")
+        // At the length limit the rest of the reply is good, and the model is asked to go on.
+        _ = try? cut.feed(#"data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#)
+        _ = try? cut.feed(#"data: {"type":"message_stop"}"#)
+        let limited = (try? cut.message()).flatMap { try? ComputerUseProtocol.parseResponse($0) }
+        TestSupport.expect(limited?.toolUses.isEmpty == true && limited?.stopReason == "max_tokens" && limited?.assistantContent.count == 1, "length limit")
 
         var switched = StreamAssembler()
         for (i, block) in [#"{"type":"thinking","thinking":""}"#, #"{"type":"fallback"}"#, #"{"type":"text","text":"ok"}"#].enumerated() {
@@ -654,6 +667,9 @@ enum ComputerUseProtocolTests {
         TestSupport.expectEqual(turn?.toolUses.first?.isComputer, true)
         let cut = reply.replacingOccurrences(of: #"\"}"}"#, with: #""}"#)
         TestSupport.expect(throwsError { _ = try ChatCompletions.response(from: Data(cut.utf8)) }, "cut-off arguments are refused")
+        let long = (try? ChatCompletions.response(from: Data(cut.replacingOccurrences(of: "tool_calls\",\"message", with: "length\",\"message").utf8)))
+            .flatMap { try? ComputerUseProtocol.parseResponse($0) }
+        TestSupport.expect(long?.toolUses.isEmpty == true && long?.stopReason == "max_tokens" && long?.assistantContent.count == 1, "length limit, other providers")
         let failed = try? ChatCompletions.response(from: Data(#"[{"error":{"message":"bad key"}}]"#.utf8))
         TestSupport.expect(failed.map { data in throwsError { _ = try ComputerUseProtocol.parseResponse(data) } } == true, "errors surface")
     }
@@ -1246,6 +1262,75 @@ enum ComputerUseProtocolTests {
     }
 
     /// "Hey Click" was turned away on 0.4 s of the owner's own voice (score 0.21, 0.30 needed).
+    private static func testKnownBugs() {
+        // Guard: cancelling Touch ID yourself is not an intruder, but it can't be used to stay quiet.
+        TestSupport.expect(!UnlockFailure.isAlarming(cancelled: true, ownerInView: false, sinceLastCancel: .infinity), "first cancel")
+        TestSupport.expect(UnlockFailure.isAlarming(cancelled: true, ownerInView: false, sinceLastCancel: 60), "a stranger cancelling again")
+        TestSupport.expect(!UnlockFailure.isAlarming(cancelled: true, ownerInView: true, sinceLastCancel: 60), "you cancelling again")
+        TestSupport.expect(UnlockFailure.isAlarming(cancelled: false, ownerInView: true, sinceLastCancel: .infinity), "wrong password")
+
+        // Visitor photos go after three days; nothing else in the folder is touched.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (name, days) in [("guard-old.jpg", 4.0), ("guard-new.jpg", 1), ("holiday.jpg", 40)] {
+            FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data(),
+                                           attributes: [.creationDate: Date().addingTimeInterval(-days * 86_400)])
+        }
+        GuardPhotos.clearOld(in: folder)
+        TestSupport.expectEqual((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.sorted(), ["guard-new.jpg", "holiday.jpg"])
+
+        // A timer goes by the clock, and says so when it ended during sleep.
+        let now = Date(), timer = CountdownTimer(end: now, length: "10 minutes")
+        TestSupport.expect(timer.message(now: now.addingTimeInterval(-1)) == nil, "still running")
+        TestSupport.expectEqual(timer.message(now: now.addingTimeInterval(1)), "Time's up! Your 10 minutes timer is done.")
+        TestSupport.expect(timer.message(now: now.addingTimeInterval(3600))?.hasPrefix("Your 10 minutes timer ended at ") == true, "ended while asleep")
+        TestSupport.expectEqual(timer.message(now: now.addingTimeInterval(100_000)), "")
+
+        // Right-hand keys, also with the left one held.
+        TestSupport.expectEqual(HoldKey.isDown(key: HoldKey.option, flags: 0x08_0040), true)
+        TestSupport.expectEqual(HoldKey.isDown(key: HoldKey.option, flags: 0x08_0020), false)
+        TestSupport.expectEqual(HoldKey.isDown(key: HoldKey.option, flags: 0), false)
+        TestSupport.expectEqual(HoldKey.isDown(key: HoldKey.command, flags: 0x10_0000), true)
+        TestSupport.expect(HoldKey.isDown(key: 58, flags: 0x08_0020) == nil, "left Option is not for talking")
+
+        // Shift-click and Cmd-click.
+        func held(_ action: String, _ text: String?) -> [String]? {
+            try? ComputerActionParser.modifiers(["action": action].merging(text.map { ["text": $0] } ?? [:]) { a, _ in a })
+        }
+        TestSupport.expectEqual(held("left_click", "Shift"), ["shift"])
+        TestSupport.expectEqual(held("scroll", "ctrl+super"), ["ctrl", "super"])
+        TestSupport.expectEqual(held("left_click", nil), [])
+        TestSupport.expectEqual(held("type", "shift"), [])
+        TestSupport.expect(held("left_click", "banana") == nil, "an unknown key is refused, not dropped")
+
+        // "Okay" answers a question.
+        TestSupport.expect(FollowUp.agrees("Okay.") && FollowUp.agrees("Alright") && !FollowUp.agrees("hmm") && !FollowUp.agrees("no"), "agreeing")
+
+        // "Open Music" is the app; the folder has to be named.
+        TestSupport.expect(WindowPlan.parse("open music") == nil, "the Music app")
+        TestSupport.expectEqual(WindowPlan.parse("open my music folder"), [.init(target: .folder("music"), slot: nil)])
+        TestSupport.expectEqual(WindowPlan.parse("open downloads"), [.init(target: .folder("downloads"), slot: nil)])
+        TestSupport.expectEqual(FastCommandParser.parseSequence("open music"), [.system(.openApp("music"))])
+
+        // Your clipboard comes back after two quick pastes, but never over something copied since.
+        let board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.setString("mine", forType: .string)
+        var seen: [String?] = []
+        for text in ["first", "second"] { try? ClipboardPaste.with(text: text, on: board) { ClipboardPaste.restore(); seen.append(board.string(forType: .string)) } }
+        TestSupport.expectEqual(seen, ["first", "second"])
+        TestSupport.expectEqual(board.string(forType: .string), "second")   // still there for a slow app
+        ClipboardPaste.restore()
+        TestSupport.expectEqual(board.string(forType: .string), "mine")
+        try? ClipboardPaste.with(text: "third", on: board) {}
+        board.clearContents()
+        board.setString("copied since", forType: .string)
+        ClipboardPaste.restore()
+        TestSupport.expectEqual(board.string(forType: .string), "copied since")
+    }
+
     private static func testBargeIn() {
         let reply = "You have two meetings today. The first is with Priyanka Raghunathan at 3:30 PM, and then a call about the garden budget."
         func cut(_ heard: String, talking: Bool = true) -> BargeIn.Cut? { BargeIn.cut(heard: heard, over: reply, talking: talking) }

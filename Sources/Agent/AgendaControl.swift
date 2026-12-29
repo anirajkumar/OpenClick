@@ -96,26 +96,31 @@ final class AgendaControl: ObservableObject {
         }
     }
     private var toSay: [String] = []
-    @Published var timerEnd: Date? { didSet { refreshBubble() } }
-    private var countdown: Timer?
+    @Published private(set) var timerEnd: Date? { didSet { refreshBubble() } }
+    private static let timerKey = "OpenClickTimer"
+    private var countdown: CountdownTimer? = UserDefaults.standard.data(forKey: timerKey)
+        .flatMap { try? JSONDecoder().decode(CountdownTimer.self, from: $0) } {
+        didSet {
+            UserDefaults.standard.set(countdown.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.timerKey)
+            timerEnd = countdown?.end
+        }
+    }
     private var bubbleWatch: Timer?
     private var bubbleShows: String?
 
     /// Returns its length in words.
     private func startTimer(_ seconds: TimeInterval) -> String {
-        countdown?.invalidate()
         passing = nil
-        timerEnd = Date().addingTimeInterval(seconds)
         let length = Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
-        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                self?.timerEnd = nil
-                self?.alert("Time's up! Your \(length) timer is done.")
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        countdown = timer
+        countdown = CountdownTimer(end: Date().addingTimeInterval(seconds), length: length)
         return length
+    }
+
+    /// Looks at the clock, because a timer of the system's own stands still while the Mac sleeps.
+    private func checkTimer() {
+        guard let message = countdown?.message() else { return }
+        countdown = nil
+        if !message.isEmpty { alert(message) }
     }
 
     /// With the window away, the floating mascot holds the reminder or the countdown.
@@ -123,9 +128,11 @@ final class AgendaControl: ObservableObject {
         let needed = announcement != nil || timerEnd != nil
         if needed, bubbleWatch == nil {
             // Catches the window being minimised or brought back.
-            bubbleWatch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.refreshBubble() }
+            let watch = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.checkTimer(); self?.refreshBubble() }
             }
+            RunLoop.main.add(watch, forMode: .common)
+            bubbleWatch = watch
         } else if !needed {
             bubbleWatch?.invalidate()
             bubbleWatch = nil
@@ -159,8 +166,7 @@ final class AgendaControl: ObservableObject {
             return "Timer set for \(startTimer(seconds))."
         case .cancelTimer:
             guard timerEnd != nil else { return "No timer is running." }
-            countdown?.invalidate()
-            timerEnd = nil
+            countdown = nil
             return "Timer cancelled."
         case .sticky(let title, let when):
             stickies.append(Sticky(title: title, due: when ?? Date()))
@@ -300,6 +306,7 @@ final class AgendaControl: ObservableObject {
 
     func start() {
         watchStickies()
+        if timerEnd != countdown?.end { timerEnd = countdown?.end }   // one still running when OpenClick last quit
         timer?.invalidate()
         timer = nil
         guard UserDefaults.standard.bool(forKey: Self.alertsKey) else { return }

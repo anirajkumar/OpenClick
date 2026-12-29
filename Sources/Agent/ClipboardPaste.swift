@@ -38,42 +38,58 @@ enum ClipboardPaste {
     /// Text at or above this length (or containing a newline) is pasted rather than typed.
     static let pasteThreshold = 24
 
+    /// A slow app may read the clipboard well after Cmd+V, so what was there comes back this much later.
+    static let restoreAfter: TimeInterval = 2
+    private static var pending: (saved: [PreservedItem], change: Int, board: NSPasteboard)?
+    private static var pasting = false
+
+    /// Puts the user's own clipboard back now, unless something else was copied since. Main thread only.
+    static func restore() {
+        guard !pasting, let waiting = pending else { return }
+        pending = nil
+        guard waiting.board.changeCount == waiting.change else { return }
+        waiting.board.clearContents()
+        if !waiting.saved.isEmpty { waiting.board.writeObjects(waiting.saved.map { $0.makeItem() }) }
+    }
+
     static func shouldPaste(_ text: String) -> Bool {
         text.count >= pasteThreshold || text.contains("\n")
     }
 
     /// Puts `text` on the clipboard, runs `paste` (which sends Cmd+V), then restores the
     /// previous clipboard unless something else changed it in the meantime.
-    static func with(text: String, paste: () throws -> Void) throws {
+    static func with(text: String, on board: NSPasteboard = .general, paste: () throws -> Void) throws {
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
-        try with(item: item, paste: paste)
+        try with(item: item, on: board, paste: paste)
     }
 
     /// The same for a file, which chat apps attach when pasted.
     static func with(file: URL, paste: () throws -> Void) throws {
         let item = NSPasteboardItem()
         item.setString(file.absoluteString, forType: .fileURL)
-        try with(item: item, paste: paste)
+        try with(item: item, on: .general, paste: paste)
     }
 
-    private static func with(item: NSPasteboardItem, paste: () throws -> Void) throws {
-        let board = NSPasteboard.general
-        let saved = (board.pasteboardItems ?? []).map(PreservedItem.init)
+    private static func with(item: NSPasteboardItem, on board: NSPasteboard, paste: () throws -> Void) throws {
+        // Straight after another paste, what is on the clipboard is ours: the user's own is still waiting.
+        let waiting = pending.flatMap { $0.board.name == board.name && $0.change == board.changeCount ? $0.saved : nil }
+        let saved = waiting ?? (board.pasteboardItems ?? []).map(PreservedItem.init)
 
         board.clearContents()
         // Hint to clipboard managers not to record this temporary value.
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
         board.writeObjects([item])
-        let expectedChangeCount = board.changeCount
-
+        let change = board.changeCount
+        pending = (saved, change, board)
+        DispatchQueue.main.asyncAfter(deadline: .now() + restoreAfter) {
+            if pending?.change == change, pending?.board.name == board.name { restore() }
+        }
+        pasting = true
         defer {
-            // Give the target app time to read the clipboard before we put it back.
+            // The key that comes next, such as Return, must not overtake the paste.
             Thread.sleep(forTimeInterval: 0.3)
-            if board.changeCount == expectedChangeCount {
-                board.clearContents()
-                if !saved.isEmpty { board.writeObjects(saved.map { $0.makeItem() }) }
-            }
+            pasting = false
         }
         try paste()
     }

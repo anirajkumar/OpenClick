@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AgentWindowController.shared.startVoice()
     }
 
+    /// Quitting right after a paste must not cost you your clipboard.
+    func applicationWillTerminate(_ notification: Notification) { ClipboardPaste.restore() }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         AgentWindowController.shared.show()
         return true

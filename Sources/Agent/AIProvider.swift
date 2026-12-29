@@ -73,20 +73,21 @@ enum ChatCompletions {
                                                "description": "[x, y] in screenshot pixels"]
     private static let text: [String: Any] = ["type": "string"]
     private static let number: [String: Any] = ["type": "number"]
+    private static let held: [String: Any] = ["type": "string", "description": "Optional keys to hold meanwhile: shift, ctrl, alt, super (Command), or joined with +"]
 
     /// The computer toolset written out as ordinary functions, with the same names and inputs.
     private static let computerActions: [(name: String, about: String, properties: [String: Any], required: [String])] = [
         ("screenshot", "Look at the screen.", [:], []),
-        ("left_click", "Click.", ["coordinate": point], ["coordinate"]),
-        ("right_click", "Right-click.", ["coordinate": point], ["coordinate"]),
-        ("middle_click", "Middle-click.", ["coordinate": point], ["coordinate"]),
-        ("double_click", "Double-click.", ["coordinate": point], ["coordinate"]),
-        ("triple_click", "Triple-click.", ["coordinate": point], ["coordinate"]),
+        ("left_click", "Click.", ["coordinate": point, "text": held], ["coordinate"]),
+        ("right_click", "Right-click.", ["coordinate": point, "text": held], ["coordinate"]),
+        ("middle_click", "Middle-click.", ["coordinate": point, "text": held], ["coordinate"]),
+        ("double_click", "Double-click.", ["coordinate": point, "text": held], ["coordinate"]),
+        ("triple_click", "Triple-click.", ["coordinate": point, "text": held], ["coordinate"]),
         ("mouse_move", "Move the pointer.", ["coordinate": point], ["coordinate"]),
-        ("left_click_drag", "Drag from one point to another.", ["start_coordinate": point, "coordinate": point],
+        ("left_click_drag", "Drag from one point to another.", ["start_coordinate": point, "coordinate": point, "text": held],
          ["start_coordinate", "coordinate"]),
         ("scroll", "Scroll.", ["coordinate": point, "scroll_direction": ["type": "string", "enum": ["up", "down", "left", "right"]],
-                               "scroll_amount": number], ["scroll_direction"]),
+                               "scroll_amount": number, "text": held], ["scroll_direction"]),
         ("type", "Type text.", ["text": text], ["text"]),
         ("key", "Press a key or shortcut, such as Return or cmd+t.", ["text": text], ["text"]),
         ("wait", "Wait some seconds.", ["duration": number], ["duration"]),
@@ -180,6 +181,7 @@ enum ChatCompletions {
         }
         guard let choice = (root["choices"] as? [[String: Any]])?.first,
               let message = choice["message"] as? [String: Any] else { throw ComputerUseProtocolError.invalidResponse }
+        let finish = choice["finish_reason"] as? String, cutOff = finish == "length"
         var content: [[String: Any]] = []
         if let words = message["content"] as? String, !words.isEmpty { content.append(["type": "text", "text": words]) }
         for (index, call) in (message["tool_calls"] as? [[String: Any]] ?? []).enumerated() {
@@ -187,6 +189,7 @@ enum ChatCompletions {
             let raw = function["arguments"] as? String ?? "{}"
             // A half-written call must never become an action with missing values.
             guard let input = try? JSONSerialization.jsonObject(with: Data((raw.isEmpty ? "{}" : raw).utf8)) as? [String: Any] else {
+                if cutOff { continue }   // the length limit: the model is asked to go on in smaller pieces
                 throw ComputerUseProtocolError.invalidResponse
             }
             let id = (call["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "call_\(UUID().uuidString)_\(index)"
@@ -195,9 +198,9 @@ enum ChatCompletions {
             if let extra = call["extra_content"] { block["extra_content"] = extra }
             content.append(block)
         }
-        let finish = choice["finish_reason"] as? String
+        if content.isEmpty && cutOff { content.append(["type": "text", "text": "…"]) }
         let stop = finish == "content_filter" || message["refusal"] is String ? "refusal"
-            : content.contains { $0["type"] as? String == "tool_use" } ? "tool_use" : "end_turn"
+            : content.contains { $0["type"] as? String == "tool_use" } ? "tool_use" : cutOff ? "max_tokens" : "end_turn"
         // The token counts, in Claude's names, for the local usage log.
         let used = root["usage"] as? [String: Any]
         let usage: [String: Any] = ["input_tokens": used?["prompt_tokens"] ?? 0, "output_tokens": used?["completion_tokens"] ?? 0]

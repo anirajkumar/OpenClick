@@ -47,6 +47,13 @@ final class ComputerActionExecutor {
     /// From here on, moving the mouse counts as taking over, even if the agent only uses the keyboard.
     func holdCursor() { if lastAgentCursor == nil { lastAgentCursor = Self.currentCursorLocation() } }
 
+    /// Keys held for the action under way.
+    private var holding: CGEventFlags = []
+    private func post(_ event: CGEvent) {
+        if !holding.isEmpty { event.flags = holding }
+        event.post(tap: .cghidEventTap)
+    }
+
     // MARK: - Screen
 
     static func mainDisplayPointSize() -> CGSize {
@@ -141,7 +148,10 @@ final class ComputerActionExecutor {
     // MARK: - Actions
 
     /// Runs one action. Returns a short text result for the model, if any.
-    func perform(_ action: ComputerAction, scaling: ScreenScaling) throws -> String? {
+    /// `held`: keys such as "shift" to hold during a click, drag or scroll.
+    func perform(_ action: ComputerAction, scaling: ScreenScaling, held: [String] = []) throws -> String? {
+        holding = held.compactMap(KeyMap.modifier).reduce(into: []) { $0.insert($1) }
+        defer { holding = [] }
         switch action {
         case .screenshot, .cursorPosition, .wait: break
         default:
@@ -183,6 +193,7 @@ final class ComputerActionExecutor {
                 to: scaling.screenPoint(fromImage: to)
             )
         case .key(let combo):
+            ClipboardPaste.restore()   // Cmd+V pastes the user's own clipboard, not what was just typed for them
             try pressKeyCombo(combo)
         case .type(let text):
             try typeText(text)
@@ -289,8 +300,8 @@ final class ComputerActionExecutor {
             ) else { throw ExecutorError.eventFailed }
             down.setIntegerValueField(.mouseEventClickState, value: Int64(index))
             up.setIntegerValueField(.mouseEventClickState, value: Int64(index))
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+            post(down)
+            post(up)
             Thread.sleep(forTimeInterval: 0.03)
         }
     }
@@ -301,7 +312,7 @@ final class ComputerActionExecutor {
             mouseEventSource: source, mouseType: .leftMouseDown,
             mouseCursorPosition: start, mouseButton: .left
         ) else { throw ExecutorError.eventFailed }
-        down.post(tap: .cghidEventTap)
+        post(down)
         Task { @MainActor in MascotFollower.shared.ride(clicked: true) }
 
         let steps = 12
@@ -312,7 +323,7 @@ final class ComputerActionExecutor {
                 mouseEventSource: source, mouseType: .leftMouseDragged,
                 mouseCursorPosition: point, mouseButton: .left
             ) else { throw ExecutorError.eventFailed }
-            dragged.post(tap: .cghidEventTap)
+            post(dragged)
             lastAgentCursor = point
             Thread.sleep(forTimeInterval: 0.01)
         }
@@ -321,7 +332,7 @@ final class ComputerActionExecutor {
             mouseEventSource: source, mouseType: .leftMouseUp,
             mouseCursorPosition: end, mouseButton: .left
         ) else { throw ExecutorError.eventFailed }
-        up.post(tap: .cghidEventTap)
+        post(up)
     }
 
     private func scroll(direction: ScrollDirection, amount: Int) throws {
@@ -337,7 +348,7 @@ final class ComputerActionExecutor {
             scrollWheelEvent2Source: source, units: .line, wheelCount: 2,
             wheel1: vertical, wheel2: horizontal, wheel3: 0
         ) else { throw ExecutorError.eventFailed }
-        event.post(tap: .cghidEventTap)
+        post(event)
     }
 
     // MARK: - Keyboard
